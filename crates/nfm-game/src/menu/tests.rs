@@ -22,6 +22,7 @@ fn app_with_browser(
 ) -> App {
     let preferences = nfm_config::Settings {
         tick_hz: config.race.tick_hz,
+        ai_planning_interval_ticks: config.race.ai_planning_interval_ticks,
         ..Default::default()
     };
     app_with_preferences(config, initially_open, browser, preferences)
@@ -32,9 +33,10 @@ fn app_with_preferences(
     browser: browse::Browser,
     preferences: nfm_config::Settings,
 ) -> App {
-    let launch_rate = settings::LaunchRate((!initially_open).then_some(config.race.tick_hz));
+    let configured_race = settings::ConfiguredRace(!initially_open);
     if initially_open {
         config.race.tick_hz = preferences.tick_hz;
+        config.race.ai_planning_interval_ticks = preferences.ai_planning_interval_ticks;
     }
     let nfm_config::GameConfig {
         launch,
@@ -46,7 +48,7 @@ fn app_with_preferences(
     let mut app = App::new();
     app.insert_resource(browser)
         .insert_resource(preferences)
-        .insert_resource(launch_rate);
+        .insert_resource(configured_race);
     app.add_plugins(sources)
         .add_plugins((
             MinimalPlugins,
@@ -2751,7 +2753,8 @@ fn assert_lobby_rate_is_fixed(host: &mut App, guest: &mut App) {
             !app.world_mut()
                 .query::<&navigation::Control>()
                 .iter(app.world())
-                .any(|control| control.intent == navigation::Intent::Menu(Action::EditTickRate))
+                .any(|control| control.intent
+                    == navigation::Intent::Menu(Action::EditTiming(settings::Timing::Physics)))
         );
         assert_eq!(lobby_view(app).unwrap().settings.tick_hz, rate);
     }
@@ -4112,8 +4115,11 @@ fn main_settings_rate_is_persisted_for_new_races() {
     activate(&mut app, Intent::Setting(settings::Row::Music, false));
     assert!(!app.world().resource::<settings::Values>().display.hdr);
 
-    activate(&mut app, Intent::Menu(Action::EditTickRate));
-    app.world_mut().resource_mut::<settings::Panel>().tick_rate = "22".into();
+    activate(
+        &mut app,
+        Intent::Menu(Action::EditTiming(settings::Timing::Physics)),
+    );
+    app.world_mut().resource_mut::<settings::Panel>().timing = "22".into();
     activate(&mut app, Intent::Menu(Action::Confirm));
     activate(&mut app, Intent::CloseSettings);
     assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 22);
@@ -4157,10 +4163,18 @@ fn configured_races_use_shared_preferences_and_settings_edits_persist() {
     let (store, preferences) = settings::Store::open(path.clone());
     let mut config = crate::default_game_config();
     config.race.tick_hz = 21;
+    config.race.ai_planning_interval_ticks = Some(3);
     let mut app = app_with_preferences(config, false, browse::Browser::default(), preferences);
     app.insert_resource(store);
     wait(&mut app, World::contains_resource::<Race>);
     assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 21);
+    assert_eq!(
+        app.world()
+            .resource::<Race>()
+            .definition
+            .ai_planning_interval_ticks(),
+        3
+    );
     assert!(!app.world().resource::<settings::Values>().display.hdr);
     assert_eq!(
         app.world().resource::<settings::Values>().music_volume(),
@@ -4171,11 +4185,28 @@ fn configured_races_use_shared_preferences_and_settings_edits_persist() {
     activate(&mut app, Intent::Settings);
     activate(&mut app, Intent::Setting(settings::Row::Hdr, true));
     activate(&mut app, Intent::Setting(settings::Row::Effects, false));
-    activate(&mut app, Intent::Menu(Action::EditTickRate));
-    app.world_mut().resource_mut::<settings::Panel>().tick_rate = "144".into();
+    activate(
+        &mut app,
+        Intent::Menu(Action::EditTiming(settings::Timing::Physics)),
+    );
+    app.world_mut().resource_mut::<settings::Panel>().timing = "144".into();
     activate(&mut app, Intent::Menu(Action::Confirm));
     assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 21);
+    activate(
+        &mut app,
+        Intent::Menu(Action::EditTiming(settings::Timing::Planning)),
+    );
+    app.world_mut().resource_mut::<settings::Panel>().timing = "12".into();
+    activate(&mut app, Intent::Menu(Action::Confirm));
+    assert_eq!(
+        app.world()
+            .resource::<Defaults>()
+            .race
+            .ai_planning_interval_ticks,
+        Some(3)
+    );
     let (_, saved) = settings::Store::open(path);
+    assert_eq!(saved.ai_planning_interval_ticks, Some(12));
     assert!(saved.display.hdr);
     assert_eq!(saved.music.main_menu, nfm_config::MenuTrack::Nfm1Cars);
     assert_eq!(saved.music.volume, 0.25);
@@ -4190,6 +4221,13 @@ fn configured_races_use_shared_preferences_and_settings_edits_persist() {
     start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
     assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 21);
+    assert_eq!(
+        app.world()
+            .resource::<Race>()
+            .definition
+            .ai_planning_interval_ticks(),
+        3
+    );
 }
 
 fn choose_room_role(app: &mut App, spectating: bool) {

@@ -325,7 +325,7 @@ fn spawn_control(
             unreachable!("text fields belong to menu screens");
         };
         let mut text = bevy::text::EditableText::new(&spec.label);
-        if matches!(page, Page::Paint | Page::TickRate) {
+        if matches!(page, Page::Paint | Page::Timing(_)) {
             text.queue_edit(bevy::text::TextEdit::SelectAll);
         }
         button.insert((
@@ -371,7 +371,7 @@ fn spawn_control(
 fn entry_label(commands: &mut Commands, root: Entity, context: &Context) {
     let label = match context.page.as_deref() {
         Some(Page::Nickname) => "Nickname",
-        Some(Page::TickRate) => "Simulation tick rate (20-240 Hz)",
+        Some(Page::Timing(timing)) => timing.entry_label(),
         Some(Page::Paint) => "RGB color (#RRGGBB)",
         Some(Page::RoomKey) => "Room key",
         _ if context

@@ -174,7 +174,7 @@ pub(crate) enum Page {
     Tracks,
     Address,
     Nickname,
-    TickRate,
+    Timing(settings::Timing),
     Paint,
     Controls,
     OpponentPool,
@@ -192,7 +192,7 @@ impl Page {
     pub(crate) fn accepts_text(self) -> bool {
         matches!(
             self,
-            Self::Address | Self::Nickname | Self::TickRate | Self::RoomKey | Self::Paint
+            Self::Address | Self::Nickname | Self::Timing(_) | Self::RoomKey | Self::Paint
         )
     }
 }
@@ -226,7 +226,7 @@ enum Action {
     AllOpponents(bool),
     Laps,
     Capacity,
-    EditTickRate,
+    EditTiming(settings::Timing),
     Nickname,
     Controls,
     Paint(paint::Channel),
@@ -302,7 +302,7 @@ fn music(
     use crate::audio::MenuTheme;
     let page = if matches!(
         *page,
-        Page::Nickname | Page::TickRate | Page::Controls | Page::OpponentPool
+        Page::Nickname | Page::Timing(_) | Page::Controls | Page::OpponentPool
     ) {
         network.modal_parent
     } else {
@@ -322,7 +322,7 @@ fn music(
         | Page::Address => MenuTheme::Home,
         Page::Starting
         | Page::Nickname
-        | Page::TickRate
+        | Page::Timing(_)
         | Page::Paint
         | Page::Controls
         | Page::OpponentPool => {

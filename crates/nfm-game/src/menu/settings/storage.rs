@@ -65,6 +65,7 @@ mod tests {
         let (mut store, settings) = Store::open(path.clone());
         let mut edited = Values::new(settings);
         edited.tick_hz = 60;
+        edited.ai_planning_interval_ticks = Some(6);
         edited.display.hdr = false;
         edited.display.fullscreen = false;
         edited.display.msaa = nfm_config::MsaaSamples::Off;
@@ -91,6 +92,8 @@ mod tests {
             "not valid toml",
             "tick_hz = 0",
             "tick_hz = 241",
+            "ai_planning_interval_ticks = 0",
+            "ai_planning_interval_ticks = 241",
             "paint = 'old'",
             "[display]\nhdr='wrong type'",
             "[music]\nvolume=2.0",

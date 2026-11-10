@@ -10,7 +10,7 @@ pub(super) struct Control<'w> {
     defaults: ResMut<'w, super::Defaults>,
     settings_panel: ResMut<'w, super::settings::Panel>,
     preferences: ResMut<'w, super::settings::Values>,
-    launch_rate: Res<'w, super::settings::LaunchRate>,
+    configured_race: Res<'w, super::settings::ConfiguredRace>,
     settings_store: ResMut<'w, super::settings::Store>,
     player: ResMut<'w, LocalPlayer>,
     phase: ResMut<'w, NextState<RacePhase>>,
@@ -53,27 +53,19 @@ impl Control<'_> {
         self.network.modal_parent = *page;
         *page = Page::Nickname;
     }
-    fn edit_tick_rate(&mut self, page: &mut Page) {
+    fn edit_timing(&mut self, page: &mut Page, timing: super::settings::Timing) {
         self.settings_panel.open = false;
-        self.settings_panel.tick_rate = self.preferences.tick_hz.to_string();
+        self.settings_panel.timing = timing.value(&self.preferences);
         self.network.modal_parent = *page;
         self.network.error = None;
-        *page = Page::TickRate;
+        *page = Page::Timing(timing);
     }
-    fn save_tick_rate(&mut self, page: &mut Page) -> Result<()> {
-        let rate = self
-            .settings_panel
-            .tick_rate
-            .trim()
-            .parse::<u32>()
-            .ok()
-            .filter(|rate| (20..=240).contains(rate))
-            .ok_or("Enter a whole-number tick rate from 20 to 240 Hz")?;
-        self.preferences.tick_hz = rate;
-        if self.launch_rate.0.is_none() {
-            self.defaults.race.tick_hz = rate;
+    fn save_timing(&mut self, page: &mut Page, timing: super::settings::Timing) -> Result<()> {
+        timing.update(&self.settings_panel.timing, &mut self.preferences)?;
+        if !self.configured_race.0 {
+            timing.apply(&self.preferences, &mut self.defaults.race);
             if let nfm_config::LaunchMode::Offline { race } = &mut self.launch.launch {
-                race.tick_hz = rate;
+                timing.apply(&self.preferences, race);
             }
         }
         self.settings_store.save(&self.preferences);
@@ -259,7 +251,7 @@ impl Control<'_> {
                 self.network.directory = None;
                 Page::Address
             }
-            Page::Nickname | Page::TickRate => {
+            Page::Nickname | Page::Timing(_) => {
                 self.network.error = None;
                 self.settings_panel.show();
                 self.network.modal_parent
@@ -349,7 +341,7 @@ impl Control<'_> {
                 self.ready_or_start(selection, preview_ready)?;
             }
             Page::Nickname => self.save_nickname(page, selection)?,
-            Page::TickRate => self.save_tick_rate(page)?,
+            Page::Timing(timing) => self.save_timing(page, timing)?,
             Page::Paint => {
                 let color = self
                     .paint
@@ -665,8 +657,8 @@ pub(super) fn apply(
                     *page = Page::Controls;
                 }
                 Action::Nickname if control.settings_panel.open => control.edit_nickname(&mut page),
-                Action::EditTickRate if control.settings_panel.open => {
-                    control.edit_tick_rate(&mut page);
+                Action::EditTiming(timing) if control.settings_panel.open => {
+                    control.edit_timing(&mut page, timing);
                 }
                 action if action.is_paint_action(*page) => {
                     control.paint_action(action, &mut page, &mut selection, scene.as_deref())?;

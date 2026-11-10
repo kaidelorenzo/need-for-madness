@@ -108,22 +108,26 @@ the host or resuming a disconnected driver in an active race is not supported.
 Choose **Settings** on the main menu. Buttons adjust
 fullscreen, HDR rendering, music volume and effects volume. **Default tick rate**
 opens a native text field accepting 20–240 Hz, with cursor editing and clipboard
-support. Display/audio changes apply immediately and stay local. The default
-rate applies to new solo races and P2P rooms you host without a launch file.
+support. **AI planning interval** uses the same editor, accepting 1–240 physics
+ticks or **Auto**, and displays the resulting planning frequency. Display/audio
+changes apply immediately and stay local. Both timing defaults apply to new solo
+races and P2P rooms you host without a launch file.
 Dedicated rooms receive their initial rate from the server. Existing rooms retain
 their agreed rules. Physics remains independent of VSync.
 HDR here controls the rendering pipeline, rather than the monitor's HDR mode.
 
 Local preferences live in the per-user `menu.toml` settings file, beside
 `progress.toml`. Every launch loads it, including config-file launches. Settings
-page edits save nickname, default tick rate and display/audio preferences atomically.
+page edits save nickname, default tick rate, AI planning interval and display/audio
+preferences atomically.
 Advanced preferences such as window size,
 initial camera/navigation modes and menu songs can be edited in that same file.
 See [Settings](docs/settings.md) for the format and locations.
 
 Launch configs describe races, players, content and connections; they cannot
 contain display, audio or navigation preferences. An explicit `race.tick_hz` is a
-rule for that configured session and overrides the saved default. Track selection
+rule for that configured session and overrides the saved default, as does
+`race.ai_planning_interval_ticks`. Track selection
 and lobbies display/use their race rules without tick-rate editing controls.
 Supplied launch files are never rewritten. Campaign progress remains separate;
 menu selections, paint and reconnect tickets remain session-only. Old

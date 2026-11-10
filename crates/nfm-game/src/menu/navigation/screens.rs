@@ -153,9 +153,9 @@ impl Context<'_> {
         if *page == Page::Paint {
             return self.paint_specs();
         }
-        if *page == Page::TickRate {
+        if matches!(page, Page::Timing(_)) {
             return vec![
-                Spec::new(&self.panel.tick_rate, Intent::Entry),
+                Spec::new(&self.panel.timing, Intent::Entry),
                 Spec::new("Save", Intent::Menu(Action::Confirm)),
                 back,
             ];
@@ -412,10 +412,12 @@ impl Context<'_> {
     fn settings(&self) -> Vec<Spec> {
         use settings::Row;
         let mut specs = vec![Spec::new("Edit nickname", Intent::Menu(Action::Nickname))];
-        specs.push(Spec::new(
-            format!("Default tick rate: {} Hz", self.values.tick_hz),
-            Intent::Menu(Action::EditTickRate),
-        ));
+        for timing in [settings::Timing::Physics, settings::Timing::Planning] {
+            specs.push(Spec::new(
+                timing.label(&self.values),
+                Intent::Menu(Action::EditTiming(timing)),
+            ));
+        }
         for row in Row::ALL {
             let label = match row {
                 Row::Fullscreen => format!(

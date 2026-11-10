@@ -3,7 +3,7 @@ use address_tests::tap;
 use bevy::input::keyboard::Key;
 use navigation::Intent;
 
-fn type_rate(app: &mut App, text: &str) {
+fn type_value(app: &mut App, text: &str) {
     address_tests::command(app, KeyCode::KeyA, "a");
     tap(
         app,
@@ -13,11 +13,8 @@ fn type_rate(app: &mut App, text: &str) {
     );
 }
 
-#[test]
-fn native_tick_rate_entry_edits_validates_saves_and_cancels() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("menu.toml");
-    let (store, preferences) = settings::Store::open(path.clone());
+fn preferences_app(path: &std::path::Path) -> App {
+    let (store, preferences) = settings::Store::open(path.to_path_buf());
     let mut app = app_with_preferences(
         crate::default_game_config(),
         true,
@@ -27,25 +24,42 @@ fn native_tick_rate_entry_edits_validates_saves_and_cancels() {
     app.insert_resource(store);
     app.world_mut()
         .spawn((Window::default(), bevy::window::PrimaryWindow));
+    app
+}
+
+#[test]
+fn native_tick_rate_entry_edits_validates_saves_and_cancels() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("menu.toml");
+    let mut app = preferences_app(&path);
     activate(&mut app, Intent::Settings);
-    activate(&mut app, Intent::Menu(Action::EditTickRate));
-    assert_eq!(*app.world().resource::<Page>(), Page::TickRate);
-    type_rate(&mut app, "144");
-    assert_eq!(app.world().resource::<settings::Panel>().tick_rate, "144");
+    activate(
+        &mut app,
+        Intent::Menu(Action::EditTiming(settings::Timing::Physics)),
+    );
+    assert_eq!(
+        *app.world().resource::<Page>(),
+        Page::Timing(settings::Timing::Physics)
+    );
+    type_value(&mut app, "144");
+    assert_eq!(app.world().resource::<settings::Panel>().timing, "144");
     tap(&mut app, KeyCode::Home, Key::Home, None);
     tap(&mut app, KeyCode::ArrowRight, Key::ArrowRight, None);
     tap(&mut app, KeyCode::Delete, Key::Delete, None);
-    assert_eq!(app.world().resource::<settings::Panel>().tick_rate, "14");
+    assert_eq!(app.world().resource::<settings::Panel>().timing, "14");
     tap(
         &mut app,
         KeyCode::Digit4,
         Key::Character("4".into()),
         Some("4"),
     );
-    assert_eq!(app.world().resource::<settings::Panel>().tick_rate, "144");
-    type_rate(&mut app, "1000");
+    assert_eq!(app.world().resource::<settings::Panel>().timing, "144");
+    type_value(&mut app, "1000");
     tap(&mut app, KeyCode::Enter, Key::Enter, None);
-    assert_eq!(*app.world().resource::<Page>(), Page::TickRate);
+    assert_eq!(
+        *app.world().resource::<Page>(),
+        Page::Timing(settings::Timing::Physics)
+    );
     assert_eq!(app.world().resource::<settings::Values>().tick_hz, 120);
     assert!(
         app.world()
@@ -53,13 +67,16 @@ fn native_tick_rate_entry_edits_validates_saves_and_cancels() {
             .error
             .is_some()
     );
-    type_rate(&mut app, "144");
+    type_value(&mut app, "144");
     tap(&mut app, KeyCode::Enter, Key::Enter, None);
     assert!(app.world().resource::<settings::Panel>().open);
     assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 144);
     assert_eq!(settings::Store::open(path.clone()).1.tick_hz, 144);
-    activate(&mut app, Intent::Menu(Action::EditTickRate));
-    type_rate(&mut app, "999");
+    activate(
+        &mut app,
+        Intent::Menu(Action::EditTiming(settings::Timing::Physics)),
+    );
+    type_value(&mut app, "999");
     tap(&mut app, KeyCode::Enter, Key::Enter, None);
     tap(&mut app, KeyCode::Escape, Key::Escape, None);
     assert!(app.world().resource::<settings::Panel>().open);
@@ -77,7 +94,8 @@ fn native_tick_rate_entry_edits_validates_saves_and_cancels() {
         !app.world_mut()
             .query::<&navigation::Control>()
             .iter(app.world())
-            .any(|control| control.intent == Intent::Menu(Action::EditTickRate))
+            .any(|control| control.intent
+                == Intent::Menu(Action::EditTiming(settings::Timing::Physics)))
     );
 }
 
@@ -85,6 +103,7 @@ fn native_tick_rate_entry_edits_validates_saves_and_cancels() {
 fn newly_hosted_p2p_rooms_use_the_main_preference_without_a_room_rate_editor() {
     let preferences = nfm_config::Settings {
         tick_hz: 144,
+        ai_planning_interval_ticks: Some(6),
         ..Default::default()
     };
     let mut host = app_with_preferences(
@@ -119,6 +138,13 @@ fn newly_hosted_p2p_rooms_use_the_main_preference_without_a_room_rate_editor() {
             .is_some()
     });
     assert_eq!(room_view(&host).unwrap().settings.tick_hz, 144);
+    assert_eq!(
+        room_view(&host)
+            .unwrap()
+            .settings
+            .ai_planning_interval_ticks,
+        Some(6)
+    );
     let address = host
         .world()
         .resource::<network::NetworkMenu>()
@@ -134,6 +160,20 @@ fn newly_hosted_p2p_rooms_use_the_main_preference_without_a_room_rate_editor() {
     });
     assert_eq!(room_view(&guest).unwrap().settings.tick_hz, 144);
     assert_eq!(
+        room_view(&guest)
+            .unwrap()
+            .settings
+            .ai_planning_interval_ticks,
+        Some(6)
+    );
+    assert_eq!(
+        guest
+            .world()
+            .resource::<settings::Values>()
+            .ai_planning_interval_ticks,
+        None
+    );
+    assert_eq!(
         guest.world().resource::<settings::Values>().tick_hz,
         120,
         "joining does not rewrite the local preference"
@@ -143,6 +183,112 @@ fn newly_hosted_p2p_rooms_use_the_main_preference_without_a_room_rate_editor() {
             .world_mut()
             .query::<&navigation::Control>()
             .iter(host.world())
-            .any(|control| control.intent == Intent::Menu(Action::EditTickRate))
+            .any(|control| control.intent
+                == Intent::Menu(Action::EditTiming(settings::Timing::Physics)))
+    );
+}
+
+#[test]
+fn planning_interval_editor_validates_persists_cancels_and_restores_auto() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("menu.toml");
+    let mut app = preferences_app(&path);
+    let edit = Intent::Menu(Action::EditTiming(settings::Timing::Planning));
+    activate(&mut app, Intent::Settings);
+    activate(&mut app, edit);
+    assert_eq!(app.world().resource::<settings::Panel>().timing, "auto");
+    for invalid in ["0", "241", "1.5"] {
+        type_value(&mut app, invalid);
+        tap(&mut app, KeyCode::Enter, Key::Enter, None);
+        assert_eq!(
+            *app.world().resource::<Page>(),
+            Page::Timing(settings::Timing::Planning)
+        );
+        assert!(
+            app.world()
+                .resource::<network::NetworkMenu>()
+                .error
+                .is_some()
+        );
+        assert_eq!(
+            app.world()
+                .resource::<settings::Values>()
+                .ai_planning_interval_ticks,
+            None
+        );
+    }
+    type_value(&mut app, "6");
+    tap(&mut app, KeyCode::Enter, Key::Enter, None);
+    assert!(app.world().resource::<settings::Panel>().open);
+    assert_eq!(
+        app.world()
+            .resource::<Defaults>()
+            .race
+            .ai_planning_interval_ticks,
+        Some(6)
+    );
+    assert_eq!(
+        settings::Store::open(path.clone())
+            .1
+            .ai_planning_interval_ticks,
+        Some(6)
+    );
+    let row = button(&mut app, edit);
+    assert!(caption(&app, row).contains("20.0 Hz"));
+    activate(&mut app, edit);
+    type_value(&mut app, "12");
+    tap(&mut app, KeyCode::Escape, Key::Escape, None);
+    assert_eq!(
+        app.world()
+            .resource::<settings::Values>()
+            .ai_planning_interval_ticks,
+        Some(6)
+    );
+    activate(&mut app, edit);
+    type_value(&mut app, "Auto");
+    tap(&mut app, KeyCode::Enter, Key::Enter, None);
+    assert_eq!(
+        settings::Store::open(path.clone())
+            .1
+            .ai_planning_interval_ticks,
+        None
+    );
+    assert_eq!(
+        app.world()
+            .resource::<Defaults>()
+            .race
+            .ai_planning_interval_ticks,
+        None
+    );
+    activate(&mut app, edit);
+    type_value(&mut app, "6");
+    tap(&mut app, KeyCode::Enter, Key::Enter, None);
+    drop(app);
+    let (_, preferences) = settings::Store::open(path);
+    let mut reopened = app_with_preferences(
+        crate::default_game_config(),
+        true,
+        browse::Browser::default(),
+        preferences,
+    );
+    assert_eq!(
+        reopened
+            .world()
+            .resource::<Defaults>()
+            .race
+            .ai_planning_interval_ticks,
+        Some(6)
+    );
+    open_mode(&mut reopened);
+    wait(&mut reopened, ready);
+    start_race(&mut reopened);
+    wait(&mut reopened, World::contains_resource::<Race>);
+    assert_eq!(
+        reopened
+            .world()
+            .resource::<Race>()
+            .definition
+            .ai_planning_interval_ticks(),
+        6
     );
 }

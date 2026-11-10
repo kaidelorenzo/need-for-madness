@@ -734,3 +734,22 @@ fn planning_interval_is_a_shared_race_option_with_integer_tick_bounds() {
         assert!(Config::parse(&format!("[race]\nai_planning_interval_ticks={invalid}")).is_err());
     }
 }
+
+#[test]
+fn saved_planning_interval_defaults_to_auto_and_validates_integer_tick_bounds() {
+    assert_eq!(
+        Settings::parse("").unwrap().ai_planning_interval_ticks,
+        None
+    );
+    for interval in [1, 6, 240] {
+        assert_eq!(
+            Settings::parse(&format!("ai_planning_interval_ticks={interval}"))
+                .unwrap()
+                .ai_planning_interval_ticks,
+            Some(interval)
+        );
+    }
+    for invalid in ["0", "241", "-1", "6.5", "'auto'"] {
+        assert!(Settings::parse(&format!("ai_planning_interval_ticks={invalid}")).is_err());
+    }
+}

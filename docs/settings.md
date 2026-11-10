@@ -22,6 +22,7 @@ browsing history, campaign progress, lobby credentials or cached content.
 ```toml
 nickname = "Road Runner" # Optional; omitted uses an automatic player name.
 tick_hz = 120 # Default for menu-created local races / P2P rooms, 20..240.
+# ai_planning_interval_ticks = 6 # Optional: 1..240; omitted targets about 20 Hz.
 navigation = "checkpoint" # "checkpoint", "opponent", or "off".
 
 [display]
@@ -65,9 +66,18 @@ Saving validates a whole number from 20 to 240 Hz and persists it in `menu.toml`
 canceling leaves the saved value unchanged. There are no track-picker or lobby
 rate steppers. The default is 120 Hz.
 
+The adjacent **AI planning interval** editor accepts 1–240 physics ticks, or
+`auto`/an empty field to restore automatic planning at approximately 20 Hz. Its
+row shows the effective frequency for an explicit interval: at 120 Hz physics,
+6 ticks means 20 Hz planning. Changing physics frequency keeps an explicit
+interval unchanged; Auto chooses the nearest whole-tick interval. Interval 1
+plans synchronously every tick. The saved field is `ai_planning_interval_ticks`;
+automatic mode omits it rather than saving the string `auto`.
+
 Explicit launch files retain their `race.tick_hz` (including its default when
-omitted). Editing the preference in a configured session saves it for future
-launches without a config; it does not replace that session's configured rate.
+omitted), and their `race.ai_planning_interval_ticks`. Editing either preference
+in a configured session saves it for future launches without a config; it does
+not replace that session's configured timing.
 Without a launch file, new solo races and P2P rooms use the saved preference.
 P2P joiners use the host's agreed room rate. Dedicated rooms use the server's
 configured rate. Existing rooms/races and host migration retain their agreed

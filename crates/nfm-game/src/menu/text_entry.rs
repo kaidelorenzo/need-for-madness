@@ -12,7 +12,7 @@ pub(super) fn limit(page: Page) -> usize {
     match page {
         Page::Paint => 7,
         Page::Nickname => 24,
-        Page::TickRate => 10,
+        Page::Timing(_) => 10,
         Page::Address => 320,
         _ => 128,
     }
@@ -27,7 +27,7 @@ fn value<'a>(
         Page::Address => &mut network.address,
         Page::RoomKey => &mut network.room_key,
         Page::Paint => &mut paint.hex,
-        Page::TickRate => &mut settings.tick_rate,
+        Page::Timing(_) => &mut settings.timing,
         _ => &mut network.nickname,
     }
 }

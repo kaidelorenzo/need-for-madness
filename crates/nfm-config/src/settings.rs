@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub struct Settings {
     /// Preferred rate for new local races and casually hosted rooms.
     pub tick_hz: u32,
+    /// Planning interval for new races; omitted automatically targets about 20 Hz.
+    pub ai_planning_interval_ticks: Option<u16>,
     /// Local player identity, shared across races.
     pub nickname: Option<String>,
     pub display: Display,
@@ -18,6 +20,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             tick_hz: 120,
+            ai_planning_interval_ticks: None,
             nickname: None,
             display: Display::default(),
             music: Music::default(),
@@ -33,6 +36,12 @@ impl Settings {
         let settings: Self = toml::from_str(source)?;
         if !(20..=240).contains(&settings.tick_hz) {
             return Err(Error::Invalid("tick_hz must be 20..240"));
+        }
+        if settings
+            .ai_planning_interval_ticks
+            .is_some_and(|ticks| !(1..=240).contains(&ticks))
+        {
+            return Err(Error::Invalid("ai_planning_interval_ticks must be 1..240"));
         }
         if settings
             .nickname

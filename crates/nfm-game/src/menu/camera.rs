@@ -125,7 +125,7 @@ pub(super) fn update(
                 Page::Cars
             } else if matches!(
                 *page,
-                Page::Nickname | Page::TickRate | Page::Controls | Page::OpponentPool
+                Page::Nickname | Page::Timing(_) | Page::Controls | Page::OpponentPool
             ) {
                 network.modal_parent
             } else {

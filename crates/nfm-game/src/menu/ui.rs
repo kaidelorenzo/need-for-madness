@@ -420,11 +420,14 @@ fn lobby_text(
             .into(),
             Label::Hint => address_hint(network, prompts),
         },
-        Page::TickRate => match label {
-            Label::Mode=>"SIMULATION".into(),
-            Label::Context=>"DEFAULT FOR NEW RACES".into(),
-            Label::Title=>"Default simulation tick rate".into(),
-            Label::Hint=>network.error.clone().unwrap_or_else(|| "Enter a whole number from 20 to 240 Hz. Launch files and connected rooms keep their configured rate.".into()),
+        Page::Timing(timing) => match label {
+            Label::Mode => "SIMULATION".into(),
+            Label::Context => "DEFAULT FOR NEW RACES".into(),
+            Label::Title => timing.title().into(),
+            Label::Hint => network
+                .error
+                .clone()
+                .unwrap_or_else(|| timing.hint().into()),
         },
         Page::Nickname => match label {
             Label::Mode => "PLAYER IDENTITY".into(),

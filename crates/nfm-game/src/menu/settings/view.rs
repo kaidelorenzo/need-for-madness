@@ -43,7 +43,7 @@ pub(super) fn spawn(mut commands: Commands) {
                 panel.spawn(text("SETTINGS", 30.0));
                 panel.spawn((Status, text("", 16.0)));
                 panel.spawn(text(
-                    "Display/audio changes apply immediately. Tick rate is a default for new races.",
+                    "Display/audio changes apply immediately. Simulation settings are defaults for new races.",
                     16.0,
                 ));
             });

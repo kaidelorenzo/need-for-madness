@@ -244,8 +244,11 @@ fn freeplay_results_restore_the_track_picker_and_draw_again_from_the_same_pool()
     for winner in [Some(0), Some(1), None] {
         let mut app = home_app();
         activate(&mut app, navigation::Intent::Settings);
-        activate(&mut app, navigation::Intent::Menu(Action::EditTickRate));
-        app.world_mut().resource_mut::<settings::Panel>().tick_rate = "119".into();
+        activate(
+            &mut app,
+            navigation::Intent::Menu(Action::EditTiming(settings::Timing::Physics)),
+        );
+        app.world_mut().resource_mut::<settings::Panel>().timing = "119".into();
         activate(&mut app, navigation::Intent::Menu(Action::Confirm));
         activate(&mut app, navigation::Intent::CloseSettings);
         open_mode(&mut app);
