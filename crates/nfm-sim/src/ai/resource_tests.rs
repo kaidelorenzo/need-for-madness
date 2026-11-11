@@ -793,3 +793,54 @@ fn low_power_without_a_jump_keeps_racing_without_free_power() {
         );
     }
 }
+
+#[test]
+fn a_jump_free_stretch_can_legitimately_exhaust_power() {
+    for hz in [21, 120] {
+        let track = Track {
+            trackers: vec![],
+            checkpoints: vec![
+                crate::race::Checkpoint {
+                    x: 0,
+                    y: 250,
+                    z: 100_000,
+                    axis: crate::race::Axis::Z,
+                },
+                crate::race::Checkpoint {
+                    x: 0,
+                    y: 250,
+                    z: -100_000,
+                    axis: crate::race::Axis::Z,
+                },
+            ],
+            ..Track::default()
+        };
+        let def = RaceDefinition::new(track, vec![crate::car::CarDefinition::tornado(); 2], 0)
+            .unwrap()
+            .with_bots(1)
+            .unwrap()
+            .with_ai_profiles(&[config::Profile::advanced_racer()])
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap();
+        let mut sim = Simulation::from_definition(&def);
+        let mut start = sim.snapshot();
+        start.cars[0].body.x = 1_000_000.;
+        start.cars[1].physics.power = 98.;
+        sim.restore(&start);
+        for _ in 0..hz * 12 {
+            sim.step([Input::NEUTRAL]);
+        }
+        let state = sim.snapshot();
+        let car = &state.cars[1];
+        assert!(
+            car.physics.power < 98. * 0.8,
+            "{hz} Hz: no jump means no invented power refill"
+        );
+        assert_eq!(car.physics.xtpower, 0);
+        assert!(!matches!(
+            car.ai.as_ref().unwrap().goal(),
+            Some(GoalKind::Power(_))
+        ));
+    }
+}

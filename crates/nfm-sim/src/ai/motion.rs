@@ -4,6 +4,8 @@ use super::config::Maneuver;
 use super::{Observation, heading_error};
 use crate::input::Input;
 
+pub(super) const MANEUVER_ANGLE_TOLERANCE: f32 = 15.0;
+
 pub(super) fn stopping_rotation(rate: f32, deceleration: f32) -> f32 {
     rate * rate.abs() / (2.0 * deceleration)
 }
@@ -84,7 +86,10 @@ fn estimate_maneuver(
             target = 0.0;
         }
         if (opportunity && angle * sign > degrees)
-            || (!opportunity && returning && (target - angle).abs() < 15.0 && rate.abs() < 3.0)
+            || (!opportunity
+                && returning
+                && (target - angle).abs() < MANEUVER_ANGLE_TOLERANCE
+                && rate.abs() < 3.0)
         {
             return Some(ManeuverEstimate {
                 seconds: f64::from(tick) / f64::from(hz),

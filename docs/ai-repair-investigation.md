@@ -1,5 +1,66 @@
 # Repair phase investigation
 
+## Power maintenance, driver v54
+
+The objective is zero **avoidable** time below 80% of authored maximum power
+(78.4 of 98). Long gaps between usable jumps are a legitimate exception. A
+missed ramp or an undersized trick is not such an exception. The four fixed
+45-second 120 Hz racing controls now stay above the threshold throughout.
+
+Three shared decisions changed; physics and source rewards did not:
+
+- Reward estimation uses the controller's existing 15-degree completion band.
+  A roll completed at 345 degrees pays 14.375, not the ideal full roll's 15.
+  At 83.4 power that distinction determines whether the strict overflow needed
+  for protection actually occurs. Future roll/pitch promises also exclude
+  uncontrolled yaw, which can unwind before landing; real yaw awards remain.
+- On-route opportunities can be selected before a low-power deficit develops,
+  while a selected power task aims to renew the normal source protection
+  countdown. Reserve-disabled configurations remain respected. An already
+  extended protection countdown does not make protected attackers abandon combat.
+- Launch alignment follows the intended racing line, rather than projecting a
+  displaced car's sideways position onto the ramp. Previously that projection
+  could produce an edge flight rejected for an obstacle even while the racing
+  lane was usable. The same visible-runup, footprint, checkpoint, climb-length
+  and flight-clearance checks remain. No extra path or vehicle search is added.
+
+The first reward correction alone removes Garden Lead Oxide's low-power
+exposure. The alignment correction resolves the remaining normal-run Tornado
+case while improving checkpoint progress and damage in these controls.
+
+| 120 Hz Garden control | Below 80%, v53 → v54 | Protected time | Checkpoints | Damage |
+| --- | --- | --- | --- | --- |
+| Tornado Shark | 6.8% → 0% | 45.2% → 77.7% | 3 → 4 | 1775 → 1487 |
+| Lead Oxide | 12.5% → 0% | 47.0% → 76.4% | 5 → 6 | 2229 → 782 |
+
+Stage 1 remains at zero below 80% for both cars, with unchanged progress and
+zero damage. The [measurements](measurements/ai-power-maintenance-v54-2026-11-11.csv)
+also retain 21 Hz results: Stage 1 Tornado/Lead spend 11.5%/29.8% below 80%;
+Garden Tornado/Lead spend 0%/12.9%. Those cases remain open, rather than being
+classified as unavoidable without a phase trace.
+
+The [v53 same-harness baseline](measurements/ai-power-maintenance-v53-both-rates-2026-11-11.csv)
+confirms mixed 21 Hz behavior: Stage 1 Tornado's below-80 fraction goes from
+8.9% to 11.5%, Lead stays at 29.8%, Garden Tornado improves from 11.0% to 0%,
+and Garden Lead worsens from 9.5% to 12.9%. Garden checkpoint counts change
+5→4 and 6→5; damage changes 672→2258 and 1023→3618 respectively. These are
+retained tradeoffs requiring further investigation, not a reason to infer
+that the shared alignment/reward mechanisms are incorrect.
+
+The release urgent-repair matrix remains 18/18 within 60 seconds. See the
+[v54 repair rows](measurements/ai-urgent-repairs-v54-2026-11-11.csv) and
+[measurement context](measurements/ai-repair-power-v54-2026-11-11.json).
+
+A lift-aware admission experiment did not change that result. Routed fallback
+queries admitted different flights and did not consistently improve both cars;
+they are not shipped. Neither the roll controller nor the physics engine is
+replaced by this change.
+
+Active coverage includes completion-band/yaw reward sizing, the four ordinary
+racing controls, and a flat jump-free stretch that really loses power below
+80% at both 21 and 120 Hz. Existing actual-award, first-repair and GGRS replay
+checks remain in place. These deterministic samples do not establish a universal
+power-maintenance guarantee under traffic or across seeds.
 
 ## Repair capability and power follow-up, driver v53
 

@@ -59,7 +59,11 @@ impl PowerMemory {
             return Some(route.goal);
         }
         let detour = needed(ctx, config, stunts);
-        if !detour && !super::stunts::needs_power(ctx, stunts) {
+        // Protection maintenance uses on-route jumps proactively. Waiting for
+        // the countdown to expire can leave no room to align with the ramp.
+        // Large deficits still decide whether an off-route detour is justified.
+        if !detour && !super::stunts::needs_power(ctx, stunts) && !maintains_protection(ctx, stunts)
+        {
             self.approach = None;
             return None;
         }
@@ -89,9 +93,16 @@ impl PowerMemory {
                 .filter(|t| *t * 1000.0 <= f64::from(stunts.max_maneuver_ms))
                 .min_by(f64::total_cmp)?
                 .max(f64::from(stunts.landing_margin_ms) / 1000.0);
+            // Align takeoff with the intended racing line, rather than carrying
+            // a displaced sideways offset onto the ramp. Edge launches can have
+            // an obstructed flight even when the on-route lane is clear.
             let launch = ctx
                 .geometry()
-                .visible_launches(ctx.me, f32::from(config.max_distance), ctx.me.position)
+                .visible_launches(
+                    ctx.me,
+                    f32::from(config.max_distance),
+                    route_plan.goal.target.map(|v| v as f32),
+                )
                 .into_iter()
                 .filter(|launch| !self.attempted.contains(&launch.ramp))
                 .filter(|launch| {
@@ -202,6 +213,11 @@ fn on_route(launch: &super::perception::Launch, entry: [f32; 3], exit: [f32; 3])
             ((point[2] - launch.entry[2]) * dx - (point[0] - launch.entry[0]) * dz) / length;
         lateral >= launch.lateral_clearance[0] && lateral <= launch.lateral_clearance[1]
     })
+}
+
+fn maintains_protection(ctx: &Context<'_>, stunts: &config::Stunts) -> bool {
+    stunts.reserve_below_ms > 0
+        && ctx.me.power_reserve_seconds * 1000.0 < f32::from(super::stunts::normal_reserve_ms())
 }
 
 fn needed(ctx: &Context<'_>, config: &config::Power, stunts: &config::Stunts) -> bool {

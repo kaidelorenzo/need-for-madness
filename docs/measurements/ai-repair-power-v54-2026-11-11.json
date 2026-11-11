@@ -1,0 +1,41 @@
+{
+  "date": "2026-11-11",
+  "base_commit": "735754b",
+  "before_driver": 53,
+  "after_driver": 54,
+  "power_profile": "release",
+  "baseline_profile": "optimized dev",
+  "seed": 0,
+  "power_observation_seconds": 45,
+  "power_hz": [
+    21,
+    120
+  ],
+  "humans": 1,
+  "bots": 1,
+  "human_grid_x": 100000,
+  "urgent_repair_cases": 18,
+  "urgent_repairs_completed": 18,
+  "notes": [
+    "Same deterministic ordinary racing cases at both rates. No physics, resource award or clock changes.",
+    "All four 120 Hz cases have exactly zero sampled ticks below 80 percent of authored maximum 98. This is bounded case coverage, not a population guarantee.",
+    "21 Hz remains mixed, including worse power exposure and damage in some cases. Do not call those gaps unavoidable without a phase trace.",
+    "Reward forecasts use the existing completion band and do not rely on uncontrolled future yaw.",
+    "Proactive on-route maintenance and fresh normal protection goals respect reserve-disabled profiles and extended protection.",
+    "Takeoff aligns to the intended route target; all existing direct-runup and flight-clearance checks remain. No new path or full-vehicle searches.",
+    "No hardware performance comparison was taken; builds and checks ran concurrently."
+  ],
+  "artifacts": {
+    "power": "ai-power-maintenance-v54-2026-11-11.csv",
+    "baseline_power": "ai-power-maintenance-v53-both-rates-2026-11-11.csv",
+    "repairs": "ai-urgent-repairs-v54-2026-11-11.csv"
+  },
+  "checks": {
+    "simulation_unit_passed": 532,
+    "ai_diagnostics_passed": 32,
+    "navigation_passed": 7,
+    "strict_workspace_clippy": "passed",
+    "rustfmt": "passed",
+    "urgent_repair_release_completed": 18
+  }
+}

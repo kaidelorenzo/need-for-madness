@@ -2,6 +2,8 @@
 use super::*;
 #[path = "power/execution.rs"]
 mod execution;
+#[path = "power/maintenance.rs"]
+mod maintenance;
 #[path = "power/partial.rs"]
 mod partial;
 

@@ -417,7 +417,8 @@ impl StuntMemory {
                     && (!config.predict_maneuvers
                         || !matches!(self.flight, FlightState::Committed { .. })))
                 || ((!maneuver.tabletop() || self.returning)
-                    && (self.target_angle as f32 - angle).abs() < 15.0
+                    && (self.target_angle as f32 - angle).abs()
+                        < super::motion::MANEUVER_ANGLE_TOLERANCE
                     && rate.abs() < 3.0)
             {
                 self.landing = true;
@@ -615,6 +616,13 @@ impl StuntMemory {
         d.byte(self.landing_pose.map_or(2, |pose| pose as u8));
     }
 }
+/// Normal protection earned by a max-power landing, rounded down so the
+/// predicted source award can actually satisfy the requested millisecond goal.
+pub(super) fn normal_reserve_ms() -> u16 {
+    u16::try_from((100_000.0 / LEGACY_UPDATES_PER_SECOND) as i32)
+        .expect("source protection duration fits milliseconds")
+}
+
 fn stable_flight(ctx: &Context<'_>, angle: f32, rate: f32) -> bool {
     upright_errors(ctx.me.attitude)
         .iter()

@@ -20,69 +20,6 @@ mod power;
 mod repairs;
 const SECONDS: u32 = 90;
 #[test]
-#[ignore = "power maintenance on real racing lines; fractions are measurements, not tuning targets"]
-fn report_power_maintenance() {
-    println!(
-        "POWER,stage,car,hz,active_seconds,mean_power,below80,below90,protected,checkpoints,damage"
-    );
-    let hz = 120;
-    for stage in [1, 17] {
-        for model in ["2000tornados", "leadoxide"] {
-            let base = RaceOptions {
-                stage: stage.to_string(),
-                tick_hz: hz,
-                bots: 1,
-                laps: Some(15),
-                cars: vec!["2000tornados".into(), model.into()],
-                ai: vec![Profile::advanced_racer()],
-                ..Default::default()
-            }
-            .load(PlayerCount::new(1).unwrap())
-            .unwrap();
-            let mut track = base.track().clone();
-            track.grid[0].x = 100_000;
-            let def = RaceDefinition::new(track, base.cars().to_vec(), base.seed())
-                .unwrap()
-                .with_bots(1)
-                .unwrap()
-                .with_ai_profiles(&[Profile::advanced_racer()])
-                .unwrap()
-                .with_tick_hz(hz)
-                .unwrap();
-            let mut sim = Simulation::from_definition(&def);
-            let (mut active, mut power, mut low80, mut low90, mut protected) =
-                (0_u32, 0.0, 0_u32, 0_u32, 0_u32);
-            for _ in 0..hz * 45 {
-                sim.step([Input::NEUTRAL]);
-                let state = sim.snapshot();
-                let c = &state.cars[1];
-                if c.progress.eliminated_at.is_some() {
-                    break;
-                }
-                active += 1;
-                power += f64::from(c.physics.power);
-                low80 += u32::from(c.physics.power < 98.0 * 0.8);
-                low90 += u32::from(c.physics.power < 98.0 * 0.9);
-                protected += u32::from(c.physics.xtpower > 0);
-            }
-            let state = sim.snapshot();
-            let c = &state.cars[1];
-            let n = f64::from(active.max(1));
-            println!(
-                "POWER,{stage},{model},{hz},{:.2},{:.2},{:.3},{:.3},{:.3},{},{}",
-                n / f64::from(hz),
-                power / n,
-                f64::from(low80) / n,
-                f64::from(low90) / n,
-                f64::from(protected) / n,
-                usize::from(c.progress.completed_laps) * def.track().checkpoints.len()
-                    + c.progress.next_checkpoint,
-                c.physics.hitmag
-            );
-        }
-    }
-}
-#[test]
 #[ignore = "solo Lead Oxide navigation trace through the Garden's pillar sections"]
 fn report_lead_oxide_pillars() {
     for hz in [21, 120] {

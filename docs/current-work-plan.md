@@ -16,13 +16,21 @@
 - [x] Trace the Stage 1 Tornado and Garden Lead Oxide power-maintenance losses;
   distinguish missed launches, insufficient tricks and missed landing awards.
 
-- [ ] Improve the power-flight/checkpoint handoff: normal-race Tornado power
-  exposure improves, but its checkpoint counts and some protection time worsen.
-  Keep the safe short-jump admission limits separate from that navigation work.
+- [x] Correct reward estimates for the controller's completion band, keep
+  incidental yaw out of promised future rewards, and renew protection on selected
+  power flights.
+- [x] Align on-route takeoffs with the intended racing line instead of the car's
+  displaced sideways offset. Keep direct-runup and flight-obstacle checks.
+- [x] Add active 120 Hz controls requiring zero time below 80% on four known
+  jump-equipped racing scenarios; retain a jump-free negative control at 21/120 Hz.
+- [ ] Trace remaining 21 Hz low-power periods with the same phase-specific
+  approach; distinguish missing opportunities from insufficient earned rewards.
+- [ ] Broaden power-maintenance coverage across seeds, traffic and long races.
+  Zero avoidable time below 80% is the target; genuinely long gaps between usable
+  jumps are an explicit exception, not missed run-ups or insufficient tricks.
 
-See [driver v53 repair and power follow-up](ai-repair-investigation.md#repair-capability-and-power-follow-up-driver-v53).
-The original 18-case repair matrix now completes all repairs; the normal-racing
-controls remain mixed and their pace/damage costs are retained.
+See [driver v54 power maintenance](ai-repair-investigation.md#power-maintenance-driver-v54).
+The fixed short controls establish specific cases, not general race coverage.
 
 ## AI planning/control follow-up, 2026-11-11
 

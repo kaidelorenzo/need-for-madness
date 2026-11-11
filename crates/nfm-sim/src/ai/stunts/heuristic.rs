@@ -222,6 +222,9 @@ fn expected_reward(ctx: &Context<'_>, maneuver: Maneuver, finished: bool, degree
     let axis = usize::from(!maneuver.roll());
     let correction = upright_errors(ctx.me.attitude)[axis];
     let mut progress = ctx.me.stunt;
+    // Yaw is incidental to these roll/pitch maneuvers. It may unwind before
+    // landing, so it must not be required for the predicted refill to succeed.
+    progress.rotation[2] = 0.0;
     if finished && maneuver.tabletop() {
         progress.rotation[axis] -= correction;
         progress.tabletops[if maneuver.roll() {
@@ -237,6 +240,15 @@ fn expected_reward(ctx: &Context<'_>, maneuver: Maneuver, finished: bool, degree
         } else {
             degrees
         };
+    }
+    if finished && !maneuver.tabletop() {
+        // Account for the controller's completion band before claiming a full
+        // power refresh. The source awards protection only on strict overflow.
+        let target = progress.rotation[axis];
+        progress.rotation[axis] = target - crate::ai::motion::MANEUVER_ANGLE_TOLERANCE;
+        let low = progress.power();
+        progress.rotation[axis] = target + crate::ai::motion::MANEUVER_ANGLE_TOLERANCE;
+        return low.min(progress.power());
     }
     progress.power()
 }
@@ -274,7 +286,45 @@ fn lift_time(clearance: f64, slope: f64) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use super::lift_time;
+    use super::{expected_reward, lift_time};
+
+    #[test]
+    fn a_completed_roll_does_not_promise_ideal_rotation_or_incidental_yaw() {
+        let mut sim = crate::race::Simulation::default();
+        sim.step([crate::input::Input::NEUTRAL; 2]);
+        let snapshot = sim.snapshot();
+        let mut car = sim.ai_observations()[0].clone();
+        car.attitude = [0.0; 2];
+        car.stunt = crate::legacy_physics::StuntProgress::default();
+        let track = crate::race::Track::default();
+        let index = crate::ai::perception::TrackIndex::new(&track);
+        for yaw in [0.0, 180.0, -360.0] {
+            car.stunt.rotation[2] = yaw;
+            let ctx = crate::ai::Context {
+                planning_lead: 0,
+                prediction: None,
+                progress: &snapshot.cars[0].progress,
+                track: &track,
+                cars: &[],
+                me: &car,
+                hz: 120,
+                index: &index,
+                race: &snapshot.race,
+            };
+            for maneuver in [
+                crate::ai::config::Maneuver::RollLeft,
+                crate::ai::config::Maneuver::RollRight,
+            ] {
+                let reward = expected_reward(&ctx, maneuver, true, 360.0);
+                assert_eq!(reward, 345.0 / 24.0);
+                assert!(
+                    83.4 + reward < 98.0,
+                    "this landing does not refresh protection"
+                );
+            }
+        }
+    }
+
     #[test]
     fn lift_hold_opens_a_real_window_and_does_not_wait_when_gravity_wins() {
         let hold = lift_time(-100.0, 70.0).unwrap();

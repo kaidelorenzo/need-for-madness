@@ -259,6 +259,12 @@ fn report_power_maintenance_decisions() {
         },
         Case {
             stage: 17,
+            model: "2000tornados",
+            power: 98.0,
+            damage: 0,
+        },
+        Case {
+            stage: 17,
             model: "leadoxide",
             power: 98.0,
             damage: 0,

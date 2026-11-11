@@ -281,13 +281,7 @@ impl AiState {
                     (ControllerKind::Recovery, state.control(ctx, recovery_goal))
                 }
                 (Controller::Stunts(config), ControlState::Stunts(state)) => {
-                    let task_config = plan
-                        .and_then(|p| p.power_target)
-                        .filter(|target| *target > config.power_below)
-                        .map(|target| config::Stunts {
-                            power_below: target,
-                            ..config.clone()
-                        });
+                    let task_config = task_stunts(config, plan);
                     (
                         ControllerKind::Stunts,
                         state.control_with_planning(
@@ -550,4 +544,27 @@ impl AiState {
 
 fn source_leg(ctx: &Context<'_>) -> (u8, usize) {
     (ctx.progress.completed_laps, ctx.progress.next_checkpoint)
+}
+/// Scalar task goals can strengthen a shared controller without mutating its profile.
+fn task_stunts(config: &config::Stunts, plan: Option<super::TaskPlan>) -> Option<config::Stunts> {
+    let power_target = plan
+        .and_then(|p| p.power_target)
+        .unwrap_or(config.power_below)
+        .max(config.power_below);
+    let reserve_target = if config.reserve_below_ms > 0
+        && plan.is_some_and(|p| matches!(p.objective, GoalKind::Power(_)))
+    {
+        config
+            .reserve_below_ms
+            .max(super::stunts::normal_reserve_ms())
+    } else {
+        config.reserve_below_ms
+    };
+    (power_target != config.power_below || reserve_target != config.reserve_below_ms).then(|| {
+        config::Stunts {
+            power_below: power_target,
+            reserve_below_ms: reserve_target,
+            ..config.clone()
+        }
+    })
 }
