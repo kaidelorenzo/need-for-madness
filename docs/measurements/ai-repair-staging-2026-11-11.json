@@ -1,0 +1,61 @@
+{
+  "date": "2026-11-11",
+  "base_commit": "632995c",
+  "before_driver": 51,
+  "after_driver": 52,
+  "profile": "release",
+  "seed": 0,
+  "stages": [
+    3,
+    7,
+    17
+  ],
+  "models": [
+    "2000tornados",
+    "lescrab",
+    "nimi"
+  ],
+  "starting_power": [
+    40,
+    98
+  ],
+  "starting_damage_percent": 85,
+  "hz": 120,
+  "planning_interval_ticks": 6,
+  "humans": 1,
+  "bots": 1,
+  "human_grid_x": 100000,
+  "laps": 15,
+  "maximum_observed_seconds": 60,
+  "repairs_completed": {
+    "v51": 11,
+    "v52": 16
+  },
+  "notes": [
+    "One deterministic seed and isolated urgent racers. This is not a universal repair success rate or a traffic/campaign qualification.",
+    "Stop at the first actual repair or elimination, otherwise observe 60 seconds. Exposure sums use different observation durations when repair gets earlier; unresolved cases are censored, not 60-second repairs.",
+    "Repair request is the AI threshold request, including planning/waiting. First repair movement goal is reported separately.",
+    "Power fractions use maximum authored power 98. The separate ordinary racing controls run a fixed 45 seconds without injected damage; their fractions are rounded to three decimals by the existing report.",
+    "The shared launch query reserves the estimated wheel/yaw and tyre-velocity alignment distance before the slope; the older nominal turning-radius floor remains. No new simulation search, physics changes or resource grants.",
+    "Full-grip/constant-travel estimates are planning heuristics, not a proof that the steering controller can reach the launch.",
+    "The first alignment candidate and final degenerate-region fallback retain the same 16/18 repair outcomes; the final records include the fallback.",
+    "Two cases remain unresolved: low-power Nimi on stage 3 and initially full-power Tornado on stage 7. Ordinary power-maintenance results are mixed and retained in the separate CSV.",
+    "The prior speed-only nominal entry did not account for approach heading/momentum; closest-point joining could shorten it further. Both the nominal interval and its allowable joins now reserve alignment."
+  ],
+  "checks": {
+    "simulation_unit_passed": 525,
+    "ai_diagnostics_passed": 29,
+    "navigation_passed": 7,
+    "first_attempt_and_ggrs_replay_hz": [
+      21,
+      120
+    ],
+    "strict_workspace_clippy": "passed",
+    "old_query_control": "New first-attempt regression fails with the previous launch query and passes after restoring the corrected query."
+  },
+  "stage_names": {
+    "3": "Do The Snake Dance",
+    "7": "When In Danger Just Chill Out",
+    "17": "The Garden of the King"
+  }
+}

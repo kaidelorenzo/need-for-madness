@@ -356,6 +356,15 @@ the distance to their run-up, rather than the last metres to the ring. Planner a
 controller still use bounded geometric/ballistic estimates; no new grid of full
 physics simulations, async AI task or simulation timing rule was introduced.
 
+Launch joins reserve estimated ground alignment before the slope: source wheel/
+yaw response plus component-wise tyre-velocity settling at the observed grip.
+The closest join can vary across the lane, but cannot discard this staging
+distance by choosing the ramp base while approaching sideways or backwards.
+An already aligned driver can still join nearer the slope. This shared repair/
+power query is a geometric proposal, not a guarantee of reaching the launch;
+the normal steering controller and live handoff checks remain responsible for
+execution. See [repair staging findings](ai-repair-investigation.md#launch-staging-driver-v52).
+
 
 Repair selection queries flight candidates and collision-free run-up destinations,
 not complete ground routes for every ramp. The selected goal then uses the shared

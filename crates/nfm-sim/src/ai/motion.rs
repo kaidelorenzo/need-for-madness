@@ -214,6 +214,17 @@ pub(super) fn tyre_alignment_seconds(car: &Observation, outgoing: [f64; 2], surf
     correction / (f64::from(grip) * f64::from(crate::race::LEGACY_UPDATES_PER_SECOND))
 }
 
+/// Ground staging estimate before a required launch direction. Turning the
+/// chassis does not immediately align tyre velocity, so reserve both responses.
+pub(super) fn alignment_distance(car: &Observation, direction: [f32; 2], surface: f32) -> f32 {
+    let yaw = libm::atan2(-f64::from(direction[0]), -f64::from(direction[1])).to_degrees();
+    let angle = (yaw - f64::from(car.pose.yaw) + 180.0).rem_euclid(360.0) - 180.0;
+    let seconds = turn_seconds(car, angle.abs())
+        + tyre_alignment_seconds(car, direction.map(f64::from), surface);
+    let travel = car.speed.abs().max(car.velocity[0].hypot(car.velocity[2]));
+    (f64::from(travel) * f64::from(crate::race::LEGACY_UPDATES_PER_SECOND) * seconds) as f32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

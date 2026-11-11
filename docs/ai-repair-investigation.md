@@ -1,5 +1,98 @@
 # Repair phase investigation
 
+## Launch staging, driver v52
+
+An 18-case urgent-repair study separates earlier strategic waiting from execution.
+It uses stages 3, 7 and 17, Tornado Shark/La Vita Crab/Nimi, starting power 40/98,
+85% damage, 120 Hz and the ordinary six-tick planning interval. There is one
+advanced racer, a parked human away from the grid, seed 0 and 15 laps. Observation
+ends at the first real repair, elimination or 60 seconds. It supplies no abilities,
+health or power beyond the declared initial conditions.
+
+These are asset IDs: 3 is Do The Snake Dance, 7 is When In Danger Just Chill Out,
+and 17 is The Garden of the King (NFM 2 campaign stage 7).
+
+All six Stage 7 cases originally selected repairs but failed to heal within the
+minute. The Crab trace isolates a ground-entry problem: at tick 1164 it is still
+465 cm beside the ramp center, travelling diagonally across it. It enters the
+usable lane near the crest at tick 1176, at ground height, having missed the
+climb. This is not a failure to recognize damage or choose a repair objective.
+
+The launch query used a speed-derived nominal turning radius, without accounting
+for the current heading or tyre motion. It also allowed the closest join anywhere
+between that nominal entry and the slope base. The nominal run-up could be too
+short for the required turn, and the join could shorten it further. The shared
+query now reserves a staging estimate
+from the existing wheel/yaw turn time and component-wise grip alignment time,
+converted to distance at the car's travel speed. The query can still choose a
+different lateral join when the nominal point is blocked. A fully reserved run-up
+is represented as a line segment, not a degenerate four-point polygon.
+
+The existing nominal turning-radius floor remains. No new tuned distance,
+prediction horizon, simulation search, per-car/stage policy, physics change or
+blanket full-power requirement is introduced. These estimates assume available
+grip and steady travel; they do not certify successful driving. Both repair and
+power launch queries share the correction. AI agreement advances to driver v52.
+
+Repairs within the observation window improve from **11/18 to 16/18**:
+
+| Stage / car / starting power | v51 actual repair, s | v52 actual repair, s |
+| --- | ---: | ---: |
+| 7 / Tornado / 40 | Not within 60 | 14.92 |
+| 7 / Crab / 40 | Not within 60 | 13.23 |
+| 7 / Crab / 98 | Not within 60 | 11.17 |
+| 7 / Nimi / 40 | Not within 60 | 15.15 |
+| 7 / Nimi / 98 | Not within 60 | 12.09 |
+| 17 / Nimi / 40 | 31.65 | 7.19 |
+| 17 / Nimi / 98 | 20.09 | 5.55 |
+
+Low-power Nimi on stage 3 and initially full-power Tornado on stage 7 remain
+unresolved. Nimi's stage-3 time below 80/90% power gets worse in this bounded
+study; the staging correction is not sufficient for that approach. A high-power
+start does not mean the Tornado still has full power when it chooses its repair.
+These need their own admission/entry/flight traces, not a global demand to refill
+power before every repair. The already working Garden Crab/Tornado fixtures
+continue to heal, and all previously successful matrix cases remain successful.
+
+Normal racing power maintenance is **mixed**, measured separately over a fixed
+45 seconds without injected damage. Below-80% active-time fractions are:
+
+| Stage / car | v51 | v52 |
+| --- | ---: | ---: |
+| 1 / Tornado | 0.000 | 0.089 |
+| 1 / Lead Oxide | 0.000 | 0.000 |
+| 17 / Tornado | 0.516 | 0.265 |
+| 17 / Lead Oxide | 0.120 | 0.245 |
+
+All four retain the same checkpoint count at the observation endpoint. This
+does not establish equal trajectories, universal power maintenance or traffic
+reliability. The repair study's power-exposure durations end earlier when a car
+repairs earlier; compare those as time spent waiting for a repair, not as a
+fixed-duration racing power benchmark.
+
+A small geometry test reproduces the discarded staging distance with opposing
+heading and separately with opposite tyre motion despite an aligned chassis.
+It also verifies a blocked center can use the rest of the staging line. Two
+real-track scenarios require the first committed approach to restore health,
+with full-state GGRS replay throughout at both 21 and 120 Hz. Validation passes
+525 simulation tests, 29 AI diagnostic tests, seven navigation tests and strict
+workspace Clippy.
+Restoring the previous launch query makes the new first-attempt regression fail
+before the repair award; restoring the correction makes it pass again.
+
+```sh
+cargo test -p nfm-sim an_opposing_approach_cannot
+cargo test -p nfm-content --test ai_diagnostics urgent_repair_runups
+cargo test --release -p nfm-content --test ai_diagnostics report_urgent_repair_capability -- --ignored --nocapture --test-threads=1
+cargo test --release -p nfm-content --test ai_diagnostics report_stage_seven_repair_runup -- --ignored --nocapture --test-threads=1
+```
+
+See [all repair/power-exposure records](measurements/ai-urgent-repairs-2026-11-11.csv),
+[fixed-duration power controls](measurements/ai-repair-power-control-2026-11-11.csv)
+and [methodology](measurements/ai-repair-staging-2026-11-11.json).
+
+## Earlier approach and handoff investigations
+
 Drivers v46–v47 break the Garden failures into approach commitment, ground alignment,
 launch handoff and ring interception. Tests use real stage 17 geometry, normal
 inputs, 85% starting damage and starting power 40 or 98. The human car is moved
@@ -66,7 +159,7 @@ the actual surface. Unit cases retain those boundaries.
 An attempted residual-drift terminal cost did not consistently fix alignment
 and is not shipped. Extending run-up length alone was also insufficient.
 
-## Current qualification (driver v47)
+## Historical qualification (driver v47)
 
 | Start | Original grid, actual repair | First attempt |
 | --- | --- | --- |

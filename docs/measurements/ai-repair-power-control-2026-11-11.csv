@@ -1,0 +1,9 @@
+driver,stage,model,hz,active_seconds,mean_power,below80_fraction,below90_fraction,protected_fraction,checkpoints,damage_hits
+v51,1,2000tornados,120,45.0,94.17,0.0,0.249,0.653,5,0
+v51,1,leadoxide,120,45.0,95.5,0.0,0.086,0.643,5,0
+v51,17,2000tornados,120,45.0,78.27,0.516,0.75,0.108,5,1362
+v51,17,leadoxide,120,45.0,92.4,0.12,0.265,0.543,5,2952
+v52,1,2000tornados,120,45.0,92.39,0.089,0.315,0.587,5,0
+v52,1,leadoxide,120,45.0,95.23,0.0,0.11,0.627,5,0
+v52,17,2000tornados,120,45.0,86.53,0.265,0.461,0.324,5,1450
+v52,17,leadoxide,120,45.0,88.39,0.245,0.448,0.406,5,2188

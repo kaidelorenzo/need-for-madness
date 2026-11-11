@@ -16,6 +16,8 @@ use nfm_sim::{
 };
 #[path = "ai_diagnostics/power.rs"]
 mod power;
+#[path = "ai_diagnostics/repairs.rs"]
+mod repairs;
 const SECONDS: u32 = 90;
 #[test]
 #[ignore = "power maintenance on real racing lines; fractions are measurements, not tuning targets"]

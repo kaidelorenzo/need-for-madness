@@ -90,6 +90,7 @@ impl TerrainIndex {
         if car.speed <= 0.0 {
             return Vec::new();
         }
+        let surface = self.grip_at(track, car.position);
         let mut routes = super::path::GroundRoutes::new(&self.navigation, track, car.radius);
         self.navigation
             .ramps()
@@ -144,11 +145,20 @@ impl TerrainIndex {
                     .navigation
                     .ramp_run(feature, index, line, direction, car.radius)?;
                 let base = run.points[0];
-                let approach = car.speed.abs() / 7.2_f32.to_radians();
+                let setback = crate::ai::motion::alignment_distance(car, direction, surface);
+                let approach = (car.speed.abs() / 7.2_f32.to_radians()).max(setback);
                 let entry = [
                     base[0] - direction[0] * approach,
                     base[1] + car.wheel_offset,
                     base[2] - direction[1] * approach,
+                ];
+                // Joining nearer the slope is valid only once heading and tyre
+                // motion can settle before the climb. A closest-point query
+                // must not erase the staging distance it was given.
+                let join_limit = [
+                    base[0] - direction[0] * setback,
+                    entry[1],
+                    base[2] - direction[1] * setback,
                 ];
                 let at = |point: [f32; 3], lateral: f32| {
                     [
@@ -160,13 +170,20 @@ impl TerrainIndex {
                 let region = [
                     at(entry, run.lateral_clearance[0]),
                     at(entry, run.lateral_clearance[1]),
-                    at(base, run.lateral_clearance[1]),
-                    at(base, run.lateral_clearance[0]),
+                    at(join_limit, run.lateral_clearance[1]),
+                    at(join_limit, run.lateral_clearance[0]),
                 ];
+                // A fully reserved run-up leaves a lateral segment, not an
+                // area. Keep that valid target when its center is obstructed.
+                let region = if approach > setback {
+                    &region[..]
+                } else {
+                    &region[..2]
+                };
                 // Preserve the caller's requested launch alignment when it is
                 // reachable. Otherwise a different part of the usable lane is
                 // valid; the nominal entry is never a compulsory waypoint.
-                let preferred = [entry, [base[0], entry[1], base[2]]];
+                let preferred = [entry, join_limit];
                 let mut route_to = |region: &[[f32; 3]]| match search {
                     ApproachSearch::Candidate => routes.approach_candidate(car.position, region),
                     ApproachSearch::Visible => routes
@@ -179,7 +196,7 @@ impl TerrainIndex {
                         .map(|r| (r.destination(), r.length)),
                 };
                 let (join, approach_distance) =
-                    route_to(&preferred).or_else(|| route_to(&region))?;
+                    route_to(&preferred).or_else(|| route_to(region))?;
                 let shift = (join[0] - entry[0]) * across[0] + (join[2] - entry[2]) * across[1];
                 let line = [
                     line[0] + across[0] * shift,
@@ -236,6 +253,77 @@ mod tests {
         definition::RaceDefinition, input::Input, legacy_physics::Tracker, race::Simulation,
         roster::PlayerCount,
     };
+
+    #[test]
+    fn an_opposing_approach_cannot_join_at_the_slopes_base() {
+        let mut sim = Simulation::default();
+        sim.step([Input::NEUTRAL; 2]);
+        let mut car = sim.ai_observations()[0].clone();
+        car.position = [1000.0, car.wheel_offset, -4000.0];
+        car.radius = 100.0;
+        car.speed = 200.0;
+        car.power = 98.0;
+        let track = Track {
+            trackers: vec![Tracker {
+                x: 0,
+                y: -327,
+                z: 5000,
+                radx: 1000,
+                rady: 1000,
+                radz: 1000,
+                xy: 0,
+                zy: -30,
+                skid: 0,
+                damage: 1,
+                notwall: false,
+            }],
+            ..Default::default()
+        };
+        let index = TerrainIndex::new(&track);
+        let target = [0.0, 2000.0, -9000.0];
+        car.pose.yaw = 0.0;
+        car.velocity = [0.0, 0.0, -200.0];
+        let aligned = index.launch_candidates(&track, &car, 12000.0, target)[0];
+        car.pose.yaw = 180.0;
+        car.velocity = [0.0, 0.0, 200.0];
+        let opposed = index.launch_candidates(&track, &car, 12000.0, target)[0];
+        assert!(
+            opposed.entry[2] > aligned.entry[2] + car.radius * 2.0,
+            "an opposing heading/velocity needs room behind the ramp: {aligned:?} {opposed:?}"
+        );
+        // Facing the ramp alone must not discard sideways or opposite momentum.
+        car.pose.yaw = 0.0;
+        let sliding = index.launch_candidates(&track, &car, 12000.0, target)[0];
+        assert!(sliding.entry[2] > aligned.entry[2] + car.radius * 2.0);
+        // The reserved staging line still admits a different lateral join when
+        // its nominal center is blocked; it must not become an invalid polygon.
+        let mut blocked = track.clone();
+        blocked.trackers.push(Tracker {
+            x: opposed.entry[0] as i32,
+            y: 200,
+            z: -opposed.entry[2] as i32,
+            radx: 50,
+            rady: 500,
+            radz: 50,
+            xy: 0,
+            zy: 90,
+            skid: 0,
+            damage: 1,
+            notwall: false,
+        });
+        car.pose.yaw = 180.0;
+        let alternatives =
+            TerrainIndex::new(&blocked).launch_candidates(&blocked, &car, 12000.0, target);
+        assert!(
+            !alternatives.is_empty(),
+            "keep the unblocked part of the staging line"
+        );
+        assert!(
+            alternatives
+                .iter()
+                .all(|l| l.entry[0].abs() > car.radius + 50.0)
+        );
+    }
 
     #[test]
     fn a_launch_lane_requires_one_vehicle_radius_of_side_clearance() {

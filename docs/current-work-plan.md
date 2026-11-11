@@ -1,5 +1,19 @@
 # Current implementation plan
 
+## Repair and power reliability
+
+- [x] Re-evaluate damaged racers on real tracks, separating repair admission,
+  power preparation, ground approach and flight interception.
+- [x] Reduce a recurring failure to a short deterministic scenario and identify
+  its cause before changing planning or controller policy.
+- [x] Fix the shared behavior, verify actual repair and rollback, and compare
+  time below 80/90% power and decision-to-repair time on the same scenarios.
+- [ ] Investigate low-power Nimi on stage 3 and initially full-power Tornado on
+  stage 7. Ordinary power-maintenance results remain mixed; preserve both gains
+  and losses rather than infer general success from urgent-repair capability.
+
+See [driver v52 repair staging](ai-repair-investigation.md#launch-staging-driver-v52).
+
 ## AI planning/control follow-up, 2026-11-11
 
 - [x] Add original-run planning-batch attribution: queue, per-car lead forecast,
