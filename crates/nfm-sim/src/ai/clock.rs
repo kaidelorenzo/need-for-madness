@@ -126,6 +126,9 @@ fn start(world: &mut World, source: Arc<Source>) {
         .map(|(id, brain)| (*id, brain.0.clone()))
         .collect();
     let key = source.key;
+    let batch = tracing::trace_span!(target: super::diagnostics::TARGET,
+        "planning_batch", source_tick=source.state.frame, apply_tick=source.apply_at,
+        key, completed=tracing::field::Empty);
     #[cfg(test)]
     let hold = if source.apply_at == source.state.frame {
         None
@@ -138,21 +141,30 @@ fn start(world: &mut World, source: Arc<Source>) {
             if let Some(hold) = hold {
                 hold.recv().await.expect("planning test gate");
             }
-            let mut results = super::parallel::POOL.scope(|scope| {
-                for (id, profile) in &profiles {
-                    let source = source.clone();
-                    let environment = &environment;
-                    scope.spawn(
-                        async move { (*id, plan(&source, environment, *id, profile)) }
+            // Spawn every owned car plan before awaiting any result. The batch
+            // coordinator yields while they run instead of blocking a worker in
+            // a nested scoped executor. Only collection order is serialized.
+            let mut tasks = Vec::with_capacity(profiles.len());
+            for (id, profile) in profiles {
+                let source = source.clone();
+                let environment = environment.clone();
+                tasks.push(
+                    super::parallel::POOL.spawn(
+                        async move { (id, plan(&source, &environment, id, &profile)) }
                             .in_current_span()
                             .with_current_subscriber(),
-                    );
-                }
-            });
+                    ),
+                );
+            }
+            let mut results = Vec::with_capacity(tasks.len());
+            for task in tasks {
+                results.push(task.await);
+            }
             results.sort_by_key(|(id, _)| *id);
+            tracing::Span::current().record("completed", true);
             results
         }
-        .in_current_span()
+        .instrument(batch)
         .with_current_subscriber(),
     );
     world.resource_mut::<Runtime>().job = Some(Job { key, task });
@@ -195,7 +207,7 @@ pub(crate) fn complete(world: &mut World) {
             .job
             .take()
             .expect("planning task");
-        let _span = tracing::trace_span!(target: super::diagnostics::TARGET, "planning_application", source_tick = source.state.frame, apply_tick = source.apply_at).entered();
+        let _span = tracing::trace_span!(target: super::diagnostics::TARGET, "planning_application", source_tick = source.state.frame, apply_tick = source.apply_at, key=source.key, ready=job.task.is_finished()).entered();
         let ready = block_on(job.task);
         world.resource_mut::<Runtime>().ready = ready.into_iter().collect();
         let mut clock = world.resource_mut::<PlanningClock>();
@@ -316,6 +328,7 @@ fn plan(
             });
         me
     };
+    let lead = tracing::trace_span!(target: super::diagnostics::TARGET, "planning_lead").entered();
     for frame in source.state.frame..source.apply_at {
         let me = observe(&forecast, &progress);
         let ctx = context(source, environment, &me, &progress, forecast.source());
@@ -329,6 +342,9 @@ fn plan(
         };
         forecast.step_race(input, &mut progress, frame);
     }
+    drop(lead);
+    let _decision =
+        tracing::trace_span!(target: super::diagnostics::TARGET, "planning_decision").entered();
     let me = observe(&forecast, &progress);
     let ctx = context(source, environment, &me, &progress, forecast.source());
     let base = state.clone();

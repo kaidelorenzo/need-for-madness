@@ -2,6 +2,15 @@
 
 ## AI planning/control follow-up, 2026-11-11
 
+- [x] Add original-run planning-batch attribution: queue, per-car lead forecast,
+  decisions, completion and readiness at the fixed application tick.
+- [x] Measure full-minute paced batches on stages 7, 17 and 26 against complete
+  untraced states; identify whether late work is queued, computing or returning.
+- [x] Replace the batch's blocking scoped coordinator with awaited owned car
+  tasks on the same pool. Verify unchanged states, lower typical completion
+  costs and preserved deterministic application ticks.
+- [ ] Attribute the remaining rare worker queue, lead-forecast and ready-task
+  application transients with target-device instruction/scheduling profiles.
 - [x] Isolate the two Garden repair failures using every-tick versus six-tick
   planning on the same damaged-car fixtures.
 - [x] Keep fast obstacle feedback on the planner's corridor while preserving

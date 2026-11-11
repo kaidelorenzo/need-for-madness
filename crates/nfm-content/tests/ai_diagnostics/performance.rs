@@ -1,4 +1,6 @@
 //! Whole-grid tick distributions. Timing never controls AI or pass/fail decisions.
+#[path = "performance/batches.rs"]
+mod batches;
 #[path = "performance/scheduling.rs"]
 mod scheduling;
 use super::*;

@@ -1946,3 +1946,100 @@ See [tail records, stage clocks, counters and grid results](measurements/ai-tail
 Validation: 524 simulation tests, 27 AI diagnostic tests, seven navigation tests,
 the five scene reports and both three-stage inventories pass. Every retained
 state is checked against its complete original result on nine GGRS replays.
+
+For instruction attribution on the affected Linux laptop, retain release
+optimization while adding symbols, then sample the real process and its workers:
+
+```sh
+CARGO_PROFILE_RELEASE_DEBUG=1 cargo build --release -p nfm-game
+perf record -F 499 --call-graph dwarf -- target/release/nfm-game
+perf report --stdio --sort comm,symbol
+```
+
+Use the same track, roster and settings and reproduce the slowdown before
+stopping the recording. Sampling adds overhead; compare an ordinary run too.
+CPU samples locate executing instructions, not GPU work or off-CPU waits.
+The cloud worker has no `perf` installed and is not the player's laptop, so no
+laptop instruction-level diagnosis is claimed by the headless reports.
+
+## Original planning-batch completion
+
+```sh
+cargo test --release -p nfm-content --test ai_diagnostics report_original_planning_batches -- --ignored --nocapture --test-threads=1
+```
+
+This report runs a paced minute each of stages 7, 17 and 26 at 120 Hz with six
+advanced racers and a six-tick planning interval. Each traced run must produce
+the complete final snapshot of an independent untraced run. Bootstrap has no
+lead time and is reported separately from the 1,200 later applications per stage.
+The pending batch at the end of a run is not an applied sample.
+
+`planning_batch` identifies its source/application ticks and frozen source key.
+The collector measures creation to first coordinator poll, creation to explicit
+completion, readiness immediately before application, and the application scope.
+The application scope includes both awaiting the task and result bookkeeping:
+a large value with `ready=true` is not an unfinished-planner wait.
+Per-car spans separate the short lead forecast from the final planning decision,
+with inclusive steering, clearance, launch and route-query totals. Parallel car
+durations and nested query totals must not be summed into batch wall time.
+Wall/owner-thread CPU clock pairs are read before observer bookkeeping; they are
+sequential reads, not an atomic clock sample.
+
+The collector keeps source records rather than registry span IDs, which may be
+reused. Synchronous timings count only the original owner's outermost entry;
+workers inheriting that span as context do not create extra invocations. Span
+extensions and the collector mutex are never held together. A regular test covers
+ID reuse, nested and cross-thread context, completion ordering, application and
+cancellation. An initial probe violating those rules was discarded.
+
+The original scoped coordinator's stage-7 source 2652 gives a concrete queue
+case: application starts after 49.28 ms, waits 162.17 ms, and the batch completes
+at 211.43 ms. Its first coordinator poll is at 209.59 ms; all six car plans finish
+between 209.79 and 211.37 ms. This is not a 211 ms AI algorithm. Other captured
+cases have long lead-forecast/decision spans, or only a few milliseconds of
+available lead during catch-up. Neither alone justifies reducing search quality
+or changing the agreed planning clock.
+
+The coordinator now spawns all owned car tasks, then awaits their handles rather
+than blocking inside a nested `TaskPool::scope`. This lets a waiting coordinator
+yield its worker and lets canceled batches drop remaining owned task handles.
+The same bounded pool, per-car work, ID ordering, inputs and application ticks
+are preserved. The physical reference model's independent candidate scopes are
+unchanged. See [planning and control clocks](ai-prediction.md#planning-and-control-clocks).
+
+Timing results remain observations on a shared cloud worker, not hard latency
+bounds. In particular, a ready task can have a transient application cost, and
+batch creation can precede its first poll by a long interval. No universal cause
+for those scheduler/observer/host transients is established by these reports.
+
+Quiet release measurements on the same four-core-quota worker:
+
+| Stage | Scoped batch median, ms | Async batch median, ms | Async batch p99, ms | Async application p99, ms |
+| --- | ---: | ---: | ---: | ---: |
+| 7 | 1.9479 | 1.6528 | 5.1115 | 0.0806 |
+| 17 | 2.1130 | 1.9488 | 6.2338 | 0.0507 |
+| 26 | 2.2081 | 1.9327 | 7.9271 | 0.0369 |
+
+In the final async run, 3,599 of 3,600 nonbootstrap applications find their task
+already complete. The remaining stage-7 source 492 has only 3.69 ms available,
+finishes in 11.10 ms and waits 7.46 ms. Six physics ticks do not guarantee six
+ticks' nominal wall time while the simulation catches up. Stage-26 source 744
+has an 18.10 ms application scope despite its task being ready and completing
+after just 1.09 ms; it must not be counted as a slow AI plan.
+
+An additional async control run still records a 56.54 ms application wait on
+stage 17, source 414. It combines a 16.68 ms queue delay, a long lead-forecast
+span for player 4, and a delayed coordinator return. That outlier is retained
+alongside the better final run. These samples support the simpler orchestration
+and lower typical costs, not a claim that async awaiting eliminates rare stalls.
+Neither paired run records cgroup CPU throttling, and all three final state
+digests match across both coordinators and their independent untraced controls.
+
+See [summary distributions](measurements/ai-planning-batches-summary-2026-11-11.csv),
+[selected batch tails](measurements/ai-planning-batches-tails-2026-11-11.csv) and
+[per-car attribution and methodology](measurements/ai-planning-batches-2026-11-11.json).
+Baseline CPU fields are omitted from the archive because its CPU-end probe
+included observer bookkeeping; only wall metrics are compared across variants.
+
+Validation passes 524 simulation tests (including planning readiness and rollback),
+28 AI diagnostic tests, seven navigation tests and strict workspace Clippy.

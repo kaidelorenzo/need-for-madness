@@ -140,6 +140,15 @@ simulation locally at application, while rendering remains isolated. Rollback
 saves the pending source and recreates work as needed. See
 [client frame isolation](client-concurrency.md) for the full ownership contract.
 
+The batch coordinator spawns all owned car tasks on the same bounded AI pool,
+then awaits their handles. All cars may execute concurrently; awaiting handles
+in roster order does not serialize their computation. The coordinator yields
+while waiting rather than occupying a worker inside a nested scoped executor.
+Results are sorted by player ID before installation. Dropping a superseded batch
+drops its remaining task handles; an already executing synchronous car plan still
+runs to its next task boundary. None of this changes frozen inputs, planning
+cadence, control algorithms or the designated application tick.
+
 ## Flight admission
 
 `Stunts.predict_maneuvers = true` enables the full-physics reference mode (disabled

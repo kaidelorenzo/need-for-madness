@@ -62,7 +62,7 @@ impl tracing::field::Visit for Started {
     clippy::unnecessary_wraps,
     reason = "CPU timing is optional on other platforms"
 )]
-fn thread_cpu() -> Option<Duration> {
+pub(super) fn thread_cpu() -> Option<Duration> {
     #[cfg(target_os = "linux")]
     {
         Some(
