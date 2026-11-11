@@ -54,7 +54,6 @@ fn garden_racers_complete_selected_repair_approaches_and_replay() {
 }
 
 #[test]
-#[ignore = "known first-attempt miss: low-power Tornado exits the narrow ramp sideways; retain as a planner regression target"]
 fn low_power_tornado_completes_its_first_selected_repair_approach() {
     assert_first_repair_and_replay(0, 40.0);
 }

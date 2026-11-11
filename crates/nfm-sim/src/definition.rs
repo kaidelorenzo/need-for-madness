@@ -324,7 +324,7 @@ impl RaceDefinition {
     }
     fn hash_drivers(&self, hash: &mut ContentHash) {
         if self.bot_count() != 0 {
-            hash.bytes(b"AI driver v50");
+            hash.bytes(b"AI driver v51");
             hash.count(self.humans().get());
             hash.count(self.bot_count());
             for profile in &self.ai_profiles {

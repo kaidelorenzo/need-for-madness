@@ -9,12 +9,15 @@
   pillars, narrow approaches, missed gates and GGRS replay.
 - [x] Add Linux thread-CPU attribution, identified slow invocations, active-bot
   counts, a full-minute paced sample and repeated late-tick snapshot reports.
-- [ ] Capture the original state/work of rare fast-control outliers. Reconstructed
-  tick identifiers did not reproduce the 23 ms steering invocation.
-- [ ] Resolve the existing low-power Tornado's brief repair-goal handoff before
-  its actual ring award. The other active Garden regressions now pass.
+- [x] Capture original before/after snapshots for slow ticks and replay them
+  directly, preserving pending planning sources and RNG. Add an uninstrumented
+  sampling control to distinguish tracing overhead from simulation work.
+- [x] Resolve the low-power Tornado's brief repair-goal handoff. Departure accepts
+  partial footprint overlap at the crest; the full repair/replay test is active.
+- [ ] Attribute rare transient timing costs. Capturing a slow state and proving
+  its replay does not establish that its original wall-time cost is intrinsic.
 
-See [AI testing](ai-testing.md#2026-11-11-route-ownership-across-planning-updates-driver-v50)
+See [AI testing](ai-testing.md#ramp-edge-repair-handoff-and-original-state-capture-driver-v51)
 for outcomes and measured limits. Keep added AI work directed at reproducible
 navigation/flight weaknesses rather than expanding all forecast horizons.
 

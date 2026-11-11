@@ -1,0 +1,101 @@
+{
+  "date": "2026-11-11",
+  "base_commit": "7ef3c07",
+  "ai_driver": 51,
+  "cpu": "Intel Xeon Platinum 8573C",
+  "visible_logical_cpus": 5,
+  "cpu_quota_cores": 4,
+  "rustc": "1.99.0 (b940084d7 2026-09-28)",
+  "profile": "release: thin LTO, one codegen unit",
+  "stage": 17,
+  "seed": 0,
+  "bots": 6,
+  "physics_hz": 120,
+  "planning_interval_ticks": 6,
+  "sample_seconds": 60,
+  "warmup_ticks": 1,
+  "replays_per_capture": 9,
+  "captures": [
+    {
+      "mode": "scoped_control",
+      "record": "ORIGINAL_OUTLIER instrumented=true kind=whole_tick frame=198 before_digest=8c642dc27f18375e after_digest=dbddde93eac3d881 wall_ms=4.5945 cpu_ms=Some(4.595838) control_ms=Some(0.17296) control_cpu_ms=Some(0.172969)"
+    },
+    {
+      "mode": "scoped_control",
+      "record": "ORIGINAL_OUTLIER instrumented=true kind=fast_control frame=1943 before_digest=3e35d5ed65d7519f after_digest=d21a3c97712ab7ed wall_ms=3.7129 cpu_ms=Some(3.713929) control_ms=Some(3.570378) control_cpu_ms=Some(3.5714840000000003)"
+    },
+    {
+      "mode": "no_tracing",
+      "record": "ORIGINAL_OUTLIER instrumented=false kind=whole_tick frame=3319 before_digest=a8685b43b41d8970 after_digest=7533b4446ab823b8 wall_ms=85.7208 cpu_ms=Some(85.261576) control_ms=None control_cpu_ms=None"
+    },
+    {
+      "mode": "no_tracing",
+      "record": "ORIGINAL_OUTLIER instrumented=false kind=thread_cpu frame=3319 before_digest=a8685b43b41d8970 after_digest=7533b4446ab823b8 wall_ms=85.7208 cpu_ms=Some(85.261576) control_ms=None control_cpu_ms=None"
+    },
+    {
+      "mode": "digest_matched_reconstruction",
+      "record": "STEERING_SCENE frame=1665 before_digest=7036b536b28cefd2"
+    },
+    {
+      "mode": "digest_matched_reconstruction",
+      "record": "STEERING_SCENE frame=1907 before_digest=580da509bdb7569f"
+    },
+    {
+      "mode": "digest_matched_reconstruction",
+      "record": "STEERING_SCENE frame=3319 before_digest=a8685b43b41d8970"
+    },
+    {
+      "mode": "digest_matched_reconstruction",
+      "record": "STEERING_SCENE frame=6937 before_digest=23d60afcd131af9e"
+    }
+  ],
+  "cgroup_deltas": [
+    {
+      "mode": "scoped_control",
+      "usage_usec": 10818415,
+      "nr_periods": 602,
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    {
+      "mode": "no_tracing",
+      "usage_usec": 12763564,
+      "nr_periods": 601,
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    }
+  ],
+  "notes": [
+    "No competing builds/tests during the timed reports.",
+    "Both actual captures include full before/after state in memory. Every replay must produce the original complete resulting snapshot.",
+    "Scoped-control sampling stores one enter/exit interval; no growing histories or background-planner measurements are collected during that run.",
+    "No-tracing sampling installs no subscriber. Detailed attribution runs only on later replays.",
+    "Snapshots are cloned outside the timed interval; capture overhead is reported separately and still consumes CPU between deadlines.",
+    "The digest-matched reconstruction of frame 3319 matches captured original before digest a8685b43b41d8970. The whole replay tick median is 1.3336 ms versus the original 85.7208 ms.",
+    "The old full-history sampler separately saw a 135.0100 ms tick at frame 989; buffers and span-lifetime timing could confound that sampler.",
+    "Uninstrumented spikes persist, so tracing alone is not an established explanation.",
+    "Task readiness, allocator/cache state and host scheduling are not reproduced by canonical snapshots. No instruction-level cause or hard performance bound has been established.",
+    "Results describe a headless cloud worker, not graphics or target-device FPS."
+  ],
+  "checks": {
+    "simulation_unit": {
+      "passed": 522,
+      "failed": 0,
+      "ignored": 113
+    },
+    "navigation": {
+      "passed": 7,
+      "failed": 0
+    },
+    "repair_phase": {
+      "passed": 5,
+      "failed": 0
+    },
+    "ai_diagnostics": {
+      "passed": 26,
+      "failed": 0,
+      "ignored": 43
+    },
+    "strict_workspace_clippy": "passed"
+  }
+}

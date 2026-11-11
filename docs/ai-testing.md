@@ -1793,3 +1793,75 @@ workspace Clippy. Other workspace targets passed in the broader serial run;
 the changed simulation/navigation/diagnostic suites were rerun after correcting
 the intermediate braking-only pillar regression. The original low-power
 Tornado first-attempt target remains ignored, as noted above.
+
+### Ramp-edge repair handoff and original-state capture, driver v51
+
+The low-power Tornado's remaining handoff failure was geometric. Ramp planning
+stores an eroded lane for car centers, requiring the whole footprint to fit.
+Departure reconstructed the ramp bounds but still required the center to be
+inside them. The actual car could launch with some wheels supported while its
+center was just outside that edge, so fast control briefly fell back to racing.
+
+Departure now intersects the car's footprint with the reconstructed ramp span.
+It still requires a committed run-up, the crest position and crest height.
+Planning admission, checkpoints, collision geometry and physics are unchanged.
+The previously ignored full repair/GGRS replay test is active and passes; the
+small lane test covers partial overlap and a footprint entirely beyond the edge.
+The Tornado now retains its repair goal through the actual award. Its observed
+award moves from tick 856 to 860 at the six-tick planning interval; the test
+requires continuity and repair, not a tuned completion time.
+
+Two reports capture the original states instead of reconstructing tick IDs:
+
+```sh
+cargo test --release -p nfm-content --test ai_diagnostics report_original_control_outliers -- --ignored --nocapture --test-threads=1
+cargo test --release -p nfm-content --test ai_diagnostics report_uninstrumented_outliers -- --ignored --nocapture --test-threads=1
+```
+
+Each samples 60 seconds of the Garden with six advanced racers at 120 Hz,
+retaining the actual before/after snapshots for two maxima. Pending planning
+sources and randomness remain in those snapshots. The first records whole-tick
+and fast-control maxima; the second uses no tracing during sampling and records
+whole-tick and thread-CPU maxima. The retained states each replay nine times
+through GGRS requests, requiring the original complete resulting snapshot.
+The full snapshots live in memory until the report exits; this introduces no
+new persisted snapshot format.
+
+The detailed tracing collector grows sample buffers during a run, so its own
+allocations can affect enclosing timings. Original-state sampling instead uses
+a single scoped control timer with no history or background-planner contention.
+It measures entry/exit rather than span lifetime; a regular test retains the
+span after exit and requires the timing to be available immediately. Detailed
+phase histories are collected on the later replays. The uninstrumented sampling
+mode is the control for remaining tracing overhead.
+
+Snapshot cloning is outside the timed tick and reported separately. It still
+consumes CPU and retains shared geometry, so capture reports are diagnostic
+workloads rather than an overhead-free substitute for the normal benchmarks.
+Restoring a snapshot recreates disposable planning tasks; job readiness, caches
+and scheduling costs can differ on replay even when every resulting state agrees.
+
+[Captured-state measurements](measurements/ai-original-outliers-2026-11-11.csv)
+and [state digests/environment](measurements/ai-original-outliers-2026-11-11.json)
+record the two quiet release runs on the same four-core-quota cloud worker:
+
+| Sampling mode | Largest captured tick, ms | Largest captured control interval, ms |
+| --- | ---: | ---: |
+| Scoped control timer | 4.59 | 3.57 |
+| No tracing | 85.72 | Not measured |
+
+All captured states replay exactly. The no-tracing outlier at frame 3319 has
+before-state digest `a8685b43b41d8970`. A later reconstruction explicitly matches
+that digest, and nine complete tick replays take 1.33 ms median / 6.30 ms maximum.
+This is stronger evidence than replaying only an approximate tick identifier.
+It still does not identify the transient cost in the original execution.
+No cgroup throttling was recorded in either run, and tracing alone cannot explain
+the uninstrumented spike.
+
+The scoped timer also captures repeatable fast work: frame 1943 spends 3.57 ms
+in control, and its nine original-state replays take about 3.42 ms median in
+control. Three cars rebuild local steering estimates in that tick. That is a
+concrete future optimization case, separate from the rare unexplained pauses.
+No new steering heuristics, search budgets or physics changes were made to
+force either timing result. Final checks pass 522 simulation tests, seven
+navigation tests, 26 AI diagnostic tests and strict workspace Clippy.

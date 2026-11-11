@@ -21,7 +21,7 @@ ordinary inputs.
 `Driving.prediction.model = "planar"` is the default for predictive profiles.
 `"physics"` retains the more expensive coupled-solver reference search. Direct
 profiles with no prediction remain available. The selected model participates in
-race agreement (AI driver v50, wire version 143).
+race agreement (AI driver v51, wire version 143).
 
 The planar estimate reuses the source acceleration function and models wheel
 steering, speed-dependent yaw, surface grip and planar momentum. It moves with

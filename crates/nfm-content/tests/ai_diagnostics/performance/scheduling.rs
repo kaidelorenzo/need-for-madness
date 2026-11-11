@@ -2,6 +2,8 @@
 //! whichever tick happens to drain a shared counter.
 use super::*;
 use std::collections::BTreeMap;
+#[path = "capture.rs"]
+mod capture;
 
 #[derive(Clone, Default)]
 struct Samples {
@@ -213,32 +215,14 @@ fn report_late_steering_scenes() {
         &CAR_NAMES[..7],
     );
     let mut sim = Simulation::from_definition(&def);
-    for frame in [1665, 1907, 6937] {
+    for frame in [1665, 1907, 3319, 6937] {
         while sim.frame() < frame {
             sim.step([Input::NEUTRAL]);
         }
         let before = sim.snapshot();
         sim.step([Input::NEUTRAL]);
         let expected = sim.snapshot();
-        let mut replay = nfm_sim::rollback::RollbackState::new(Simulation::from_definition(&def));
-        let work = Work::default();
-        tracing::subscriber::with_default(subscriber(work.clone()), || {
-            for _ in 0..9 {
-                let cell = ggrs::GameStateCell::default();
-                let frame = i32::try_from(before.frame).unwrap();
-                cell.save(frame, Some(before.clone()), None);
-                replay
-                    .apply(vec![ggrs::GgrsRequest::LoadGameState { cell, frame }])
-                    .unwrap();
-                replay
-                    .apply(vec![ggrs::GgrsRequest::AdvanceFrame {
-                        inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
-                    }])
-                    .unwrap();
-                assert_eq!(replay.snapshot(), expected);
-            }
-        });
-        let samples = work.0.lock().unwrap().clone();
+        let samples = capture::replay_tick(&def, &before, &expected);
         println!(
             "STEERING_SCENE frame={frame} before_digest={:016x}",
             before.digest()

@@ -136,16 +136,16 @@ impl Approach {
         let along = (offset[0] * direction[0] + offset[1] * direction[1]) / length;
         let lateral = (offset[1] * direction[0] - offset[0] * direction[1]) / length;
         // Launch.exit is authored as the crest plus two footprint radii.
-        // The planning lane was eroded by one radius on each side. Completing
-        // an actual launch asks whether the center is over the ramp, not whether
-        // the entire conservative footprint still fits its ideal run-up lane.
-        let span = [
+        // Planning erodes the ramp by one footprint radius. Departure instead
+        // needs overlap: a car straddling the edge can launch with only some
+        // wheels supported. Undo the erosion, then expand by the footprint.
+        let ramp_span = [
             self.lateral_clearance[0] as f32 - car.radius,
             self.lateral_clearance[1] as f32 + car.radius,
         ];
         along >= -2.0 * car.radius
-            && lateral >= span[0]
-            && lateral <= span[1]
+            && lateral + car.radius >= ramp_span[0]
+            && lateral - car.radius <= ramp_span[1]
             && car.position[1] + car.wheel_offset >= self.exit[1] as f32
     }
     pub fn advance(&mut self, ctx: &Context<'_>) -> bool {
@@ -213,7 +213,8 @@ mod tests {
             ([0., 44., 2100.], false),
             ([500., 650., 2100.], false),
             ([250., 650., 2100.], true),
-            ([301., 650., 2100.], false),
+            ([350., 650., 2100.], true), // Only part of the footprint is over the ramp.
+            ([401., 650., 2100.], false),
             ([0., 650., 2100.], true),
         ] {
             car.position = position;
