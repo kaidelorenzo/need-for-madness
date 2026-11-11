@@ -684,6 +684,7 @@ mod tests {
                 ..crate::legacy_physics::TORNADO
             },
             wheel_offset: 44.0,
+            wheelbase: 200.0,
             route: None,
             radius: 65.,
             power: 98.,

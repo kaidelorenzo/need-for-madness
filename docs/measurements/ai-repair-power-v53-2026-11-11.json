@@ -1,0 +1,69 @@
+{
+  "date": "2026-11-11",
+  "base_commit": "e680cb3",
+  "before_driver": 52,
+  "after_driver": 53,
+  "profile": "release",
+  "seed": 0,
+  "stages": [
+    3,
+    7,
+    17
+  ],
+  "models": [
+    "2000tornados",
+    "lescrab",
+    "nimi"
+  ],
+  "starting_power": [
+    40,
+    98
+  ],
+  "starting_damage_percent": 85,
+  "hz": 120,
+  "planning_interval_ticks": 6,
+  "humans": 1,
+  "bots": 1,
+  "human_grid_x": 100000,
+  "laps": 15,
+  "maximum_observed_seconds": 60,
+  "repairs_completed": {
+    "v52": 16,
+    "v53": 18
+  },
+  "notes": [
+    "Same isolated urgent matrix and ordinary racing controls as v52; no physics, reward, health or planning-clock changes.",
+    "Repair elapsed time is to actual restoration, not admission. Unresolved baseline rows remain censored. Normal racing power samples are independently fixed at 45 seconds.",
+    "Power below80/90 means below 80/90 percent of maximum authored power 98. Normal-racing fractions are rounded to three decimals.",
+    "No extra full-vehicle search or candidate rollout grid is introduced. Repair interception uses the real body-center trigger, with bounded radial search inside its analytically intersected slab.",
+    "Staging and corner preview retain v52 geometry; actual alignment speed is limited from turn response and remaining entry distance, then released on lane capture.",
+    "A demonstrated below-ring miss retains its prerequisite across checkpoint changes. Real awards can make another repair feasible before full power.",
+    "Rising flights can prepare lift below minimum maneuver clearance; that clearance still gates the maneuver itself. A waiting qualified maneuver preserves its requested lift/attitude rather than falling into lateral landing guidance.",
+    "One selected Garden prop had a 58 cm climb for a 264 cm wheelbase. Tangent launch admission requires axle-span support along the 3D climb; short kickers remain unchanged in physics.",
+    "Ordinary racing remains mixed: all four below80 fractions improve or remain zero, but Tornado checkpoint counts are lower. All power, protection, checkpoint and damage rows are retained.",
+    "Measurements are deterministic case observations, not population success probabilities or hardware performance qualifications.",
+    "One captured landing incurs 80 damage units (~1% health). Its regression retains upright landing and actual power award while using the existing 2% configured landing-damage budget instead of incidental zero damage."
+  ],
+  "checks": {
+    "simulation_unit_passed": 530,
+    "ai_diagnostics_passed": 31,
+    "navigation_passed": 7,
+    "new_repair_and_ggrs_hz": [
+      21,
+      120
+    ],
+    "strict_workspace_clippy": "passed",
+    "old_takeoff_controller_control": "Both rising_takeoff_can_prepare_lift and a_short_power_launch tests fail with the old takeoff controller; restored controller passes."
+  },
+  "stage_names": {
+    "3": "Do The Snake Dance",
+    "7": "When In Danger Just Chill Out",
+    "17": "The Garden of the King"
+  },
+  "artifacts": {
+    "repairs": "ai-urgent-repairs-v53-2026-11-11.csv",
+    "power": "ai-power-maintenance-v53-2026-11-11.csv",
+    "baseline_repairs": "ai-urgent-repairs-2026-11-11.csv",
+    "baseline_power": "ai-repair-power-control-2026-11-11.csv"
+  }
+}

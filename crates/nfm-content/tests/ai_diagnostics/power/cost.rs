@@ -286,7 +286,19 @@ fn captured_scene(profile: Profile, resource: bool) -> (RaceDefinition, Snapshot
 #[test]
 fn default_flight_decisions_replay_without_full_vehicle_searches() {
     for resource in [false, true] {
-        let (def, before) = captured_scene(Profile::advanced_racer(), resource);
+        let profile = Profile::advanced_racer();
+        let damage_percent = profile
+            .controllers
+            .iter()
+            .find_map(|c| {
+                if let Controller::Stunts(settings) = c {
+                    Some(settings.max_landing_damage_percent)
+                } else {
+                    None
+                }
+            })
+            .unwrap();
+        let (def, before) = captured_scene(profile, resource);
         let mut sim = RollbackState::new(Simulation::from_definition(&def));
         load(&mut sim, before.clone());
         step(&mut sim);
@@ -317,7 +329,13 @@ fn default_flight_decisions_replay_without_full_vehicle_searches() {
             let car = &state.cars[1];
             if car.physics.mtouch && car.physics.trcnt == 10 {
                 assert!(!car.physics.capsized);
-                assert_eq!(car.physics.hitmag, initial_damage);
+                // Qualify the profile's explicit landing-damage budget rather
+                // than require the old controller's incidental zero-hit pose.
+                let budget = def.cars()[1].maximum_damage() * i32::from(damage_percent) / 100;
+                assert!(
+                    car.physics.hitmag <= initial_damage + budget,
+                    "landing damage exceeds the configured {damage_percent}% budget"
+                );
                 if resource {
                     assert!(car.physics.power > initial_power);
                 } else {

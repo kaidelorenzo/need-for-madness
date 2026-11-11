@@ -207,6 +207,24 @@ impl TerrainIndex {
                     .navigation
                     .ramp_run(feature, index, line, direction, car.radius)?;
                 let crest = *run.points.last()?;
+                // The tangent launch model assumes both axles can be supported
+                // on the climb. A short prop/edge may kick one wheel, but is
+                // not evidence of the full-speed takeoff predicted below.
+                if run
+                    .points
+                    .windows(2)
+                    .map(|pair| {
+                        let a = pair[0];
+                        let b = pair[1];
+                        libm::sqrtf(
+                            (b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2) + (b[2] - a[2]).powi(2),
+                        )
+                    })
+                    .sum::<f32>()
+                    < car.wheelbase
+                {
+                    return None;
+                }
                 let support = self.below(track, join)?;
                 if (join[1] - car.wheel_offset - support.position[1]).abs() > car.wheel_offset {
                     return None;
@@ -361,6 +379,14 @@ mod tests {
                 .iter()
                 .all(|launch| launch.origin[0].abs() <= 50.0)
         );
+        car.wheelbase = 3000.0;
+        assert!(
+            index
+                .launches(&track, &car, 12000.0, [0.0, 2000.0, -9000.0])
+                .is_empty(),
+            "a climb shorter than the axle span cannot establish the estimated tangent launch"
+        );
+        car.wheelbase = 200.0;
         track.trackers[0].radx = 99;
         let index = TerrainIndex::new(&track);
         assert!(

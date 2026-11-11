@@ -27,7 +27,12 @@ impl Approach {
     }
     /// Keep the physical corridor stable. Driving owns steering lookahead and
     /// slip compensation; a moving steering point is not a new route corner.
-    pub fn goal(&self, kind: GoalKind, onward: Option<[i32; 3]>) -> DriveGoal {
+    pub fn goal(
+        &self,
+        me: &super::Observation,
+        kind: GoalKind,
+        onward: Option<[i32; 3]>,
+    ) -> DriveGoal {
         DriveGoal {
             approach: Some(if self.running {
                 self.entry
@@ -40,9 +45,32 @@ impl Approach {
             } else {
                 Some(self.exit)
             },
-            speed_limit: None,
+            speed_limit: self.alignment_limit(me),
             kind,
         }
+    }
+    fn alignment_limit(&self, me: &super::Observation) -> Option<u16> {
+        if self.running {
+            return None;
+        }
+        let direction = [self.exit[0] - self.entry[0], self.exit[2] - self.entry[2]];
+        let yaw = libm::atan2(-f64::from(direction[0]), -f64::from(direction[1])).to_degrees();
+        let angle = (yaw - f64::from(me.pose.yaw) + 180.0).rem_euclid(360.0) - 180.0;
+        let seconds = super::motion::turn_seconds(me, angle.abs());
+        let distance =
+            (me.position[0] - self.entry[0] as f32).hypot(me.position[2] - self.entry[2] as f32);
+        // Brake for the runway turn, then release this limit as soon as
+        // the lane is captured. Below sqrt(3600/5), the source steering
+        // denominator grows: creeping slower cannot tighten the turn.
+        (seconds > f64::EPSILON)
+            .then(|| {
+                let limit = (f64::from(distance)
+                    / (seconds * f64::from(crate::race::LEGACY_UPDATES_PER_SECOND)))
+                .max(libm::sqrt(3600.0 / 5.0))
+                .ceil() as i32;
+                u16::try_from(limit).unwrap_or(u16::MAX)
+            })
+            .filter(|limit| f32::from(*limit) < me.max_speed())
     }
     pub fn checkpoint(&self) -> [i32; 3] {
         if self.running { self.exit } else { self.entry }
@@ -195,6 +223,36 @@ impl Approach {
 mod tests {
     use super::*;
     #[test]
+    fn alignment_brakes_for_the_turn_and_releases_the_limit_on_the_runway() {
+        let mut sim = crate::race::Simulation::default();
+        sim.step([crate::input::Input::NEUTRAL; 2]);
+        let mut me = sim.ai_observations()[0].clone();
+        me.position = [1000.0, 44.0, 1000.0];
+        me.pose.yaw = 90.0;
+        me.speed = 200.0;
+        me.velocity = [-200.0, 0.0, 0.0];
+        let mut approach = Approach {
+            ramp: 0,
+            origin: [1000, 44, 1000],
+            entry: [0, 44, 0],
+            exit: [0, 600, -5000],
+            lateral_clearance: [-500, 500],
+            running: false,
+        };
+        let limit = approach
+            .goal(&me, GoalKind::Repair(0), None)
+            .speed_limit
+            .unwrap();
+        assert!(f32::from(limit) < me.speed && limit > 0);
+        approach.running = true;
+        assert_eq!(
+            approach.goal(&me, GoalKind::Repair(0), None).speed_limit,
+            None,
+            "launch acceleration is unrestricted once the lane is captured"
+        );
+    }
+
+    #[test]
     fn an_unrelated_hop_does_not_complete_a_selected_launch() {
         let mut sim = crate::race::Simulation::default();
         sim.step([crate::input::Input::NEUTRAL; 2]);
@@ -234,14 +292,17 @@ mod tests {
             lateral_clearance: [-900, 900],
             running: false,
         };
+        let mut sim = crate::race::Simulation::default();
+        sim.step([crate::input::Input::NEUTRAL; 2]);
+        let me = &sim.ai_observations()[0];
         for kind in [GoalKind::Repair(0), GoalKind::Power(0)] {
-            let align = approach.goal(kind, Some([0, 2000, -9000]));
+            let align = approach.goal(me, kind, Some([0, 2000, -9000]));
             assert_eq!(align.target, approach.entry);
             assert_eq!(align.next, Some(approach.exit));
             assert_eq!(align.approach, Some(approach.origin));
             assert_eq!(align.kind, kind);
             approach.running = true;
-            let run = approach.goal(kind, Some([0, 2000, -9000]));
+            let run = approach.goal(me, kind, Some([0, 2000, -9000]));
             assert_eq!(run.approach, Some(approach.entry));
             assert_eq!(run.target, approach.exit);
             assert_eq!(run.next, Some([0, 2000, -9000]));

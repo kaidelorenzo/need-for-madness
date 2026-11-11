@@ -65,22 +65,20 @@ impl RepairMemory {
                 return None;
             }
         }
-        if self.preparation.is_some()
-            && ctx.grounded()
-            && ctx.me.damage >= config.urgent_damage_percent
+        if self.preparation.as_ref().is_some_and(|p| {
+            ctx.me.power > f32::from_bits(p.starting_power)
+                || ctx.me.damage >= config.urgent_damage_percent
+        }) && ctx.grounded()
             && let Some(goal) = self.goal(ctx, config)
         {
             self.preparation = None;
             return Some(goal);
         }
         let search_due = self.search_in == 0;
-        // Complete a preparatory flight before resuming ring interception. The
-        // actual landing award, rather than predicted power, completes this task.
-        if self
-            .preparation
-            .as_ref()
-            .is_some_and(|p| ctx.me.power > f32::from_bits(p.starting_power))
-        {
+        // Preparation requests full power below. A partial award is progress,
+        // not completion; resuming the same failed repair would starve the
+        // remaining power-building task again.
+        if self.preparation.is_some() && ctx.me.power >= 98.0 {
             self.preparation = None;
         }
         if self.preparation.is_none()
@@ -139,7 +137,10 @@ impl RepairMemory {
             .enumerate()
             .filter(|(i, _)| {
                 ctx.progress.repair.last_station != Some(*i)
-                    && self.failed.as_ref().is_none_or(|f| f.station != *i)
+                    && self
+                        .failed
+                        .as_ref()
+                        .is_none_or(|f| f.station != *i || f.needs_power())
             })
             .filter_map(|(i, ring)| {
                 let target = crate::world::position(ring.position);

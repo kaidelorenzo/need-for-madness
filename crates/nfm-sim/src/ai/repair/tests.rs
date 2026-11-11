@@ -220,3 +220,166 @@ fn report_repair_admission() {
         }
     }
 }
+
+#[test]
+fn a_large_car_does_not_expand_the_body_center_repair_envelope() {
+    let definition = RaceDefinition::new(
+        Track {
+            repairs: vec![crate::stage::RepairStation {
+                position: [600, -1200, 1600],
+                rotated: false,
+                special: false,
+            }],
+            ..Default::default()
+        },
+        vec![CarDefinition::tornado()],
+        0,
+    )
+    .unwrap();
+    let mut sim = Simulation::from_definition(&definition);
+    let mut start = sim.snapshot();
+    let car = &mut start.cars[0];
+    car.body.x = 0.0;
+    car.body.y = -750.0;
+    car.physics.scy.fill(-80.0);
+    car.physics.scz.fill(160.0);
+    car.physics.speed = 160.0;
+    car.physics.mtouch = false;
+    car.physics.wtouch = false;
+    car.physics.gtouch = false;
+    sim.restore(&start);
+    sim.step([Input::NEUTRAL]);
+    let state = sim.snapshot();
+    let mut me = sim.ai_observations()[0].clone();
+    me.radius = 300.0;
+    let index = TrackIndex::new(definition.track());
+    let ctx = Context {
+        planning_lead: 0,
+        prediction: None,
+        me: &me,
+        cars: std::slice::from_ref(&me),
+        track: definition.track(),
+        progress: &state.cars[0].progress,
+        race: &state.race,
+        hz: definition.tick_hz(),
+        index: &index,
+    };
+    let target = crate::world::position(ctx.track.repairs[0].position);
+    assert!(
+        !interception(&ctx, &me, target, &Repair::default()),
+        "the evaluated inputs keep x=0; the ring at x=600 never accepts that body center"
+    );
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "One resource fixture covers retry capability and partial/full award transitions"
+)]
+fn failed_flight_needs_new_capability_and_partial_power_keeps_preparing() {
+    let definition = RaceDefinition::new(
+        Track {
+            repairs: vec![crate::stage::RepairStation {
+                position: [0, -20_000, 0],
+                rotated: false,
+                special: false,
+            }],
+            ..Track::default()
+        },
+        vec![CarDefinition::tornado()],
+        0,
+    )
+    .unwrap();
+    let mut sim = Simulation::from_definition(&definition);
+    sim.step([Input::NEUTRAL]);
+    let mut state = sim.snapshot();
+    let mut car = sim.ai_observations()[0].clone();
+    car.damage = 85;
+    car.power = 40.0;
+    state.cars[0].progress.next_checkpoint = 1;
+    let index = TrackIndex::new(definition.track());
+    let config = Repair::default();
+    let ctx = Context {
+        planning_lead: 0,
+        prediction: None,
+        me: &car,
+        cars: &[],
+        track: definition.track(),
+        progress: &state.cars[0].progress,
+        race: &state.race,
+        hz: definition.tick_hz(),
+        index: &index,
+    };
+    for (kind, retained) in [(FailureKind::Flight, true), (FailureKind::Approach, false)] {
+        let mut memory = RepairMemory {
+            failed: Some(Failure {
+                station: 0,
+                checkpoint: 0,
+                lap: 0,
+                power: 40,
+                kind,
+            }),
+            ..Default::default()
+        };
+        memory.observe(&ctx, &config);
+        assert_eq!(
+            memory.failed.is_some(),
+            retained,
+            "checkpoint progress is not new launch capability"
+        );
+        let mut improved = car.clone();
+        improved.power = 70.0;
+        let improved_ctx = Context {
+            me: &improved,
+            ..ctx
+        };
+        memory.observe(&improved_ctx, &config);
+        assert!(
+            memory.failed.is_none(),
+            "a real award allows another qualified attempt"
+        );
+    }
+    let mut memory = RepairMemory {
+        preparation: Some(Preparation {
+            station: 0,
+            starting_power: 40.0_f32.to_bits(),
+        }),
+        ..Default::default()
+    };
+    let route = crate::ai::navigation::RoutePlan {
+        goal: crate::ai::navigation::goal(&ctx, &crate::ai::config::Racing::default()),
+        corridor: 1000,
+    };
+    let mut power = crate::ai::power::PowerMemory::default();
+    let mut improved = car.clone();
+    improved.power = 70.0;
+    let improved_ctx = Context {
+        me: &improved,
+        ..ctx
+    };
+    memory.plan(
+        &improved_ctx,
+        &config,
+        route,
+        &mut power,
+        Some(&crate::ai::config::Stunts::default()),
+    );
+    assert!(
+        memory.building_power(),
+        "a partial award does not finish the requested full-power task"
+    );
+    let mut complete = improved.clone();
+    complete.power = 98.0;
+    let complete_ctx = Context {
+        me: &complete,
+        ..ctx
+    };
+    memory.plan(
+        &complete_ctx,
+        &config,
+        route,
+        &mut power,
+        Some(&crate::ai::config::Stunts::default()),
+    );
+    assert!(!memory.building_power());
+}

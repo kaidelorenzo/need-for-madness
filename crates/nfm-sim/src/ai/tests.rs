@@ -314,6 +314,7 @@ fn recovery_observation(car: &crate::race::CarSnapshot) -> Observation {
         velocity: [0.0; 3],
         handling: crate::legacy_physics::TORNADO,
         wheel_offset: 44.0,
+        wheelbase: 200.0,
         route: None,
         radius: 65.0,
         pose: car.world_pose(),

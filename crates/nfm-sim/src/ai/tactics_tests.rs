@@ -713,6 +713,7 @@ fn a_nearby_passing_target_remains_valid_without_a_point_interception_solution()
         velocity: [0.0; 3],
         handling: crate::legacy_physics::TORNADO,
         wheel_offset: 44.0,
+        wheelbase: 200.0,
         route: None,
         radius: 65.0,
         pose: car.world_pose(),

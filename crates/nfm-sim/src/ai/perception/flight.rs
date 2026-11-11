@@ -32,34 +32,109 @@ pub(super) fn approach(
     let horizon = horizon_seconds.min(8.0);
     let shift = translation(car, input);
     let trajectory = Trajectory::new(car.position, car.velocity, shift, hold_seconds);
-    let point = |seconds| trajectory.at(seconds);
-    let mut best = (0.0, f32::INFINITY);
-    let (mut start, mut end, mut samples) = (0.0, horizon, 32);
-    // Search both sides of the ballistic arc, then refine the best interval.
-    // Work is bounded independently of simulation Hz and the target's distance.
-    for _ in 0..3 {
-        let step = (end - start) / samples as f32;
-        for sample in 0..=samples {
-            let seconds = start + sample as f32 * step;
-            let position: [f32; 3] = point(seconds);
-            let distance = position
+    Some(closest(&trajectory, 0.0, horizon, |position| {
+        (
+            false,
+            position
                 .iter()
                 .zip(target)
                 .map(|(a, b)| (a - b) * (a - b))
-                .sum();
-            if distance < best.1 {
-                best = (seconds, distance);
+                .sum(),
+        )
+    }))
+}
+
+/// Intercept the actual thin ring envelope, rather than a sphere expanded by
+/// vehicle radius. Restrict the search to its horizontal slab first.
+pub(super) fn repair_approach(
+    car: &Observation,
+    station: &crate::stage::RepairStation,
+    input: Input,
+    hold: f32,
+    horizon: f32,
+) -> Option<FlightApproach> {
+    if !hold.is_finite() || !horizon.is_finite() || horizon <= 0.0 {
+        return None;
+    }
+    let horizon = horizon.min(8.0);
+    let target = crate::world::position(station.position).map(|v| v as f32);
+    let axis = if station.rotated { 0 } else { 2 };
+    let radial = 2 - axis;
+    let shift = translation(car, input);
+    let trajectory = Trajectory::new(car.position, car.velocity, shift, hold);
+    let split = hold.clamp(0.0, horizon);
+    [(0.0, split, shift[axis]), (split, horizon, 0.0)]
+        .into_iter()
+        .filter_map(|(start, end, translation)| {
+            if end <= start {
+                return None;
+            }
+            let speed = (car.velocity[axis] + translation) * crate::race::LEGACY_UPDATES_PER_SECOND;
+            let offset = trajectory.at(start)[axis] - target[axis];
+            let (enter, exit) = if speed.abs() <= f32::EPSILON {
+                if offset.abs() >= 200.0 {
+                    return None;
+                }
+                (start, end)
+            } else {
+                let a = start + (-200.0 - offset) / speed;
+                let b = start + (200.0 - offset) / speed;
+                (start.max(a.min(b)), end.min(a.max(b)))
+            };
+            if enter > exit {
+                return None;
+            }
+            let mut hit = closest(&trajectory, enter, exit, |p| {
+                let outside = !crate::rules::inside_repair_at([p[0], 250.0 - p[1], -p[2]], station);
+                (
+                    outside,
+                    (p[radial] - target[radial]).powi(2) + (p[1] - target[1]).powi(2),
+                )
+            });
+            hit.distance = libm::sqrtf(
+                hit.position
+                    .iter()
+                    .zip(target)
+                    .map(|(a, b)| (a - b) * (a - b))
+                    .sum(),
+            );
+            crate::rules::inside_repair_at(
+                [hit.position[0], 250.0 - hit.position[1], -hit.position[2]],
+                station,
+            )
+            .then_some(hit)
+        })
+        .min_by(|a, b| a.seconds.total_cmp(&b.seconds))
+}
+
+fn closest(
+    trajectory: &Trajectory,
+    start: f32,
+    end: f32,
+    score: impl Fn([f32; 3]) -> (bool, f32),
+) -> FlightApproach {
+    let mut best = (start, (true, f32::INFINITY));
+    let (mut from, mut to, mut samples) = (start, end, 32);
+    // Search both sides of the ballistic arc, then refine the best interval.
+    // Work is bounded independently of simulation Hz and target distance.
+    for _ in 0..3 {
+        let step = (to - from) / samples as f32;
+        for sample in 0..=samples {
+            let seconds = from + sample as f32 * step;
+            let value = score(trajectory.at(seconds));
+            if value < best.1 {
+                best = (seconds, value);
             }
         }
-        start = (best.0 - step).max(0.0);
-        end = (best.0 + step).min(horizon);
+        from = (best.0 - step).max(start);
+        to = (best.0 + step).min(end);
         samples = 8;
     }
-    Some(FlightApproach {
-        position: point(best.0),
+    FlightApproach {
+        position: trajectory.at(best.0),
         seconds: best.0,
-        distance: libm::sqrtf(best.1),
-    })
+        distance: libm::sqrtf(best.1.1),
+    }
 }
 
 pub(super) fn translation(car: &Observation, input: Input) -> [f32; 3] {
@@ -93,6 +168,36 @@ pub(super) fn translation(car: &Observation, input: Input) -> [f32; 3] {
 mod tests {
     use super::*;
     use crate::{definition::RaceDefinition, race::Simulation, roster::PlayerCount};
+
+    #[test]
+    fn repair_search_uses_the_ring_slab_instead_of_only_the_closest_center_point() {
+        use crate::{definition::RaceDefinition, race::Simulation, roster::PlayerCount};
+        let mut sim =
+            Simulation::from_definition(&RaceDefinition::practice(PlayerCount::new(1).unwrap()));
+        sim.step([Input::NEUTRAL]);
+        let mut car = sim.ai_observations()[0].clone();
+        car.position = [-550.0, 1000.0, 0.0];
+        car.velocity = [100.0, 0.0, 100.0];
+        let station = crate::stage::RepairStation {
+            position: [0, -750, -1000],
+            rotated: false,
+            special: false,
+        };
+        let nearest = approach(&car, [0., 1000., 1000.], Input::NEUTRAL, 0., 1.5).unwrap();
+        assert!(!crate::rules::inside_repair_at(
+            [
+                nearest.position[0],
+                250. - nearest.position[1],
+                -nearest.position[2]
+            ],
+            &station
+        ));
+        let hit = repair_approach(&car, &station, Input::NEUTRAL, 0., 1.5).unwrap();
+        assert!(crate::rules::inside_repair_at(
+            [hit.position[0], 250. - hit.position[1], -hit.position[2]],
+            &station
+        ));
+    }
 
     #[test]
     fn translation_estimates_match_real_inputs_in_both_heading_frames() {

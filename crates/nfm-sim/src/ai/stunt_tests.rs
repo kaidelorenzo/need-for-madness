@@ -488,3 +488,69 @@ fn full_motion_admission_earns_a_low_power_trick_the_neutral_flight_budget_rejec
         );
     }
 }
+
+#[test]
+fn rising_takeoff_can_prepare_lift_before_the_maneuver_clearance() {
+    use crate::ai::{
+        Context,
+        config::{Controller, Profile},
+        perception::TrackIndex,
+        stunts::StuntMemory,
+    };
+    let track = Track {
+        trackers: vec![],
+        ..Track::default()
+    };
+    let definition =
+        RaceDefinition::new(track, vec![crate::car::CarDefinition::tornado()], 0).unwrap();
+    let mut simulation = Simulation::from_definition(&definition);
+    simulation.step([Input::NEUTRAL]);
+    let state = simulation.snapshot();
+    let mut me = simulation.ai_observations()[0].clone();
+    me.handling = crate::car::BUILTIN_SPECS[6];
+    me.position = [0., 100., 0.];
+    me.velocity = [0., 100., -200.];
+    me.attitude = [0., 0.];
+    me.air_control = [0.; 4];
+    me.contact.wheel_support = false;
+    me.contact.settling_support = false;
+    me.aerial_control = crate::air_control::AerialControl::Ready;
+    me.power = 70.;
+    me.power_reserve_seconds = 0.;
+    let index = TrackIndex::new(definition.track());
+    let ctx = Context {
+        planning_lead: 0,
+        prediction: None,
+        me: &me,
+        cars: &[],
+        track: definition.track(),
+        progress: &state.cars[0].progress,
+        race: &state.race,
+        hz: 120,
+        index: &index,
+    };
+    let profile = Profile::advanced_racer();
+    let settings = profile
+        .controllers
+        .iter()
+        .find_map(|c| {
+            if let Controller::Stunts(s) = c {
+                Some(s)
+            } else {
+                None
+            }
+        })
+        .unwrap();
+    let mut memory = StuntMemory::default();
+    let control = memory
+        .control_with_planning(&ctx, settings, None, None, None, true)
+        .unwrap();
+    assert!(
+        control.pressed(Input::HANDBRAKE) && control.pressed(Input::DOWN),
+        "rising below minimum maneuver height can prepare a feasible scoring window: {control:?}"
+    );
+    assert!(
+        !control.pressed(Input::LEFT) && !control.pressed(Input::RIGHT),
+        "preparation must not start a competing roll below the configured clearance"
+    );
+}

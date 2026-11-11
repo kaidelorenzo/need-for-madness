@@ -138,17 +138,22 @@ pub(crate) fn advance_progress(
 /// Original repair-ring envelope. Integer divisions intentionally precede squaring.
 #[must_use]
 pub fn inside_repair(body: &Body, station: &crate::stage::RepairStation) -> bool {
+    inside_repair_at([body.x, body.y, body.z], station)
+}
+
+/// Same body-center predicate for a predicted position in source coordinates.
+pub(crate) fn inside_repair_at(body: [f32; 3], station: &crate::stage::RepairStation) -> bool {
     let [x, y, z] = station.position;
     // Repair rings are authored in hundred-unit cells. Preserve that discrete
     // rule locally without quantizing the vehicle's physical pose.
-    let body_x = (body.x as i32) / 100;
-    let body_y = (body.y as i32) / 100;
-    let body_z = (body.z as i32) / 100;
+    let body_x = (body[0] as i32) / 100;
+    let body_y = (body[1] as i32) / 100;
+    let body_z = (body[2] as i32) / 100;
     let dy = body_y - y / 100;
     if station.rotated {
-        (body.x - x as f32).abs() < 200.0 && (body_z - z / 100).pow(2) + dy.pow(2) < 30
+        (body[0] - x as f32).abs() < 200.0 && (body_z - z / 100).pow(2) + dy.pow(2) < 30
     } else {
-        (body.z - z as f32).abs() < 200.0 && (body_x - x / 100).pow(2) + dy.pow(2) < 30
+        (body[2] - z as f32).abs() < 200.0 && (body_x - x / 100).pow(2) + dy.pow(2) < 30
     }
 }
 pub(crate) fn repair_cars(

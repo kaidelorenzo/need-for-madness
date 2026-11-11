@@ -8,11 +8,21 @@
   its cause before changing planning or controller policy.
 - [x] Fix the shared behavior, verify actual repair and rollback, and compare
   time below 80/90% power and decision-to-repair time on the same scenarios.
-- [ ] Investigate low-power Nimi on stage 3 and initially full-power Tornado on
+- [x] Investigate low-power Nimi on stage 3 and initially full-power Tornado on
   stage 7. Ordinary power-maintenance results remain mixed; preserve both gains
   and losses rather than infer general success from urgent-repair capability.
+- [x] Reproduce and fix each remaining repair case with short navigation/flight
+  tests, then rerun the complete urgent-repair matrix and rollback controls.
+- [x] Trace the Stage 1 Tornado and Garden Lead Oxide power-maintenance losses;
+  distinguish missed launches, insufficient tricks and missed landing awards.
 
-See [driver v52 repair staging](ai-repair-investigation.md#launch-staging-driver-v52).
+- [ ] Improve the power-flight/checkpoint handoff: normal-race Tornado power
+  exposure improves, but its checkpoint counts and some protection time worsen.
+  Keep the safe short-jump admission limits separate from that navigation work.
+
+See [driver v53 repair and power follow-up](ai-repair-investigation.md#repair-capability-and-power-follow-up-driver-v53).
+The original 18-case repair matrix now completes all repairs; the normal-racing
+controls remain mixed and their pace/damage costs are retained.
 
 ## AI planning/control follow-up, 2026-11-11
 

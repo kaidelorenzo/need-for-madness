@@ -55,6 +55,8 @@ pub struct Observation {
     pub handling: CarSpec,
     pub radius: f32,
     pub wheel_offset: f32,
+    /// Front-to-rear axle span from authored wheel geometry, in centimetres.
+    pub wheelbase: f32,
     pub power: f32,
     pub power_reserve_seconds: f32,
     pub attitude: [f32; 2],
@@ -136,6 +138,15 @@ impl Observation {
         horizon_seconds: f32,
     ) -> Option<FlightApproach> {
         flight::approach(self, target, input, hold_seconds, horizon_seconds)
+    }
+    pub(in crate::ai) fn repair_approach(
+        &self,
+        station: &crate::stage::RepairStation,
+        input: Input,
+        hold: f32,
+        horizon: f32,
+    ) -> Option<FlightApproach> {
+        flight::repair_approach(self, station, input, hold, horizon)
     }
     #[must_use]
     pub fn max_speed(&self) -> f32 {

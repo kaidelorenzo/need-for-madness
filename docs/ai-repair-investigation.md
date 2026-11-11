@@ -1,5 +1,114 @@
 # Repair phase investigation
 
+
+## Repair capability and power follow-up, driver v53
+
+The two remaining v52 cases now repair through ordinary inputs: low-power Nimi
+on stage 3 in 30.4 seconds, and initially full-power Tornado on stage 7 in
+20.9 seconds in the final runs. The same
+18-case release matrix completes all eighteen repairs within its 60-second
+observation window. The new regression restores each original grid state at
+21 and 120 Hz and compares complete state through repeated GGRS rollback.
+The existing first-attempt Garden and stage-7 Crab controls remain active.
+See the [v53 measurements](measurements/ai-repair-power-v53-2026-11-11.json).
+
+### What changed
+
+- Alignment now limits speed by distance to the runway entry and the existing
+  steering-response estimate. The limit ends when the launch lane is captured.
+  The source steering denominator determines the minimum-radius turning speed;
+  no car ID, track ID, tuned entry radius or longer rollout is involved. This
+  fixes Tornado's stage-7 overshoot without globally changing corner preview.
+- Repair prediction uses the real body-center ring envelope, including its thin
+  horizontal slab and source integer-cell radial test. Car radius never expands
+  the trigger. A bounded search inside the analytically intersected slab avoids
+  rejecting a valid crossing just because the closest point to its center lies
+  outside the slab. The race rule itself is unchanged.
+- A low flight moving away below the repair's vertical envelope is recorded as
+  a capability shortfall. Checkpoint progress alone does not clear it; a real
+  power gain can. Repair preparation retains its full-power task after a partial
+  award, but may resume a newly feasible ring without requiring full power.
+- The stunt estimate already includes both opposing actuator channels. Requiring
+  nearly zero angular rate before allowing that estimate excluded moving
+  takeoffs. Attitude, maneuver-time and landing-margin checks remain.
+- Rising takeoffs may prepare lift below the minimum maneuver clearance. A
+  qualified maneuver waiting for that clearance holds its intended lift or
+  attitude correction, rather than starting unrelated lateral landing guidance.
+  The minimum height for actually starting the maneuver remains unchanged.
+- The shared tangent launch estimate requires a supported climb at least as long
+  as the authored axle span, measured along the three-dimensional support path.
+  A 58 cm sloped prop was previously admitted for a 264 cm wheelbase. Short
+  kickers remain physical objects; this restricts an unreliable AI estimate,
+  not collision or takeoff behavior.
+
+Nimi's first low-power stage-3 launch is real, but below the repair. Its measured
+upward speed was about 73 authored units per update against an ideal tangent
+estimate around 111. This is why blindly repeating the same admission did not
+help. No coefficient was fitted to that discrepancy. Actual failed-flight
+feedback and power-building inputs handle it instead. An attempted cancellation
+based solely on a takeoff estimate also rejected flights that really repair;
+it is not shipped. Global preview/alignment changes likewise did not provide a
+consistent navigation improvement; the narrower alignment-speed policy is used.
+
+### Ordinary power maintenance
+
+Urgent repair success is separate from normal racing. Fixed 45-second runs use
+one advanced racer, seed 0, 120 Hz and no injected damage. Fractions below 80%
+of maximum power (98) and checkpoint counts are:
+
+| Stage / car | v52 below 80% | v53 below 80% | Checkpoints v52 → v53 |
+| --- | ---: | ---: | ---: |
+| 1 / Tornado | 8.9% | 0.0% | 5 → 4 |
+| 1 / Lead Oxide | 0.0% | 0.0% | 5 → 5 |
+| 17 / Tornado | 26.5% | 6.8% | 5 → 3 |
+| 17 / Lead Oxide | 24.5% | 12.5% | 5 → 5 |
+
+The data retains mean power, below-90% exposure, protection time and damage too.
+This is a power-exposure improvement, not a universal racing improvement.
+Tornado's checkpoint counts are worse. Stage-1 Tornado's mean power is almost
+unchanged and its protected fraction falls from 58.7% to 43.2%. Longer powered
+flights and their return to checkpoint collection need further investigation.
+Garden Lead Oxide's damage is 2,229 against 2,188 previously; Garden Tornado's
+is 1,775 against 1,450. These are isolated deterministic examples, not population
+performance or hardware timing claims.
+
+The detailed power trace distinguishes three cases:
+
+1. Landing can renew protection while power stays at 98. Award observations must
+   include reserve increases, not just increases in the power number.
+2. Some small jumps cannot fit a completed maneuver plus the configured landing
+   margin. The component trace of Lead Oxide's late second takeoff found a
+   1.12-second neutral window; a full roll takes about 1.19 seconds before its
+   margin. Available partial rewards do not meet the resource goal. This remains
+   an honest opportunity limit, not a reason to grant power or force an unsafe
+   incomplete rotation.
+3. Other small jumps lose their lift opportunity before the old low-clearance
+   guard lets them act. The Garden short-ramp regression now requires the award
+   from that specific flight, not a later unrelated jump: actual power 98 and
+   renewed protection, with full-state rollback. Both the low-clearance component
+   test and that real-flight test fail with the old takeoff controller and pass
+   with the new one.
+
+All decisions use existing bounded geometry/motion estimates and live feedback.
+No new full-vehicle search, background work, physics change, damage/power bonus or
+staggering is added. AI agreement advances to driver v53. Validation passes 530 simulation tests,
+31 AI diagnostic tests, seven navigation tests, formatting and strict workspace
+Clippy. One captured landing
+now incurs 80 hit units (about 1% of that car's health); its regression uses the
+profile's existing 2% landing-damage budget instead of the previous incidental
+zero-hit pose, while retaining upright landing, actual reward and exact replay.
+
+```sh
+cargo test -p nfm-sim rising_takeoff_can_prepare_lift
+cargo test -p nfm-sim failed_flight_needs_new_capability
+cargo test -p nfm-content --test ai_diagnostics failed_launches_can_build_power
+cargo test -p nfm-content --test ai_diagnostics a_short_power_launch
+cargo test --release -p nfm-content --test ai_diagnostics report_urgent_repair_capability -- --ignored --nocapture
+cargo test --release -p nfm-content --test ai_diagnostics report_power_maintenance -- --ignored --nocapture
+cargo test -p nfm-content --test ai_diagnostics report_power_maintenance_decisions -- --ignored --nocapture
+```
+
+
 ## Launch staging, driver v52
 
 An 18-case urgent-repair study separates earlier strategic waiting from execution.

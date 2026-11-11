@@ -198,3 +198,212 @@ fn urgent_repair_runups_align_before_the_ramp_and_finish_the_first_attempt() {
         }
     }
 }
+
+#[test]
+#[ignore = "ground and flight traces for the repaired urgent launch cases"]
+fn report_repair_launch_execution() {
+    for case in [
+        Case {
+            stage: 3,
+            model: "nimi",
+            power: 40.0,
+            damage: 85,
+        },
+        Case {
+            stage: 7,
+            model: "2000tornados",
+            power: 98.0,
+            damage: 85,
+        },
+    ] {
+        let (_, mut sim) = scenario(case);
+        for tick in 0..2400 {
+            super::traffic::advance(&mut sim);
+            if tick % 24 != 0 {
+                continue;
+            }
+            let snapshot = sim.snapshot();
+            let car = &snapshot.cars[1];
+            println!(
+                "REPAIR_DETAIL case={case:?} tick={tick} pos={:?} yaw={:.1} attitude={:?} velocity={:?} speed={:.1} power={:.1} hitmag={} air={:?} loop={} comp={:?} memory={:?}",
+                car.world_pose().position,
+                car.world_pose().yaw,
+                sim.simulation().ai_observations()[1].attitude,
+                sim.simulation().ai_observations()[1].velocity,
+                car.physics.speed,
+                car.physics.power,
+                car.physics.hitmag,
+                sim.simulation().ai_observations()[1].aerial_control,
+                car.physics.loop_state,
+                [
+                    car.physics.ucomp,
+                    car.physics.dcomp,
+                    car.physics.lcomp,
+                    car.physics.rcomp
+                ],
+                car.ai
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "ordinary power flight/award and objective observations on the affected racers"]
+fn report_power_maintenance_decisions() {
+    for case in [
+        Case {
+            stage: 1,
+            model: "2000tornados",
+            power: 98.0,
+            damage: 0,
+        },
+        Case {
+            stage: 17,
+            model: "leadoxide",
+            power: 98.0,
+            damage: 0,
+        },
+        Case {
+            stage: 3,
+            model: "nimi",
+            power: 40.0,
+            damage: 85,
+        },
+    ] {
+        let Case { stage, model, .. } = case;
+        let (def, mut sim) = scenario(case);
+        let index = nfm_sim::ai::perception::TrackIndex::new(def.track());
+        let mut previous = sim.snapshot();
+        let mut objective = None;
+        for tick in 0..5400 {
+            super::traffic::advance(&mut sim);
+            let state = sim.snapshot();
+            let car = &state.cars[1];
+            let ai = car.ai.as_ref().unwrap();
+            let award = car.physics.power > previous.cars[1].physics.power
+                || car.physics.xtpower > previous.cars[1].physics.xtpower;
+            if tick % 120 == 0 || award || objective != ai.objective() {
+                let observation = &sim.simulation().ai_observations()[1];
+                println!(
+                    "POWER_POSE stage={stage} tick={tick} attitude={:?} rate={:?} control={:?} air={:?} clearance={:?} landing={:?}",
+                    observation.attitude,
+                    observation.angular_rate(),
+                    observation.air_control,
+                    observation.aerial_control,
+                    index.view(def.track()).clearance(observation),
+                    index.view(def.track()).landing(observation)
+                );
+                println!(
+                    "POWER_DETAIL stage={stage} car={model} tick={tick} award={award} power={:.2} reserve={} ground={} pos={:?} stunt={:?} memory={:?}",
+                    car.physics.power,
+                    car.physics.xtpower,
+                    car.physics.wtouch || car.physics.mtouch,
+                    car.world_pose().position,
+                    previous.cars[1].physics.stunt_progress(),
+                    car.ai
+                );
+            }
+            if objective != ai.objective()
+                && let Some(GoalKind::Power(ramp)) = ai.objective()
+            {
+                println!(
+                    "POWER_RAMP stage={stage} car={model} tick={tick} ramp={ramp} tracker={:?} wheelbase={:?}",
+                    def.track().trackers.get(ramp),
+                    def.cars()[1].geometry().keyz
+                );
+            }
+            objective = ai.objective();
+            previous = state;
+        }
+    }
+}
+
+#[test]
+fn failed_launches_can_build_power_and_repair_and_replay_exactly() {
+    for hz in [21, 120] {
+        for case in [
+            Case {
+                stage: 3,
+                model: "nimi",
+                power: 40.0,
+                damage: 85,
+            },
+            Case {
+                stage: 7,
+                model: "2000tornados",
+                power: 98.0,
+                damage: 85,
+            },
+        ] {
+            let (def, mut sim) = scenario_at(case, hz);
+            let mut replay =
+                nfm_sim::rollback::SyncTest::new(Simulation::from_definition(&def)).unwrap();
+            replay.state = super::traffic::restored(&def, sim.snapshot());
+            let mut repaired = false;
+            let mut awarded = false;
+            let mut power = case.power;
+            for tick in 0..hz * 60 {
+                super::traffic::advance(&mut sim);
+                replay.step([Input::NEUTRAL]).unwrap();
+                let state = sim.snapshot();
+                assert_eq!(state, replay.snapshot(), "{case:?} {hz} Hz tick={tick}");
+                let car = &state.cars[1];
+                awarded |= car.physics.power > power;
+                power = car.physics.power;
+                if car.progress.repair.repairs > 0 {
+                    assert_eq!(car.physics.hitmag, 0);
+                    repaired = true;
+                    break;
+                }
+            }
+            assert!(
+                repaired,
+                "{case:?} {hz} Hz: actual repair within the observation window"
+            );
+            if case.power < 98.0 && hz == 120 {
+                assert!(awarded, "the low-power case earns its prerequisite");
+            }
+            assert!(replay.state.rollbacks > 0);
+        }
+    }
+}
+
+#[test]
+fn a_short_power_launch_banks_a_real_full_power_award_and_replays() {
+    let (def, mut sim) = scenario(Case {
+        stage: 17,
+        model: "leadoxide",
+        power: 98.,
+        damage: 0,
+    });
+    let mut replay = nfm_sim::rollback::SyncTest::new(Simulation::from_definition(&def)).unwrap();
+    replay.state = super::traffic::restored(&def, sim.snapshot());
+    let mut selected = false;
+    let mut awarded = false;
+    for tick in 0..5400 {
+        let previous = sim.snapshot();
+        super::traffic::advance(&mut sim);
+        replay.step([Input::NEUTRAL]).unwrap();
+        let state = sim.snapshot();
+        assert_eq!(state, replay.snapshot(), "short launch tick={tick}");
+        let car = &state.cars[1];
+        selected |= car.ai.as_ref().unwrap().objective() == Some(GoalKind::Power(258));
+        if selected && car.physics.xtpower > previous.cars[1].physics.xtpower {
+            assert_eq!(car.physics.power, 98.);
+            awarded = true;
+            break;
+        }
+        if selected
+            && car.ai.as_ref().unwrap().objective() != Some(GoalKind::Power(258))
+            && (car.physics.wtouch || car.physics.mtouch)
+            && !car.physics.stunt_progress().pending
+        {
+            break; // Judge this launch's award, not a later unrelated jump.
+        }
+    }
+    assert!(
+        selected && awarded,
+        "the selected short ramp must produce an actual max-power landing award"
+    );
+    assert!(replay.state.rollbacks > 0);
+}

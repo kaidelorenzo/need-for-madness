@@ -318,6 +318,8 @@ pub(crate) fn sense(
             steering: body.wxz,
             handling: spec,
             wheel_offset: body.geometry.grat as f32,
+            wheelbase: body.geometry.keyz.into_iter().max().unwrap() as f32
+                - body.geometry.keyz.into_iter().min().unwrap() as f32,
             radius: body
                 .geometry
                 .keyx

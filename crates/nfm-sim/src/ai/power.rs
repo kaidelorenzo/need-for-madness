@@ -145,7 +145,7 @@ impl PowerMemory {
         if approach.follows(ctx.me.position, route.goal) {
             return Some(route.goal);
         }
-        Some(approach.goal(GoalKind::Power(approach.ramp), None))
+        Some(approach.goal(ctx.me, GoalKind::Power(approach.ramp), None))
     }
     /// Follow an already selected launch without searching for new opportunities.
     pub fn follow(&mut self, ctx: &Context<'_>, route: DriveGoal) -> Option<DriveGoal> {
@@ -163,7 +163,7 @@ impl PowerMemory {
         Some(if approach.follows(ctx.me.position, route) {
             route
         } else {
-            approach.goal(GoalKind::Power(approach.ramp), None)
+            approach.goal(ctx.me, GoalKind::Power(approach.ramp), None)
         })
     }
     pub fn digest(&self, d: &mut Digest) {

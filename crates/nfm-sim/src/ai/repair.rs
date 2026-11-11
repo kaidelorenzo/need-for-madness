@@ -27,6 +27,17 @@ struct Failure {
     checkpoint: usize,
     lap: u8,
     power: i32,
+    kind: FailureKind,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FailureKind {
+    Approach,
+    Flight,
+}
+impl Failure {
+    fn needs_power(&self) -> bool {
+        self.kind == FailureKind::Flight && self.power < 98
+    }
 }
 impl RepairMemory {
     pub fn requested_at(&self) -> Option<u32> {
@@ -75,8 +86,9 @@ impl RepairMemory {
             }
         }
         if self.failed.as_ref().is_some_and(|failed| {
-            failed.checkpoint != ctx.progress.next_checkpoint
-                || failed.lap != ctx.progress.completed_laps
+            (!failed.needs_power()
+                && (failed.checkpoint != ctx.progress.next_checkpoint
+                    || failed.lap != ctx.progress.completed_laps))
                 || (ctx.me.power > failed.power as f32
                     && ctx.me.power >= (failed.power + 5).min(98) as f32)
         }) {
@@ -111,15 +123,17 @@ impl RepairMemory {
             self.stalled = 0;
             self.closest = i32::MAX;
         }
-        if self.attempt_expired(ctx, config) {
-            self.approach = None;
-            self.failed = self.target.take().map(|station| Failure {
-                station,
-                checkpoint: ctx.progress.next_checkpoint,
-                lap: ctx.progress.completed_laps,
-                power: ctx.me.power.clamp(0.0, 98.0) as i32,
-            });
-            self.cooldown = ticks(config.cooldown_ms, ctx.hz);
+        let shortfall = self.height_shortfall(ctx);
+        if shortfall || self.attempt_expired(ctx, config) {
+            self.abandon(
+                ctx,
+                config,
+                if shortfall {
+                    FailureKind::Flight
+                } else {
+                    FailureKind::Approach
+                },
+            );
             return None;
         }
         if self.target.is_none() {
@@ -195,6 +209,7 @@ impl RepairMemory {
             },
             |approach| {
                 approach.goal(
+                    ctx.me,
                     GoalKind::Repair(index),
                     Some(crate::world::position(ctx.track.repairs[index].position)),
                 )
@@ -230,7 +245,7 @@ impl RepairMemory {
                 speed_limit: None,
                 kind: GoalKind::Repair(index),
             },
-            |a| a.goal(GoalKind::Repair(index), Some(destination)),
+            |a| a.goal(ctx.me, GoalKind::Repair(index), Some(destination)),
         ))
     }
     fn attempt_expired(&self, ctx: &Context<'_>, config: &Repair) -> bool {
@@ -243,13 +258,49 @@ impl RepairMemory {
                         .as_ref()
                         .is_some_and(|a| a.passed(ctx.me.position))))
     }
+    fn abandon(&mut self, ctx: &Context<'_>, config: &Repair, kind: FailureKind) {
+        self.approach = None;
+        self.failed = self.target.take().map(|station| Failure {
+            station,
+            checkpoint: ctx.progress.next_checkpoint,
+            lap: ctx.progress.completed_laps,
+            power: ctx.me.power.clamp(0.0, 98.0) as i32,
+            kind,
+        });
+        self.cooldown = ticks(config.cooldown_ms, ctx.hz);
+    }
+    /// A demonstrated vertical miss changes a capability assumption. Merely
+    /// reaching another checkpoint does not make that same low-power flight
+    /// stronger; the repair may instead own a real power-building task.
+    fn height_shortfall(&self, ctx: &Context<'_>) -> bool {
+        if self.waiting || self.approach.is_some() || ctx.grounded() {
+            return false;
+        }
+        let Some(station) = self.target.and_then(|i| ctx.track.repairs.get(i)) else {
+            return false;
+        };
+        let target = crate::world::position(station.position);
+        let axis = if station.rotated { 0 } else { 2 };
+        let offset = ctx.me.position[axis] - target[axis] as f32;
+        offset.abs() >= 200.0
+            && offset * ctx.me.velocity[axis] > 0.0
+            && ctx.me.position[1] < target[1] as f32
+            && !crate::rules::inside_repair_at(
+                [
+                    station.position[0] as f32,
+                    250.0 - ctx.me.position[1],
+                    station.position[2] as f32,
+                ],
+                station,
+            )
+    }
     pub fn digest(&self, d: &mut Digest) {
         d.u32(self.requested_at.unwrap_or(u32::MAX));
         d.flag(self.waiting);
         d.flag(self.preparation.is_some());
         if let Some(p) = &self.preparation {
-            d.u32(p.starting_power);
             d.u64(p.station as u64);
+            d.u32(p.starting_power);
         }
         d.u64(self.target.map_or(u64::MAX, |i| i as u64));
         d.flag(self.approach.is_some());
@@ -268,6 +319,10 @@ impl RepairMemory {
             d.u64(failed.checkpoint as u64);
             d.byte(failed.lap);
             d.i32(failed.power);
+            d.byte(match failed.kind {
+                FailureKind::Approach => 0,
+                FailureKind::Flight => 1,
+            });
         } else {
             d.flag(false);
         }
@@ -347,23 +402,23 @@ fn interception(
             let Some(landing) = ctx.geometry().landing_with_air_input(car, input, hold) else {
                 return false;
             };
-            car.flight_approach(
-                target.map(|v| v as f32),
-                input,
-                hold,
-                landing.seconds.min(budget),
-            )
-            .is_some_and(|hit| {
-                hit.distance < 550.0 + car.radius
-                    && (hit.seconds <= f32::EPSILON
-                        || ctx.geometry().flight_is_clear(
-                            car,
-                            input,
-                            hold.min(hit.seconds),
-                            hit.seconds,
-                            car.radius.max(car.wheel_offset),
-                        ))
-            })
+            ctx.track
+                .repairs
+                .iter()
+                .filter(|station| crate::world::position(station.position) == target)
+                .any(|station| {
+                    car.repair_approach(station, input, hold, landing.seconds.min(budget))
+                        .is_some_and(|hit| {
+                            hit.seconds <= f32::EPSILON
+                                || ctx.geometry().flight_is_clear(
+                                    car,
+                                    input,
+                                    hold.min(hit.seconds),
+                                    hit.seconds,
+                                    car.radius.max(car.wheel_offset),
+                                )
+                        })
+                })
         })
 }
 

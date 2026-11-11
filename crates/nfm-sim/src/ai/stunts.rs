@@ -303,7 +303,11 @@ impl StuntMemory {
             self.lift = false;
         }
         let height = clearance(ctx);
-        if height < 150.0 && self.maneuver.is_none() && stable_flight(ctx, 5.0, 0.5) {
+        if height < 150.0
+            && ctx.me.velocity[1] <= 0.0
+            && self.maneuver.is_none()
+            && stable_flight(ctx, 5.0, 0.5)
+        {
             return None;
         }
         let airtime_ms = remaining_time(ctx, forecast, height);
@@ -313,7 +317,10 @@ impl StuntMemory {
         let can_plan = admitted
             && !point_intercept
             && self.started < config.max_maneuvers
-            && stable_flight(ctx, 45.0, 3.0)
+            // The motion estimate already starts from both actuator channels.
+            // Requiring near-zero angular motion excludes useful moving
+            // takeoffs before the estimate can qualify and brake them.
+            && upright_errors(ctx.me.attitude).iter().all(|angle| angle.abs() < 45.0)
             && ((self.maneuver.is_none() && !self.attempted)
                 || (self.landing && stable_flight(ctx, 15.0, 3.0)));
         let navigation = if can_plan {
@@ -348,6 +355,23 @@ impl StuntMemory {
             } => Some((maneuver, milliseconds, lift)),
             heuristic::Choice::Lift => None,
         });
+        // Preserve the qualified takeoff while climbing to the configured
+        // starting clearance. Falling through to lateral landing navigation
+        // spends the lift window and seeds a competing rotation.
+        if let Some((_, _, lift)) = choice
+            && height < f64::from(config.min_height)
+        {
+            return Some(if lift {
+                heuristic::lift_control(ctx, input(Input::HANDBRAKE))
+            } else {
+                attitude::recover(
+                    ctx.me,
+                    attitude::nearest(ctx.me.attitude),
+                    airtime_ms,
+                    [0.0, 1.0, 0.0],
+                )
+            });
+        }
         // Only chain after returning upright with little angular motion. A fresh
         // maneuver must fit its own complete budget; never stretch the landing margin.
         if self.landing
@@ -364,7 +388,10 @@ impl StuntMemory {
             && !self.attempted
             && !point_intercept
             && admitted
-            && stable_flight(ctx, 45.0, 3.0)
+            // The motion estimate already starts from both actuator channels.
+            // Requiring near-zero angular motion excludes useful moving
+            // takeoffs before the estimate can qualify and brake them.
+            && upright_errors(ctx.me.attitude).iter().all(|angle| angle.abs() < 45.0)
             && (navigation.is_some() || needs_power)
             && height >= f64::from(config.min_height)
             && let Some((maneuver, duration_ms, lift)) = choice
