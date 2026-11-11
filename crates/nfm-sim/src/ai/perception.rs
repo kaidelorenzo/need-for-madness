@@ -198,11 +198,59 @@ impl TrackIndex {
 }
 /// Tick-local wall broad phase shared by the planar steering alternatives.
 pub(in crate::ai) struct GroundSweep<'a> {
-    walls: Vec<(usize, &'a crate::legacy_physics::Tracker)>,
+    walls: Vec<SweepWall<'a>>,
+}
+struct SweepWall<'a> {
+    index: usize,
+    tracker: &'a crate::legacy_physics::Tracker,
+    min: [f64; 3],
+    max: [f64; 3],
+}
+impl<'a> SweepWall<'a> {
+    fn new(index: usize, tracker: &'a crate::legacy_physics::Tracker) -> Self {
+        let center = crate::world::position([tracker.x, tracker.y, tracker.z]).map(f64::from);
+        let extent = [tracker.radx, tracker.rady, tracker.radz].map(f64::from);
+        Self {
+            index,
+            tracker,
+            min: std::array::from_fn(|axis| center[axis] - extent[axis]),
+            max: std::array::from_fn(|axis| center[axis] + extent[axis]),
+        }
+    }
 }
 impl GroundSweep<'_> {
+    pub fn wall_count(&self) -> usize {
+        self.walls.len()
+    }
     pub fn hit(&self, from: [f32; 3], to: [f32; 3], margin: f32) -> Option<WallHit> {
-        terrain::wall_clearance_in(self.walls.iter().copied(), from, to, margin)
+        // The steering horizon's window is much wider than a single wheel step.
+        // Reject disjoint closed AABBs before the unchanged one-sided slab test.
+        // f64 expansion matches that test and keeps boundary contacts eligible.
+        let finite =
+            from.into_iter().chain(to).all(f32::is_finite) && margin.is_finite() && margin >= 0.0;
+        if !finite {
+            return terrain::wall_clearance_in(
+                self.walls.iter().map(|wall| (wall.index, wall.tracker)),
+                from,
+                to,
+                margin,
+            );
+        }
+        let min = std::array::from_fn::<_, 3, _>(|axis| {
+            f64::from(from[axis]).min(f64::from(to[axis])) - f64::from(margin)
+        });
+        let max = std::array::from_fn::<_, 3, _>(|axis| {
+            f64::from(from[axis]).max(f64::from(to[axis])) + f64::from(margin)
+        });
+        let candidates = self.walls.iter().filter(|wall| {
+            (0..3).all(|axis| !(max[axis] < wall.min[axis] || min[axis] > wall.max[axis]))
+        });
+        terrain::wall_clearance_in(
+            candidates.map(|wall| (wall.index, wall.tracker)),
+            from,
+            to,
+            margin,
+        )
     }
 }
 /// Borrowed geometry and route queries, shared by goals/controllers without mutable solver access.
@@ -238,6 +286,7 @@ impl<'a> TrackView<'a> {
             walls: self
                 .navigation()
                 .nearby_walls(self.track, position, range, margin)
+                .map(|(index, tracker)| SweepWall::new(index, tracker))
                 .collect(),
         }
     }

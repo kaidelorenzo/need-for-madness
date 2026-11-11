@@ -363,3 +363,14 @@ for forecasting and arrival bookkeeping. Required race checkpoints retain their
 existing gate-bounded guidance; a literal destination without an outgoing leg
 keeps point aiming. Corner preview lives in the shared corner-planning module,
 so repair/power approaches and obstacle detours do not carry separate followers.
+
+The planar model prepares wall bounds once per steering search. Each short wheel
+sweep rejects disjoint closed bounds before the existing one-sided slab query;
+it preserves inside-to-outside escape, contact distances and tracker-index ties.
+Non-finite or negative-margin queries use the original full query. The model's
+material lookup searches backward for the last authored containing material,
+which preserves overlap priority while avoiding unnecessary earlier checks.
+These are query accelerations: candidate inputs, horizons, scoring and the
+production physics material/contact rules are unchanged. Component tests compare
+the accelerated queries against the original rules, including open material
+boundaries and closed wall contacts.

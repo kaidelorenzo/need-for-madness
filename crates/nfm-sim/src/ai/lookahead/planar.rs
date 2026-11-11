@@ -90,12 +90,20 @@ struct Environment<'a> {
 }
 impl<'a> Environment<'a> {
     fn grip_at(&self, position: [f32; 3]) -> f32 {
-        crate::ai::perception::grip_scale(crate::legacy_physics::surface_skid(
-            &self.materials,
-            [position[0], -position[2]],
-        ))
+        let point = [position[0], -position[2]];
+        // The authored rule uses the last containing material. Search backward
+        // so an overlap can finish without scanning the rest of the window.
+        let skid = self
+            .materials
+            .iter()
+            .rfind(|t| crate::legacy_physics::material_covers(t, point))
+            .map_or(1, |t| t.skid);
+        crate::ai::perception::grip_scale(skid)
     }
     fn new(ctx: &'a Context<'_>, horizon_ms: u16) -> Option<Self> {
+        let _span = tracing::trace_span!(target: crate::ai::diagnostics::TARGET,
+            "planar_environment", tick=ctx.progress.elapsed_ticks, player=ctx.me.id.0)
+        .entered();
         let speed = ctx
             .me
             .max_speed()
@@ -328,6 +336,11 @@ fn evaluate(
     kind: GoalKind,
     environment: &Environment<'_>,
 ) -> Option<Score> {
+    let mut work = crate::ai::diagnostics::WorkSpan::new(tracing::trace_span!(
+        target: crate::ai::diagnostics::TARGET, "planar_candidate",
+        tick=ctx.progress.elapsed_ticks, player=ctx.me.id.0,
+        walls=environment.sweep.wall_count(), materials=environment.materials.len(),
+        steps=tracing::field::Empty));
     let sweep = &environment.sweep;
     let mut motion = Motion::new(ctx)?;
     let gate = ctx
@@ -345,6 +358,7 @@ fn evaluate(
     let mut collected = gate.is_none();
     let h = crate::race::LEGACY_UPDATES_PER_SECOND / ctx.hz as f32;
     for tick in 0..horizon {
+        work.step();
         let old = wheel_points(ctx, &motion);
         let control = plan.take(motion.dynamics.speed, speed_limit);
         motion.step(ctx, control, h, environment.grip_at(motion.position));

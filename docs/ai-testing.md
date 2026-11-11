@@ -1865,3 +1865,84 @@ concrete future optimization case, separate from the rare unexplained pauses.
 No new steering heuristics, search budgets or physics changes were made to
 force either timing result. Final checks pass 522 simulation tests, seven
 navigation tests, 26 AI diagnostic tests and strict workspace Clippy.
+
+## Exact query acceleration and the remaining tails, driver v51
+
+The repeatable Garden frame 1943 (`3e35d5ed65d7519f`) spends its time evaluating
+short wheel sweeps against the much larger steering-horizon wall window.
+Nine replays evaluate 351 live candidates and 15,930 model steps: the old inner
+loop could invoke about 285,000 wall narrow-phase checks per tick. Environment
+construction is only about 0.005 ms; rebuilding that window is not the main cost.
+
+Prepared wall bounds now reject disjoint short sweeps before the existing slab
+query. The material lookup stops at the last authored match. These preserve
+query results, input candidates, horizons, scoring and source physics. Tests
+cover exact hit-distance bits, tracker ties, inside escape, negative/nonfinite
+query fallbacks, material overlaps and boundaries. The driver version remains 51.
+
+| Same captured frame, nine release replays | Fast control median, ms |
+| --- | ---: |
+| Before acceleration | 3.4534 |
+| Prepared wall rejection | 1.0868 |
+| Wall rejection and last-material lookup | 1.0175 |
+
+The five scene digests still match, and all complete resulting snapshots match
+on GGRS replay. See [paired query measurements](measurements/ai-query-acceleration-2026-11-11.csv).
+This is a local improvement, not a whole-game 1 ms p99 claim.
+
+```sh
+cargo test --release -p nfm-content --test ai_diagnostics report_late_steering_scenes -- --ignored --nocapture --test-threads=1
+cargo test --release -p nfm-content --test ai_diagnostics report_tail_inventory -- --ignored --nocapture --test-threads=1
+```
+
+The inventory samples a paced minute each of stages 7, 17 and 26. It retains the
+top three whole-tick and thread-CPU states per stage, sharing duplicate snapshots.
+Seven fixed scoped timers measure original perception, goals, control, driving,
+car collisions, planning application and source capture. Detailed per-car and
+candidate histories run only on the nine later GGRS replays. Optional Linux
+task counters bracket the tick outside its timer; their user/kernel counters
+have 10 ms resolution on this worker. Snapshot/probe overhead is reported
+separately. The no-tracing report remains the overhead control.
+
+Two inventories distinguish several cases rather than one universal spike:
+
+- The untraced stage-7 frame 6666 takes 242.52 ms wall / 94.18 ms thread CPU,
+  but replays at 1.21 ms median. Frame 6528 takes 116.02 ms wall / 5.26 ms CPU.
+  Both record a voluntary context switch. Their original stage is unknown;
+  replay planning waits cannot retrospectively establish it.
+- Original scoped timings put stage-7 frame 5096's 35.83 ms almost entirely in
+  perception (35.60 ms). Its complete tick replays at 0.124 ms median. Stage-17
+  frame 5775 spends 7.97 ms in driving and replays at 0.101 ms whole-tick median.
+  Stage-7 frame 3458 has about 17 ms outside the seven measured stages.
+- Other original tails occur in control: stage-26 frame 3830 takes 13.55 ms in
+  control, yet its complete tick replays at 0.359 ms median. These are transient
+  costs, distinct from the repeatable frame-1943 query workload.
+- Restoring a captured tick recreates planning tasks without the original lead
+  time. Stage-17 frame 3186 waits only 0.007 ms for planning originally but about
+  4.51 ms median on replay. That replay wait must not be attributed to the
+  original control spike or treated as a steady-state planning requirement.
+
+The paired inventory runs end with identical state digests on every stage.
+Neither inventory nor the separate grid report records cgroup CPU throttling.
+Retained ticks report no page faults; their task counters still do not identify
+retired instructions, allocator internals or hypervisor interference. Large
+charged CPU time is not sufficient evidence to blame a particular algorithm.
+The rare transient cause remains open rather than being hidden by a gameplay
+budget or a changed simulation cadence.
+
+A separate paced control runs 16,384 dependent integer operations with no game,
+allocation or syscall inside the arithmetic loop. Its 7,200 samples take 0.033 ms
+median / 0.140 ms p99 / 2.260 ms maximum; the largest sample also charges 2.262 ms
+thread CPU. This demonstrates variability outside game logic on this worker,
+but does not establish the cause of the much larger game outliers. The archived
+inventory includes the control's source, method and results.
+
+The separate unpaced grid report's whole-tick p99 is 1.27 / 1.90 / 4.89 / 3.73 ms
+on stages 1 / 7 / 17 / 26. Its phase tracing has greater overhead, and active bot
+counts fall to four on stage 7 and five on stage 26; six remain active on stages
+1 and 17. These cloud headless results are not a laptop FPS measurement.
+See [tail records, stage clocks, counters and grid results](measurements/ai-tail-inventory-2026-11-11.json).
+
+Validation: 524 simulation tests, 27 AI diagnostic tests, seven navigation tests,
+the five scene reports and both three-stage inventories pass. Every retained
+state is checked against its complete original result on nine GGRS replays.

@@ -14,8 +14,14 @@
   sampling control to distinguish tracing overhead from simulation work.
 - [x] Resolve the low-power Tornado's brief repair-goal handoff. Departure accepts
   partial footprint overlap at the crest; the full repair/replay test is active.
-- [ ] Attribute rare transient timing costs. Capturing a slow state and proving
-  its replay does not establish that its original wall-time cost is intrinsic.
+- [x] Isolate the repeatable steering case: short wheel sweeps were repeatedly
+  testing the entire forecast window. Add exact wall rejection and last-material
+  lookup; preserve complete replay results and boundary/tie behavior.
+- [x] Capture a three-stage inventory with original scoped stage clocks, Linux
+  task counters and exact replays, alongside an untraced sampling control.
+- [ ] Identify the instruction-level cause of nonrepeatable tails. Original
+  costs move between perception, control, physics and unmeasured work; replaying
+  a state does not recreate job readiness, allocation or host scheduling.
 
 See [AI testing](ai-testing.md#ramp-edge-repair-handoff-and-original-state-capture-driver-v51)
 for outcomes and measured limits. Keep added AI work directed at reproducible

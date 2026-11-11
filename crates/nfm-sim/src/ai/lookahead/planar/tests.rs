@@ -8,6 +8,56 @@ use crate::{
 };
 
 #[test]
+fn material_feedback_keeps_the_last_authored_overlap_and_open_boundaries() {
+    let make = |radius, y, skid| crate::legacy_physics::Tracker {
+        x: 0,
+        y,
+        z: 0,
+        radx: radius,
+        rady: 200,
+        radz: radius,
+        xy: 0,
+        zy: 0,
+        skid,
+        damage: 1,
+        notwall: true,
+    };
+    let mut wall = make(1000, 250, 4);
+    wall.zy = 90;
+    let track = Track {
+        trackers: vec![
+            make(2000, 250, 1),
+            make(500, -1500, 2),
+            make(100, 250, 0),
+            wall,
+        ],
+        ..Track::default()
+    };
+    let index = TrackIndex::new(&track);
+    let environment = Environment {
+        sweep: index
+            .view(&track)
+            .ground_sweep([0.0, 44.0, 0.0], 2500.0, 150.0),
+        materials: track.trackers.clone(),
+    };
+    for x in [
+        -2001.0, -2000.0, -501.0, -500.0, -100.0, -99.0, 0.0, 99.0, 100.0, 500.0, 2000.0,
+    ] {
+        for z in [-2001.0, -500.0, -100.0, 0.0, 100.0, 500.0, 2000.0] {
+            for height in [44.0, 2000.0] {
+                let expected = crate::ai::perception::grip_scale(
+                    crate::legacy_physics::surface_skid(&track.trackers, [x, -z]),
+                );
+                assert_eq!(
+                    environment.grip_at([x, height, z]).to_bits(),
+                    expected.to_bits()
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn observed_surface_grip_matches_real_lateral_correction() {
     for skid in [None, Some(0), Some(1), Some(2)] {
         let track = Track {

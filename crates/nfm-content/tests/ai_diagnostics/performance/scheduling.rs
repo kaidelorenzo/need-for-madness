@@ -10,6 +10,7 @@ struct Samples {
     phases: BTreeMap<&'static str, Vec<Duration>>,
     cpu: BTreeMap<&'static str, Vec<Duration>>,
     slowest: BTreeMap<&'static str, Vec<Slowest>>,
+    model_work: BTreeMap<&'static str, ModelWork>,
     live_physics_forks: u64,
     live_route_searches: u64,
 }
@@ -21,6 +22,16 @@ struct Started {
     thread: std::thread::ThreadId,
     source_tick: Option<u64>,
     player: Option<u64>,
+    steps: u64,
+    walls: u64,
+    materials: u64,
+}
+#[derive(Clone, Default, Debug)]
+struct ModelWork {
+    candidates: u64,
+    steps: u64,
+    wall_tests_bound: u64,
+    material_tests_bound: u64,
 }
 #[derive(Clone, Debug)]
 struct Slowest {
@@ -39,6 +50,9 @@ impl tracing::field::Visit for Started {
         match field.name() {
             "source_tick" | "tick" => self.source_tick = Some(value),
             "player" => self.player = Some(value),
+            "steps" => self.steps = value,
+            "walls" => self.walls = value,
+            "materials" => self.materials = value,
             _ => {}
         }
     }
@@ -75,9 +89,21 @@ impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Work {
             thread: std::thread::current().id(),
             source_tick: None,
             player: None,
+            steps: 0,
+            walls: 0,
+            materials: 0,
         };
         attributes.record(&mut started);
         ctx.span(id).unwrap().extensions_mut().insert(started);
+    }
+    fn on_record(
+        &self,
+        id: &tracing::span::Id,
+        fields: &tracing::span::Record<'_>,
+        ctx: Context<'_, S>,
+    ) {
+        let span = ctx.span(id).unwrap();
+        fields.record(span.extensions_mut().get_mut::<Started>().unwrap());
     }
     fn on_close(&self, id: tracing::span::Id, ctx: Context<'_, S>) {
         let span = ctx.span(&id).unwrap();
@@ -107,9 +133,20 @@ impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Work {
             "physics_collide" => "physics_collide",
             "planning_application" => "application_wait",
             "ground_route" => "route_search",
+            "planar_environment" if live => "live_model_environment",
+            "planar_environment" => "background_model_environment",
+            "planar_candidate" if live => "live_model_candidate",
+            "planar_candidate" => "background_model_candidate",
             _ => return,
         };
         samples.phases.entry(phase).or_default().push(elapsed);
+        if name == "planar_candidate" {
+            let work = samples.model_work.entry(phase).or_default();
+            work.candidates += 1;
+            work.steps += started.steps;
+            work.wall_tests_bound += started.steps * 4 * started.walls;
+            work.material_tests_bound += started.steps * started.materials;
+        }
         if let Some(cpu) = cpu {
             samples.cpu.entry(phase).or_default().push(cpu);
         }
@@ -139,6 +176,8 @@ fn subscriber(work: Work) -> impl tracing::Subscriber {
                     | "planning_application"
                     | "ground_route"
                     | "motion_forecast"
+                    | "planar_environment"
+                    | "planar_candidate"
             )
     })))
 }
@@ -215,7 +254,7 @@ fn report_late_steering_scenes() {
         &CAR_NAMES[..7],
     );
     let mut sim = Simulation::from_definition(&def);
-    for frame in [1665, 1907, 3319, 6937] {
+    for frame in [1665, 1907, 1943, 3319, 6937] {
         while sim.frame() < frame {
             sim.step([Input::NEUTRAL]);
         }
@@ -223,6 +262,9 @@ fn report_late_steering_scenes() {
         sim.step([Input::NEUTRAL]);
         let expected = sim.snapshot();
         let samples = capture::replay_tick(&def, &before, &expected);
+        for (phase, work) in &samples.model_work {
+            println!("MODEL_WORK frame={frame} phase={phase} {work:?}");
+        }
         println!(
             "STEERING_SCENE frame={frame} before_digest={:016x}",
             before.digest()

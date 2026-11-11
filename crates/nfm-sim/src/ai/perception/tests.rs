@@ -1,6 +1,80 @@
 use super::*;
 
 #[test]
+fn short_wheel_sweeps_preserve_full_wall_results_and_tie_breaking() {
+    let walls: Vec<_> = [(90, 0), (-90, 0), (0, 90), (0, -90), (90, 90)]
+        .into_iter()
+        .flat_map(|(xy, zy)| {
+            [0, 800].map(move |x| crate::legacy_physics::Tracker {
+                x,
+                y: 250,
+                z: 0,
+                radx: 100,
+                rady: 75,
+                radz: 200,
+                xy,
+                zy,
+                skid: 0,
+                damage: 1,
+                notwall: false,
+            })
+        })
+        .collect();
+    let sweep = GroundSweep {
+        walls: walls
+            .iter()
+            .enumerate()
+            .map(|(i, wall)| SweepWall::new(i, wall))
+            .collect(),
+    };
+    let key = |hit: Option<WallHit>| hit.map(|h| (h.tracker, h.distance.to_bits()));
+    for x in [
+        -500.0, -110.0, -100.0, -99.0, 0.0, 99.0, 100.0, 110.0, 500.0,
+    ] {
+        for y in [-100.0, 44.0, 100.0] {
+            for z in [-201.0, -200.0, 0.0, 200.0, 201.0] {
+                for delta in [
+                    [0.0; 3],
+                    [30.0, 0.0, 0.0],
+                    [-30.0, 0.0, 0.0],
+                    [0.0, 0.0, 30.0],
+                    [0.0, 0.0, -30.0],
+                    [900.0, 200.0, 500.0],
+                ] {
+                    let from = [x, y, z];
+                    let to = std::array::from_fn(|a| from[a] + delta[a]);
+                    for margin in [0.0, 30.0, 100.25, -500.0] {
+                        assert_eq!(
+                            key(sweep.hit(from, to, margin)),
+                            key(terrain::wall_clearance_in(
+                                walls.iter().enumerate(),
+                                from,
+                                to,
+                                margin
+                            )),
+                            "{from:?} -> {to:?} margin={margin}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    for coordinate in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let from = [coordinate, 44.0, 0.0];
+        let to = [0.0, 44.0, 0.0];
+        assert_eq!(
+            key(sweep.hit(from, to, 0.0)),
+            key(terrain::wall_clearance_in(
+                walls.iter().enumerate(),
+                from,
+                to,
+                0.0
+            ))
+        );
+    }
+}
+
+#[test]
 fn indexed_material_queries_preserve_source_order_height_independence_and_boundaries() {
     let make = |radius, y, skid| crate::legacy_physics::Tracker {
         x: 0,

@@ -1,67 +1,100 @@
 //! Retain actual slow-tick states and replay them before this process exits.
 use super::*;
 use nfm_sim::race::Snapshot;
+#[path = "thread_metrics.rs"]
+mod thread_metrics;
+use thread_metrics::Counters;
 
+#[derive(Clone)]
 struct CapturedTick {
-    before: Snapshot,
-    after: Snapshot,
+    before: Arc<Snapshot>,
+    after: Arc<Snapshot>,
     wall: Duration,
     cpu: Option<Duration>,
     control: Option<Duration>,
     control_cpu: Option<Duration>,
+    resources: Option<Counters>,
+    phases: Option<[Option<StageTiming>; 7]>,
 }
 
-// Sampling needs one synchronous control interval, not a growing phase history
-// or a mutex shared with background planners. Full attribution runs on replays.
+#[derive(Clone, Copy)]
+enum Metric {
+    Control,
+    Cpu,
+}
+#[derive(Clone, Copy)]
+struct Sampling {
+    stage: u8,
+    instrumented: bool,
+    retained: usize,
+    resources: bool,
+    secondary: Metric,
+}
+
+// Sampling keeps only the synchronous tick's fixed set of stage intervals, not
+// a growing history or a mutex shared with background planners. Per-car work and
+// candidate histories are collected only on the later replays.
 #[derive(Clone, Default)]
-struct ControlClock(Arc<Mutex<Option<ControlTiming>>>);
-struct ControlTiming {
+struct StageClock(Arc<Mutex<[Option<StageTiming>; 7]>>);
+#[derive(Clone, Copy)]
+struct StageTiming {
     wall: Duration,
     cpu: Option<Duration>,
 }
-struct ControlStarted {
+const PHASES: [&str; 7] = [
+    "ai_control",
+    "planning_application",
+    "planning_source",
+    "physics_drive",
+    "physics_collide",
+    "ai_think",
+    "ai_sense",
+];
+struct StageStarted {
     wall: Instant,
     cpu: Option<Duration>,
 }
-impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> Layer<S> for ControlClock {
+impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> Layer<S> for StageClock {
     fn on_enter(&self, id: &tracing::span::Id, ctx: Context<'_, S>) {
-        ctx.span(id)
-            .unwrap()
-            .extensions_mut()
-            .insert(ControlStarted {
-                wall: Instant::now(),
-                cpu: thread_cpu(),
-            });
+        ctx.span(id).unwrap().extensions_mut().insert(StageStarted {
+            wall: Instant::now(),
+            cpu: thread_cpu(),
+        });
     }
     fn on_exit(&self, id: &tracing::span::Id, ctx: Context<'_, S>) {
         let span = ctx.span(id).unwrap();
         let extensions = span.extensions();
-        let start = extensions.get::<ControlStarted>().unwrap();
+        let start = extensions.get::<StageStarted>().unwrap();
         let wall = start.wall.elapsed();
         let cpu = thread_cpu()
             .zip(start.cpu)
             .map(|(end, start)| end.saturating_sub(start));
-        *self.0.lock().unwrap() = Some(ControlTiming { wall, cpu });
+        let index = PHASES
+            .iter()
+            .position(|name| *name == span.metadata().name())
+            .unwrap();
+        self.0.lock().unwrap()[index] = Some(StageTiming { wall, cpu });
     }
 }
 
-fn control_subscriber(clock: ControlClock) -> impl tracing::Subscriber {
+fn stage_subscriber(clock: StageClock) -> impl tracing::Subscriber {
     tracing_subscriber::registry().with(clock.with_filter(filter_fn(|m| {
-        m.target() == "nfm_sim::tick" && m.name() == "ai_control"
+        (m.target() == "nfm_sim::tick" || m.target() == "nfm_sim::ai::search")
+            && PHASES.contains(&m.name())
     })))
 }
 
 #[test]
 fn control_timing_finishes_on_exit_even_if_the_span_is_retained() {
-    let clock = ControlClock::default();
-    tracing::subscriber::with_default(control_subscriber(clock.clone()), || {
+    let clock = StageClock::default();
+    tracing::subscriber::with_default(stage_subscriber(clock.clone()), || {
         let span = tracing::trace_span!(target: "nfm_sim::tick", "ai_control");
         {
             let _entered = span.enter();
-            assert!(clock.0.lock().unwrap().is_none());
+            assert!(clock.0.lock().unwrap()[0].is_none());
         }
         assert!(
-            clock.0.lock().unwrap().is_some(),
+            clock.0.lock().unwrap()[0].is_some(),
             "retaining the span must not extend its measured execution"
         );
         drop(span);
@@ -71,35 +104,88 @@ fn control_timing_finishes_on_exit_even_if_the_span_is_retained() {
 #[test]
 #[ignore = "paced full-minute capture of original whole-tick and fast-control outliers, followed by exact snapshot replays"]
 fn report_original_control_outliers() {
-    capture_outliers(true);
+    capture_outliers(Sampling {
+        stage: 17,
+        instrumented: true,
+        retained: 1,
+        resources: false,
+        secondary: Metric::Control,
+    });
 }
 
 #[test]
 #[ignore = "paced original-state capture without tracing during sampling; replay retained states with phase attribution"]
 fn report_uninstrumented_outliers() {
-    capture_outliers(false);
+    capture_outliers(Sampling {
+        stage: 17,
+        instrumented: false,
+        retained: 1,
+        resources: false,
+        secondary: Metric::Cpu,
+    });
 }
 
-fn capture_outliers(instrumented: bool) {
+#[test]
+#[ignore = "three-stage original-state tail inventory with Linux task counters and exact replays"]
+fn report_tail_inventory() {
+    for stage in [7, 17, 26] {
+        capture_outliers(Sampling {
+            stage,
+            instrumented: true,
+            retained: 3,
+            resources: true,
+            secondary: Metric::Cpu,
+        });
+    }
+}
+
+fn score(
+    metric: Metric,
+    control: Option<Duration>,
+    cpu: Option<Duration>,
+    wall: Duration,
+) -> Duration {
+    match metric {
+        Metric::Control => control.or(cpu).unwrap_or(wall),
+        Metric::Cpu => cpu.unwrap_or(wall),
+    }
+}
+
+fn retain(worst: &mut [Vec<CapturedTick>; 2], captured: &CapturedTick, config: Sampling) {
+    for (index, slot) in worst.iter_mut().enumerate() {
+        slot.push(captured.clone());
+        slot.sort_by_key(|c| {
+            std::cmp::Reverse(if index == 0 {
+                c.wall
+            } else {
+                score(config.secondary, c.control, c.cpu, c.wall)
+            })
+        });
+        slot.truncate(config.retained);
+    }
+}
+
+fn capture_outliers(config: Sampling) {
     let def = definition(
-        17,
+        config.stage,
         nfm_sim::ai::config::GroundModel::Planar,
         &CAR_NAMES[..7],
     );
     let mut sim = Simulation::from_definition(&def);
-    let clock = ControlClock::default();
-    let mut worst: [Option<CapturedTick>; 2] = [None, None];
-    let mut snapshot_times = Vec::new();
+    let clock = StageClock::default();
+    let mut worst: [Vec<CapturedTick>; 2] = std::array::from_fn(|_| Vec::new());
+    let (mut snapshot_times, mut probe_times) = (Vec::new(), Vec::new());
     let mut run = || {
         sim.step([Input::NEUTRAL]);
         let started = Instant::now();
         for tick in 0..120 * 60 {
-            // Snapshot cloning is outside the timed tick. Retain only the two
-            // maxima, including their pending planning sources and RNG state.
             let snapshot_started = Instant::now();
             let before = sim.snapshot();
             snapshot_times.push(snapshot_started.elapsed());
-            *clock.0.lock().unwrap() = None;
+            *clock.0.lock().unwrap() = [None; 7];
+            let probe_started = Instant::now();
+            let resources_before = config.resources.then(Counters::read).flatten();
+            let probe_before = probe_started.elapsed();
             let cpu_started = thread_cpu();
             let start = Instant::now();
             sim.step([Input::NEUTRAL]);
@@ -107,63 +193,73 @@ fn capture_outliers(instrumented: bool) {
             let cpu = thread_cpu()
                 .zip(cpu_started)
                 .map(|(end, start)| end.saturating_sub(start));
-            let control = instrumented.then(|| {
-                clock
-                    .0
-                    .lock()
-                    .unwrap()
-                    .take()
-                    .expect("one live control phase per tick")
-            });
-            let (control, control_cpu) =
-                control.map_or((None, None), |timing| (Some(timing.wall), timing.cpu));
-            let score = |wall, control: Option<Duration>, cpu: Option<Duration>| {
-                if instrumented {
-                    control.unwrap()
-                } else {
-                    cpu.unwrap_or(wall)
-                }
-            };
-            let replace = [
-                worst[0].as_ref().is_none_or(|old| wall > old.wall),
-                worst[1].as_ref().is_none_or(|old| {
-                    score(wall, control, cpu) > score(old.wall, old.control, old.cpu)
-                }),
-            ];
-            if replace.into_iter().any(|replace| replace) {
-                let after = sim.snapshot();
-                for (slot, replace) in worst.iter_mut().zip(replace) {
-                    if replace {
-                        *slot = Some(CapturedTick {
-                            before: before.clone(),
-                            after: after.clone(),
-                            wall,
-                            cpu,
-                            control,
-                            control_cpu,
-                        });
-                    }
-                }
+            let phases = config.instrumented.then(|| *clock.0.lock().unwrap());
+            let control =
+                phases.map(|timings| timings[0].expect("one live control phase per tick"));
+            let (control, control_cpu) = control.map_or((None, None), |t| (Some(t.wall), t.cpu));
+            let probe_started = Instant::now();
+            let resources = resources_before.and_then(|before| Counters::read()?.since(&before));
+            probe_times.push(probe_before + probe_started.elapsed());
+            let eligible = worst[0].len() < config.retained
+                || wall > worst[0].last().unwrap().wall
+                || score(config.secondary, control, cpu, wall)
+                    > worst[1].last().unwrap().cost(config.secondary);
+            if eligible {
+                retain(
+                    &mut worst,
+                    &CapturedTick {
+                        before: Arc::new(before),
+                        after: Arc::new(sim.snapshot()),
+                        wall,
+                        cpu,
+                        control,
+                        control_cpu,
+                        resources,
+                        phases,
+                    },
+                    config,
+                );
             }
             let deadline = started + Duration::from_secs_f64(f64::from(tick + 1) / 120.0);
             std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
         }
     };
-    if instrumented {
-        tracing::subscriber::with_default(control_subscriber(clock.clone()), run);
+    if config.instrumented {
+        tracing::subscriber::with_default(stage_subscriber(clock.clone()), run);
     } else {
         run();
     }
-    drop(sim); // Original pending tasks are disposable, not part of a replay.
+    println!(
+        "TAIL_RUN stage={} final_digest={:016x}",
+        config.stage,
+        sim.snapshot().digest()
+    );
+    drop(sim);
+    report_captures(&def, config, worst, snapshot_times, probe_times);
+}
+
+fn report_captures(
+    def: &RaceDefinition,
+    config: Sampling,
+    worst: [Vec<CapturedTick>; 2],
+    mut snapshot_times: Vec<Duration>,
+    mut probe_times: Vec<Duration>,
+) {
     report(
-        17,
+        config.stage,
         nfm_sim::ai::config::GroundModel::Planar,
         "outlier_snapshot_capture",
         &mut snapshot_times,
     );
-    for (kind, captured) in [
+    report(
+        config.stage,
+        nfm_sim::ai::config::GroundModel::Planar,
+        "task_counter_probes",
+        &mut probe_times,
+    );
+    for (kind, captures) in [
         "whole_tick",
-        if instrumented {
+        if matches!(config.secondary, Metric::Control) {
             "fast_control"
         } else {
             "thread_cpu"
@@ -172,15 +268,46 @@ fn capture_outliers(instrumented: bool) {
     .into_iter()
     .zip(worst)
     {
-        let captured = captured.unwrap();
-        report_capture(&def, &captured, kind, instrumented);
+        for (rank, captured) in captures.iter().enumerate() {
+            println!(
+                "TAIL_CASE stage={} kind={kind} rank={} frame={} resources={:?}",
+                config.stage,
+                rank + 1,
+                captured.before.frame,
+                captured.resources.as_ref().map(Counters::fields)
+            );
+            report_capture(def, captured, kind, config.instrumented, config.stage);
+        }
     }
 }
 
-fn report_capture(def: &RaceDefinition, captured: &CapturedTick, kind: &str, instrumented: bool) {
+impl CapturedTick {
+    fn cost(&self, metric: Metric) -> Duration {
+        score(metric, self.control, self.cpu, self.wall)
+    }
+}
+
+fn report_capture(
+    def: &RaceDefinition,
+    captured: &CapturedTick,
+    kind: &str,
+    instrumented: bool,
+    stage: u8,
+) {
     let frame = captured.before.frame;
+    if let Some(phases) = &captured.phases {
+        for (name, timing) in PHASES.into_iter().zip(phases) {
+            if let Some(timing) = timing {
+                println!(
+                    "ORIGINAL_PHASE stage={stage} frame={frame} kind={kind} phase={name} wall_ms={:.4} cpu_ms={:?}",
+                    timing.wall.as_secs_f64() * 1000.0,
+                    timing.cpu.map(|cpu| cpu.as_secs_f64() * 1000.0)
+                );
+            }
+        }
+    }
     println!(
-        "ORIGINAL_OUTLIER instrumented={instrumented} kind={kind} frame={frame} before_digest={:016x} after_digest={:016x} wall_ms={:.4} cpu_ms={:?} control_ms={:?} control_cpu_ms={:?}",
+        "ORIGINAL_OUTLIER stage={stage} instrumented={instrumented} kind={kind} frame={frame} before_digest={:016x} after_digest={:016x} wall_ms={:.4} cpu_ms={:?} control_ms={:?} control_cpu_ms={:?} active_bots={}",
         captured.before.digest(),
         captured.after.digest(),
         captured.wall.as_secs_f64() * 1000.0,
@@ -188,12 +315,35 @@ fn report_capture(def: &RaceDefinition, captured: &CapturedTick, kind: &str, ins
         captured
             .control
             .map(|control| control.as_secs_f64() * 1000.0),
-        captured.control_cpu.map(|cpu| cpu.as_secs_f64() * 1000.0)
+        captured.control_cpu.map(|cpu| cpu.as_secs_f64() * 1000.0),
+        captured
+            .before
+            .cars
+            .iter()
+            .skip(1)
+            .filter(|c| c.progress.finished_at.is_none() && c.progress.eliminated_at.is_none())
+            .count()
     );
     let samples = replay_tick(def, &captured.before, &captured.after);
+    for (phase, work) in &samples.model_work {
+        println!("MODEL_WORK stage={stage} frame={frame} phase={phase} {work:?}");
+    }
+    for phase in ["live_steering_per_car", "background_plan_per_car"] {
+        if let Some(slowest) = samples.slowest.get(phase) {
+            for sample in slowest {
+                println!(
+                    "REPLAY_SLOW stage={stage} frame={frame} phase={phase} player={:?} source_tick={:?} wall_ms={:.4} cpu_ms={:?}",
+                    sample.player,
+                    sample.source_tick,
+                    sample.wall.as_secs_f64() * 1000.0,
+                    sample.cpu.map(|cpu| cpu.as_secs_f64() * 1000.0)
+                );
+            }
+        }
+    }
     for (phase, mut values) in samples.phases {
         report(
-            17,
+            stage,
             nfm_sim::ai::config::GroundModel::Planar,
             &format!("original_{frame}_{kind}_{phase}"),
             &mut values,
@@ -201,7 +351,7 @@ fn report_capture(def: &RaceDefinition, captured: &CapturedTick, kind: &str, ins
     }
     for (phase, mut values) in samples.cpu {
         report(
-            17,
+            stage,
             nfm_sim::ai::config::GroundModel::Planar,
             &format!("original_{frame}_{kind}_{phase}_thread_cpu"),
             &mut values,
