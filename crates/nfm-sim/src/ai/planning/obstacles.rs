@@ -101,6 +101,14 @@ pub(super) fn apply(
         }
         return;
     }
+    if evaluation == super::Evaluation::Follow && !view.wall_overlap(ctx.me.position, ctx.me.radius)
+    {
+        // Local obstacle feedback can brake while waiting for the next route,
+        // but must not invent a competing route around a narrow approach.
+        // An already-overlapping footprint still needs immediate escape steering.
+        limit_for_clearance(ctx, plan, forward_clearance);
+        return;
+    }
     sample_directions(
         ctx,
         config,

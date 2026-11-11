@@ -6,23 +6,76 @@ use std::collections::BTreeMap;
 #[derive(Clone, Default)]
 struct Samples {
     phases: BTreeMap<&'static str, Vec<Duration>>,
+    cpu: BTreeMap<&'static str, Vec<Duration>>,
+    slowest: BTreeMap<&'static str, Vec<Slowest>>,
     live_physics_forks: u64,
     live_route_searches: u64,
 }
 #[derive(Clone, Default)]
 struct Work(Arc<Mutex<Samples>>);
-struct Started(Instant);
+struct Started {
+    wall: Instant,
+    cpu: Option<Duration>,
+    thread: std::thread::ThreadId,
+    source_tick: Option<u64>,
+    player: Option<u64>,
+}
+#[derive(Clone, Debug)]
+struct Slowest {
+    wall: Duration,
+    cpu: Option<Duration>,
+    source_tick: Option<u64>,
+    player: Option<u64>,
+}
+impl tracing::field::Visit for Started {
+    fn record_i64(&mut self, field: &tracing::field::Field, value: i64) {
+        if let Ok(value) = u64::try_from(value) {
+            self.record_u64(field, value);
+        }
+    }
+    fn record_u64(&mut self, field: &tracing::field::Field, value: u64) {
+        match field.name() {
+            "source_tick" | "tick" => self.source_tick = Some(value),
+            "player" => self.player = Some(value),
+            _ => {}
+        }
+    }
+    fn record_debug(&mut self, _: &tracing::field::Field, _: &dyn std::fmt::Debug) {}
+}
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "CPU timing is optional on other platforms"
+)]
+fn thread_cpu() -> Option<Duration> {
+    #[cfg(target_os = "linux")]
+    {
+        Some(
+            rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime)
+                .try_into()
+                .unwrap(),
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
 impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Work {
     fn on_new_span(
         &self,
-        _: &tracing::span::Attributes<'_>,
+        attributes: &tracing::span::Attributes<'_>,
         id: &tracing::span::Id,
         ctx: Context<'_, S>,
     ) {
-        ctx.span(id)
-            .unwrap()
-            .extensions_mut()
-            .insert(Started(Instant::now()));
+        let mut started = Started {
+            wall: Instant::now(),
+            cpu: thread_cpu(),
+            thread: std::thread::current().id(),
+            source_tick: None,
+            player: None,
+        };
+        attributes.record(&mut started);
+        ctx.span(id).unwrap().extensions_mut().insert(started);
     }
     fn on_close(&self, id: tracing::span::Id, ctx: Context<'_, S>) {
         let span = ctx.span(&id).unwrap();
@@ -30,6 +83,16 @@ impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Work {
             .scope()
             .any(|parent| parent.metadata().name() == "ai_control");
         let name = span.metadata().name();
+        let extensions = span.extensions();
+        let started = extensions.get::<Started>().unwrap();
+        let elapsed = started.wall.elapsed();
+        // These phases are synchronous. If a subscriber outlives its original
+        // thread, its CPU clocks cannot be subtracted; report no sample instead.
+        let cpu = (started.thread == std::thread::current().id())
+            .then(thread_cpu)
+            .flatten()
+            .zip(started.cpu)
+            .map(|(end, begin)| end.saturating_sub(begin));
         let mut samples = self.0.lock().unwrap();
         samples.live_physics_forks += u64::from(live && name == "motion_forecast");
         samples.live_route_searches += u64::from(live && name == "ground_route");
@@ -44,8 +107,19 @@ impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Work {
             "ground_route" => "route_search",
             _ => return,
         };
-        let elapsed = span.extensions().get::<Started>().unwrap().0.elapsed();
         samples.phases.entry(phase).or_default().push(elapsed);
+        if let Some(cpu) = cpu {
+            samples.cpu.entry(phase).or_default().push(cpu);
+        }
+        let slowest = samples.slowest.entry(phase).or_default();
+        slowest.push(Slowest {
+            wall: elapsed,
+            cpu,
+            source_tick: started.source_tick,
+            player: started.player,
+        });
+        slowest.sort_unstable_by_key(|sample| std::cmp::Reverse(sample.wall));
+        slowest.truncate(3);
     }
 }
 
@@ -90,6 +164,13 @@ fn live_steering_uses_current_estimates_without_route_search_or_physics_rollouts
                 .is_some_and(|samples| samples.len() > 120)
         );
         assert!(samples.phases.contains_key("background_plan_per_car"));
+        assert!(
+            samples.slowest["background_plan_per_car"]
+                .iter()
+                .all(|sample| sample.source_tick.is_some() && sample.player.is_some())
+        );
+        #[cfg(target_os = "linux")]
+        assert!(samples.cpu.contains_key("fast_control"));
         assert_eq!(
             samples.live_physics_forks, 0,
             "stage {stage}: a fast controller forked full physics"
@@ -117,6 +198,72 @@ fn report_realtime_planning_headroom() {
     }
 }
 
+#[test]
+#[ignore = "paced late-race release profiling, including repair/stunt work and CPU versus wall time"]
+fn report_late_race_planning_headroom() {
+    distribution(17, 60, true);
+}
+
+#[test]
+#[ignore = "reconstruct identified late ticks and replay their snapshots; original outlier states were not captured"]
+fn report_late_steering_scenes() {
+    let def = definition(
+        17,
+        nfm_sim::ai::config::GroundModel::Planar,
+        &CAR_NAMES[..7],
+    );
+    let mut sim = Simulation::from_definition(&def);
+    for frame in [1665, 1907, 6937] {
+        while sim.frame() < frame {
+            sim.step([Input::NEUTRAL]);
+        }
+        let before = sim.snapshot();
+        sim.step([Input::NEUTRAL]);
+        let expected = sim.snapshot();
+        let mut replay = nfm_sim::rollback::RollbackState::new(Simulation::from_definition(&def));
+        let work = Work::default();
+        tracing::subscriber::with_default(subscriber(work.clone()), || {
+            for _ in 0..9 {
+                let cell = ggrs::GameStateCell::default();
+                let frame = i32::try_from(before.frame).unwrap();
+                cell.save(frame, Some(before.clone()), None);
+                replay
+                    .apply(vec![ggrs::GgrsRequest::LoadGameState { cell, frame }])
+                    .unwrap();
+                replay
+                    .apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+                        inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+                    }])
+                    .unwrap();
+                assert_eq!(replay.snapshot(), expected);
+            }
+        });
+        let samples = work.0.lock().unwrap().clone();
+        println!(
+            "STEERING_SCENE frame={frame} before_digest={:016x}",
+            before.digest()
+        );
+        for (phase, mut values) in samples.phases {
+            report(
+                17,
+                nfm_sim::ai::config::GroundModel::Planar,
+                &format!("scene_{frame}_{phase}"),
+                &mut values,
+            );
+        }
+        for (phase, mut values) in samples.cpu {
+            report(
+                17,
+                nfm_sim::ai::config::GroundModel::Planar,
+                &format!("scene_{frame}_{phase}_thread_cpu"),
+                &mut values,
+            );
+        }
+        assert_eq!(samples.live_physics_forks, 0);
+        assert_eq!(samples.live_route_searches, 0);
+    }
+}
+
 fn distribution(stage: u8, seconds: u32, paced: bool) {
     let def = definition(
         stage,
@@ -126,13 +273,27 @@ fn distribution(stage: u8, seconds: u32, paced: bool) {
     let mut sim = Simulation::from_definition(&def);
     let work = Work::default();
     let mut ticks = Vec::new();
+    let mut all_active = Vec::new();
+    let mut active_bot_ticks = 0;
+    let mut minimum_active = 6;
     tracing::subscriber::with_default(subscriber(work.clone()), || {
         sim.step([Input::NEUTRAL]);
         let started = Instant::now();
         for tick in 0..120 * seconds {
             let start = Instant::now();
             sim.step([Input::NEUTRAL]);
-            ticks.push(start.elapsed());
+            let elapsed = start.elapsed();
+            ticks.push(elapsed);
+            let active = sim
+                .ai_observations()
+                .iter()
+                .filter(|car| !car.human && car.active)
+                .count();
+            active_bot_ticks += active;
+            minimum_active = minimum_active.min(active);
+            if active == 6 {
+                all_active.push(elapsed);
+            }
             if paced {
                 let deadline = started + Duration::from_secs_f64(f64::from(tick + 1) / 120.0);
                 std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
@@ -150,6 +311,14 @@ fn distribution(stage: u8, seconds: u32, paced: bool) {
         mode,
         &mut ticks,
     );
+    if !all_active.is_empty() {
+        report(
+            stage,
+            nfm_sim::ai::config::GroundModel::Planar,
+            &format!("{mode}_all_six_active"),
+            &mut all_active,
+        );
+    }
     let samples = work.0.lock().unwrap().clone();
     for (phase, mut values) in samples.phases {
         report(
@@ -159,8 +328,29 @@ fn distribution(stage: u8, seconds: u32, paced: bool) {
             &mut values,
         );
     }
+    for (phase, mut values) in samples.cpu {
+        report(
+            stage,
+            nfm_sim::ai::config::GroundModel::Planar,
+            &format!("{phase}_thread_cpu"),
+            &mut values,
+        );
+    }
+    for (phase, samples) in samples.slowest {
+        for sample in samples {
+            println!(
+                "CLOCK_SLOW stage={stage} paced={paced} phase={phase} wall_ms={:.4} thread_cpu_ms={:?} source_tick={:?} player={:?}",
+                sample.wall.as_secs_f64() * 1000.0,
+                sample.cpu.map(|cpu| cpu.as_secs_f64() * 1000.0),
+                sample.source_tick,
+                sample.player
+            );
+        }
+    }
     println!(
-        "CLOCK_WORK stage={stage} paced={paced} live_physics_forks={} live_route_searches={}",
-        samples.live_physics_forks, samples.live_route_searches
+        "CLOCK_WORK stage={stage} paced={paced} live_physics_forks={} live_route_searches={} minimum_active={minimum_active} active_bot_seconds={:.3}",
+        samples.live_physics_forks,
+        samples.live_route_searches,
+        f64::from(u32::try_from(active_bot_ticks).unwrap()) / 120.0
     );
 }

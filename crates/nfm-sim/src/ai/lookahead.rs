@@ -91,8 +91,9 @@ pub(super) fn feedback(
     kind: GoalKind,
     baseline: Input,
 ) -> Option<ControlPlan> {
-    let _span =
-        tracing::trace_span!(target: crate::ai::diagnostics::TARGET, "steering_feedback").entered();
+    let _span = tracing::trace_span!(target: crate::ai::diagnostics::TARGET,
+        "steering_feedback", tick=ctx.progress.elapsed_ticks, player=ctx.me.id.0)
+    .entered();
     planar::feedback(ctx, config, path, kind, baseline)
 }
 

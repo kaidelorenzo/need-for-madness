@@ -21,7 +21,7 @@ ordinary inputs.
 `Driving.prediction.model = "planar"` is the default for predictive profiles.
 `"physics"` retains the more expensive coupled-solver reference search. Direct
 profiles with no prediction remain available. The selected model participates in
-race agreement (AI driver v49, wire version 143).
+race agreement (AI driver v50, wire version 143).
 
 The planar estimate reuses the source acceleration function and models wheel
 steering, speed-dependent yaw, surface grip and planar momentum. It moves with
@@ -47,6 +47,13 @@ planar and opt-in coupled-solver programs. Exact terrain-command proofs retain
 their existing per-command validation. Route search and full physics qualification
 remain outside fast control. With absent or sloped current wheel support, the
 horizontal model yields to ordinary path feedback.
+
+Fast obstacle feedback follows retained detours and brakes for an obstructed
+approach while the next route is being planned. It does not choose a competing
+side route merely because a conservative ray sees an obstacle. Immediate escape
+steering remains available when the current footprint already overlaps a wall.
+This keeps narrow launch alignment with its route owner without trapping cars
+that have been displaced into obstacles. Traffic and stability remain live.
 
 Flat-road obstacle checks use the same estimate with feedback steering and both
 wheel and body clearance. A current slope, lost support or an incline along the

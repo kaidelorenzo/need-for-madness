@@ -1655,6 +1655,17 @@ These are headless CPU measurements, not rendering or laptop FPS measurements.
 For uninstrumented tick times and active-bot counts, retain
 `report_full_grid_tick_distribution` alongside these per-phase reports.
 
+`report_late_race_planning_headroom` extends the paced Garden sample to 60
+seconds. Phase reports also include Linux thread CPU time (via Rustix), the
+three longest invocations, and source tick/player identifiers for planning jobs.
+CPU time is omitted if a span closes on a different thread. It measures CPU
+charged to that thread during the span, including nested work on that thread;
+it excludes work on parallel workers and is not exclusive per-job CPU cost.
+Application waits may therefore have high wall time and little thread CPU time.
+These diagnostic clocks never participate in simulation decisions. Reports
+include active-bot time and a separate all-six-active tick distribution, so
+losing opponents cannot silently make a later sample look faster.
+
 ### 2026-11-10 release measurements: driver v49
 
 [Measurements](measurements/ai-steering-clocks-2026-11-10.csv) and
@@ -1706,3 +1717,79 @@ listed above; all seven navigation and all 25 diagnostic tests pass. The final s
 repair failures. Strict workspace Clippy passes. The menu restart test that
 timed out during the earlier parallel attempt passes in the serial suite. The steering component tests
 cover changed guidance and acceptance/rejection of delayed programs.
+
+### 2026-11-11: route ownership across planning updates, driver v50
+
+The remaining Garden failures isolated a conflict between the clocks. A slow
+planner could select a narrow run-up, then conservative fast side-ray avoidance
+steered away from that corridor. Fast feedback now follows retained detours and
+brakes for an obstruction until the planner selects another route. An already
+overlapping footprint retains immediate escape steering. Removing that escape
+would trap a displaced Lead Oxide at a pillar; the seven-pose pillar regression
+continues to require actual clearance with zero damage.
+
+The change adds no forecasts, searches, controller thresholds or physics rules.
+Both previously failing active repair tests pass, including GGRS replay. A small
+barrier fixture checks that fast safety feedback can brake without replacing the
+planned corridor at 21 and 120 Hz.
+
+[Paired repair observations](measurements/ai-repair-clocks-2026-11-11.csv) use the
+same damaged-from-grid stage 17 scenarios, seed 0, 120 Hz, parked human and
+advanced racer profile. The six-tick planning interval is the default:
+
+| Car / starting power | v49 actual repair, s | v50 actual repair, s |
+| --- | ---: | ---: |
+| La Vita Crab / 40 | Not within 12 s | 6.66 |
+| La Vita Crab / 98 | Not within 12 s | 5.42 |
+| Tornado Shark / 40 | 6.93 | 7.14 |
+| Tornado Shark / 98 | Not within 12 s | 5.90 |
+
+Every-tick planning succeeds in all four control cases before and after this
+change. These observations measure actual health restoration, not merely repair
+goal selection. The low-power Tornado's existing ignored first-attempt test still
+detects a brief objective handoff before the award, despite the eventual repair;
+it remains an explicit target. Do not equate four observed repairs with general
+repair reliability or a faster lap time. Behavior observations are deterministic;
+the v49/v50 repair reports used release/dev builds respectively, not wall-time
+benchmarks.
+
+The [release timing report](measurements/ai-route-following-2026-11-11.csv) and
+[environment/outlier records](measurements/ai-route-following-2026-11-11.json)
+include a quiet 60-second paced Garden run. All six opponents remain active:
+
+| Phase | p99, ms | Maximum, ms |
+| --- | ---: | ---: |
+| Whole simulation tick | 2.146 | 23.040 |
+| Fast control, all opponents | 1.807 | 22.812 |
+| Background plan, per car | 5.925 | 18.570 |
+| Planning application wait | 0.105 | 0.762 |
+
+The background maximum fits within the 50 ms planning lead in this sample.
+The rare fast-control outlier still exceeds the 8.33 ms physics interval. Its
+steering span recorded 22.75 ms wall time and 22.74 ms charged thread CPU time.
+No cgroup throttling was recorded. This rules out attributing the whole result
+to a blocking planning join, but does not identify its instruction-level cause.
+
+`report_late_steering_scenes` reconstructs the reported Garden tick identifiers
+(1665, 1907, 6937) and repeats each loaded snapshot nine times through the GGRS
+request path, requiring identical resulting snapshots. The reconstructed 6937
+case takes 0.48 ms median / 0.74 ms maximum per-car steering; the 1907 case still
+takes about 1.86 ms median whole fast control. Original outlier snapshots were
+not captured, so these repeated states do not prove that the original 23 ms
+invocation had identical inputs. Capture original state and work counts before
+changing the algorithm to address that outlier.
+
+Uninstrumented 60-second whole-tick p99 values are 1.65, 2.15, 2.95 and 3.34 ms
+on stages 1, 7, 17 and 26. Rare maxima remain, including 67.74 ms on stage 1;
+that uninstrumented maximum has no thread-CPU attribution. Stage 7 loses two
+opponents and stage 26 one, while stages 1/17 retain all six. Changed paths and
+survival change the workload, so this is not a universal before/after speedup.
+Keep fast-loop tail cost as the next performance target rather than increasing
+search horizons everywhere to consume the planning headroom.
+
+Final-source verification passes 521 simulation unit tests, all seven navigation
+and all 25 AI diagnostic tests, plus the repeated-scene report and strict
+workspace Clippy. Other workspace targets passed in the broader serial run;
+the changed simulation/navigation/diagnostic suites were rerun after correcting
+the intermediate braking-only pillar regression. The original low-power
+Tornado first-attempt target remains ignored, as noted above.

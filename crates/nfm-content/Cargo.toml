@@ -23,3 +23,7 @@ workspace = true
 ggrs.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["registry", "std", "fmt"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# Diagnostic thread CPU time separates actual work from scheduler/wait latency.
+rustix = { version = "=1.1.5", features = ["time"] }

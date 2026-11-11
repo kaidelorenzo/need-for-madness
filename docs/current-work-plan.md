@@ -1,5 +1,23 @@
 # Current implementation plan
 
+## AI planning/control follow-up, 2026-11-11
+
+- [x] Isolate the two Garden repair failures using every-tick versus six-tick
+  planning on the same damaged-car fixtures.
+- [x] Keep fast obstacle feedback on the planner's corridor while preserving
+  immediate escape from an overlapping obstacle. Verify repairs, displaced
+  pillars, narrow approaches, missed gates and GGRS replay.
+- [x] Add Linux thread-CPU attribution, identified slow invocations, active-bot
+  counts, a full-minute paced sample and repeated late-tick snapshot reports.
+- [ ] Capture the original state/work of rare fast-control outliers. Reconstructed
+  tick identifiers did not reproduce the 23 ms steering invocation.
+- [ ] Resolve the existing low-power Tornado's brief repair-goal handoff before
+  its actual ring award. The other active Garden regressions now pass.
+
+See [AI testing](ai-testing.md#2026-11-11-route-ownership-across-planning-updates-driver-v50)
+for outcomes and measured limits. Keep added AI work directed at reproducible
+navigation/flight weaknesses rather than expanding all forecast horizons.
+
 The project is a Rust/Bevy Need for Madness multiplayer port. The presentation,
 menus, AI and networking use native Rust/Bevy architecture; deterministic physics
 retains the Java structure for comparison. Simulation ticks are independent of

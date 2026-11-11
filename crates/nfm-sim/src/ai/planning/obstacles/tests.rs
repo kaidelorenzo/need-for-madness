@@ -275,6 +275,63 @@ fn a_safe_forecast_endpoint_must_still_clear_the_reported_obstacle() {
     );
 }
 
+#[test]
+fn fast_obstacle_feedback_brakes_without_replacing_the_planned_corridor() {
+    for hz in [21, 120] {
+        let (definition, sim, template) = approaching(hz, false, true);
+        let state = sim.snapshot();
+        let car = &state.cars[0];
+        let source = MotionSource {
+            body: &car.body,
+            dynamics: &car.physics,
+            integration: &car.integration,
+            random: &state.random,
+            timing: sim.motion_timing(),
+        };
+        let me =
+            template.with_motion(&source.capture(definition.track(), definition.cars()[0].spec()));
+        let index = TrackIndex::new(definition.track());
+        let ctx = Context {
+            planning_lead: 0,
+            prediction: Some(source),
+            me: &me,
+            cars: std::slice::from_ref(&me),
+            track: definition.track(),
+            index: &index,
+            progress: &car.progress,
+            race: &state.race,
+            hz,
+        };
+        let driving = Driving::default();
+        let mut plan = straight_approach(&ctx, &driving);
+        let intended = (plan.origin, plan.target, plan.arrival, plan.next);
+        let mut waypoint = None;
+        let mut blocked = false;
+        apply(
+            &ctx,
+            &driving,
+            &Obstacles::default(),
+            &mut blocked,
+            &mut waypoint,
+            super::super::Evaluation::Follow,
+            &mut plan,
+        );
+        assert_eq!(
+            (plan.origin, plan.target, plan.arrival, plan.next),
+            intended,
+            "an unqualified side ray must not steer out of the planned corridor"
+        );
+        assert!(
+            waypoint.is_none(),
+            "new detours belong to the planning loop"
+        );
+        assert!(
+            plan.speed < me.speed,
+            "live safety still brakes for the barrier"
+        );
+    }
+}
+
 fn straight_approach(ctx: &Context<'_>, driving: &Driving) -> Plan {
     Plan::new(
         ctx,
