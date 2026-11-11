@@ -1,5 +1,63 @@
 # Repair phase investigation
 
+## Partial navigation-loop qualification, driver v55
+
+The 21 Hz Stage 1 Lead Oxide failure is a trick-selection bug, not an unavoidable
+jump gap. The second jump starts at tick 251 with 91.43 power. Its first roll
+returns upright near tick 278, already covering the full-power objective.
+The navigation layer then requests another roll. No complete maneuver fits,
+but the partial-scoring fallback accepts it because the resource goal is
+already satisfied. That fallback estimates time to cross a scoring threshold;
+the live controller still attempts a full rotation. The car reaches the landing
+margin mid-roll, lands overturned, and loses its award. The observed maximum
+absolute source roll travel is approximately 1,029 degrees.
+
+The fix requires a **missing resource reward** before admitting an incomplete
+scoring maneuver. Partial tricks remain available when they close a real power
+or protection deficit. Complete qualified navigation loops remain available.
+No airtime, rotation speed, reward, physics coefficient or per-car rule changes.
+The same jump now records about 365 degrees of roll travel, lands without
+additional damage and receives an actual 98-power/protection award at tick 315.
+
+Two regressions distinguish these contracts: a component test rejects the
+unneeded partial candidate while retaining complete navigation and useful
+partial rewards; a real Stage 1 jump banks the award and compares complete
+states through GGRS rollback. Both fail with the old qualification restored.
+The normal-racing contract now covers seven known jump-equipped scenarios at
+21/120 Hz, requiring exactly zero ticks below 80% and retained checkpoint progress.
+
+| Control | Below 80%, v54 → v55 | Checkpoints | Damage at 45 s |
+| --- | --- | --- | --- |
+| Stage 1 Tornado, 21 Hz | 11.5% → 0% | 4 → 5 | 182 → 0 |
+| Stage 1 Lead Oxide, 21 Hz | 29.8% → 0% | 4 → 5 | 0 → 0 |
+| Garden Tornado, 21 Hz | 0% → 0% | 4 → 5 | 2258 → 982 |
+| Garden Lead Oxide, 21 Hz | 12.9% → 12.9% | 5 → 5 | 3618 → 3618 |
+
+See [power measurements](measurements/ai-power-maintenance-v55-2026-11-11.csv)
+and [measurement context](measurements/ai-repair-power-v55-2026-11-11.json).
+The release urgent-repair matrix retains [18/18 actual repairs](measurements/ai-urgent-repairs-v55-2026-11-11.csv).
+
+All four 120 Hz controls retain zero time below 80%. Stage 1 Tornado additionally
+improves from four to five checkpoints. These are short deterministic samples,
+not a guarantee for other seeds, traffic or arbitrary tracks.
+
+### Remaining Garden approach
+
+Lead Oxide's 21 Hz short ramp is selected at tick 556, with entry near
+(-25016, 10150) and exit near (-16935, 10150). Its lane is captured near tick 588,
+but the car later moves to z≈11304 while passing the ramp. An obstacle detour
+through z≈11341 appears during the approach; the trace does **not** establish
+that the obstacle is false. This case needs a short ground-route/clearance
+reproduction that identifies the blocking geometry and steering transitions.
+It is not classified as a long gap between usable jumps.
+
+Broader experiments that suppressed all additional navigation rolls also
+removed useful maneuvers. A bank-limit experiment did not change the failing
+jump. Keeping the explicit ramp goal throughout a captured lane changed approach
+and obstacle behavior without isolating this miss. Those changes are not shipped;
+the candidate-qualification error above is the demonstrated runtime correction.
+
+
 ## Power maintenance, driver v54
 
 The objective is zero **avoidable** time below 80% of authored maximum power

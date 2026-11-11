@@ -134,8 +134,9 @@ fn best_candidate(
         };
         let reward = expected_reward(ctx, maneuver, finished, estimate.degrees);
         // An incomplete maneuver carries extra recovery risk. Do not take that
-        // risk for a small award that still leaves the resource objective unmet.
-        if !finished && !resource_goal(ctx, config, reward) {
+        // risk unless it supplies a missing resource award. Navigation asks for
+        // a complete roll; a partial scoring estimate cannot qualify that move.
+        if !finished && (!needs_reward(ctx, config) || !resource_goal(ctx, config, reward)) {
             continue;
         }
         // Opposite loops can erase an earned rotation. Never trade that reward
@@ -323,6 +324,79 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_partial_scoring_opportunity_cannot_qualify_an_unneeded_navigation_loop() {
+        let mut sim = crate::race::Simulation::default();
+        sim.step([crate::input::Input::NEUTRAL; 2]);
+        let snapshot = sim.snapshot();
+        let mut car = sim.ai_observations()[0].clone();
+        car.attitude = [0.0; 2];
+        car.air_control = [0.0; 4];
+        car.stunt = crate::legacy_physics::StuntProgress::default();
+        car.power = 98.0;
+        car.power_reserve_seconds = 10.0;
+        let track = crate::race::Track::default();
+        let index = crate::ai::perception::TrackIndex::new(&track);
+        let ctx = crate::ai::Context {
+            planning_lead: 0,
+            prediction: None,
+            progress: &snapshot.cars[0].progress,
+            track: &track,
+            cars: &[],
+            me: &car,
+            hz: 21,
+            index: &index,
+            race: &snapshot.race,
+        };
+        let config = crate::ai::config::Stunts {
+            power_below: 98,
+            reserve_below_ms: 2000,
+            ..Default::default()
+        };
+        let memory = crate::ai::stunts::StuntMemory::default();
+        assert!(!super::needs_reward(&ctx, &config));
+        assert!(
+            super::best_candidate(
+                &memory,
+                &ctx,
+                &config,
+                Some(crate::ai::config::Maneuver::RollLeft),
+                2000.0,
+                false
+            )
+            .is_none()
+        );
+        assert!(
+            super::best_candidate(
+                &memory,
+                &ctx,
+                &config,
+                Some(crate::ai::config::Maneuver::RollLeft),
+                4000.0,
+                true
+            )
+            .is_some(),
+            "a complete qualified navigation loop remains available"
+        );
+        let mut low = car.clone();
+        low.power = 97.0;
+        low.power_reserve_seconds = 0.0;
+        let deficit = crate::ai::Context { me: &low, ..ctx };
+        assert!(super::needs_reward(&deficit, &config));
+        assert!(
+            super::best_candidate(
+                &memory,
+                &deficit,
+                &config,
+                Some(crate::ai::config::Maneuver::RollLeft),
+                2000.0,
+                false
+            )
+            .is_some(),
+            "a useful partial reward remains available for a real deficit"
+        );
     }
 
     #[test]

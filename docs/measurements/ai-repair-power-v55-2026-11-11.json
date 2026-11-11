@@ -1,0 +1,42 @@
+{
+  "date": "2026-11-11",
+  "base_commit": "f92792b",
+  "before_driver": 54,
+  "after_driver": 55,
+  "profile": "release",
+  "seed": 0,
+  "hz": [
+    21,
+    120
+  ],
+  "human_grid_x": 100000,
+  "humans": 1,
+  "bots": 1,
+  "power_observation_seconds": 45,
+  "zero_below80_cases": 7,
+  "normal_racing_cases": 8,
+  "urgent_repairs_completed": 18,
+  "urgent_repair_cases": 18,
+  "notes": [
+    "Partial scoring estimates qualify an incomplete maneuver only when a resource reward is missing and the estimate closes that deficit. Complete navigation maneuvers remain available.",
+    "The component contract and actual Stage 1 second-jump landing/GGRS regression both fail when the old qualification is restored.",
+    "Actual Stage 1 Lead Oxide second flight: baseline max source roll travel about 1029 degrees; corrected about 365 degrees, actual 98 power/protection award and no added damage.",
+    "Garden Lead Oxide at 21 Hz still misses the short ramp, with an obstacle detour and lane loss in the trace. Blocking geometry is not yet qualified; no obstacle bypass is shipped.",
+    "Physics, source awards, clocks, obstacle clearance, landing controls and maneuver coefficients are unchanged.",
+    "No hardware performance comparison: build and correctness checks ran concurrently."
+  ],
+  "artifacts": {
+    "power": "ai-power-maintenance-v55-2026-11-11.csv",
+    "baseline_power": "ai-power-maintenance-v54-2026-11-11.csv",
+    "repairs": "ai-urgent-repairs-v55-2026-11-11.csv"
+  },
+  "checks": {
+    "simulation_unit_passed": 533,
+    "ai_diagnostics_passed": 33,
+    "navigation_passed": 7,
+    "strict_workspace_clippy": "passed",
+    "rustfmt": "passed",
+    "old_component_control": "failed as expected",
+    "old_landing_control": "failed as expected"
+  }
+}

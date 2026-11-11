@@ -11,7 +11,7 @@ struct Sample {
     checkpoints: usize,
     damage: i32,
 }
-fn sample(stage: u8, model: &str, hz: u32) -> Sample {
+fn definition(stage: u8, model: &str, hz: u32) -> RaceDefinition {
     let base = RaceOptions {
         stage: stage.to_string(),
         tick_hz: hz,
@@ -25,14 +25,17 @@ fn sample(stage: u8, model: &str, hz: u32) -> Sample {
     .unwrap();
     let mut track = base.track().clone();
     track.grid[0].x = 100_000;
-    let def = RaceDefinition::new(track, base.cars().to_vec(), base.seed())
+    RaceDefinition::new(track, base.cars().to_vec(), base.seed())
         .unwrap()
         .with_bots(1)
         .unwrap()
         .with_ai_profiles(&[Profile::advanced_racer()])
         .unwrap()
         .with_tick_hz(hz)
-        .unwrap();
+        .unwrap()
+}
+fn sample(stage: u8, model: &str, hz: u32) -> Sample {
+    let def = definition(stage, model, hz);
     let mut sim = Simulation::from_definition(&def);
     let mut sample = Sample::default();
     for _ in 0..hz * 45 {
@@ -61,16 +64,22 @@ fn usable_on_route_jumps_keep_the_normal_racing_cases_above_eighty_percent() {
     // These short, fixed scenarios contain usable jumps. This is not a
     // universal promise for arbitrary tracks, traffic, damage or starting power.
     // The simulation's jump-free control tests the intentional exception.
-    for stage in [1, 17] {
-        for model in ["2000tornados", "leadoxide"] {
-            let result = sample(stage, model, 120);
-            assert_eq!(result.active, 120 * 45, "stage={stage} {model}: {result:?}");
-            assert_eq!(result.below80, 0, "stage={stage} {model}: {result:?}");
-            assert!(
-                result.checkpoints >= 4,
-                "maintenance must preserve progress: {result:?}"
-            );
-        }
+    for (hz, stage, model) in [
+        (21, 1, "2000tornados"),
+        (21, 1, "leadoxide"),
+        (21, 17, "2000tornados"),
+        (120, 1, "2000tornados"),
+        (120, 1, "leadoxide"),
+        (120, 17, "2000tornados"),
+        (120, 17, "leadoxide"),
+    ] {
+        let result = sample(stage, model, hz);
+        assert_eq!(result.active, hz * 45, "stage={stage} {model}: {result:?}");
+        assert_eq!(result.below80, 0, "stage={stage} {model}: {result:?}");
+        assert!(
+            result.checkpoints >= 4,
+            "maintenance must preserve progress: {result:?}"
+        );
     }
 }
 
@@ -98,4 +107,100 @@ fn report_power_maintenance() {
             }
         }
     }
+}
+
+#[test]
+#[ignore = "low-rate flight chronology: actual launches, controls, rotations and banked awards"]
+fn report_low_rate_power_flights() {
+    let hz = 21;
+    for stage in [1, 17] {
+        for model in ["2000tornados", "leadoxide"] {
+            let def = definition(stage, model, hz);
+            let mut sim = Simulation::from_definition(&def);
+            let mut flight = None;
+            let mut max_rotation = [0.0_f32; 2];
+            let mut peak = 0.0_f32;
+            let mut controls = 0;
+            let mut previous = sim.snapshot();
+            for tick in 0..hz * 45 {
+                sim.step([Input::NEUTRAL]);
+                let snapshot = sim.snapshot();
+                let car = &snapshot.cars[1];
+                let grounded = car.physics.wtouch || car.physics.mtouch;
+                let award = car.physics.power > previous.cars[1].physics.power
+                    || car.physics.xtpower > previous.cars[1].physics.xtpower;
+                if !grounded && flight.is_none() {
+                    flight = Some((tick, car.physics.power, car.world_pose().position));
+                    max_rotation = [0.0; 2];
+                    peak = 0.0;
+                    controls = 0;
+                }
+                if flight.is_some() {
+                    let progress = car.physics.stunt_progress();
+                    for (peak, angle) in max_rotation.iter_mut().zip(progress.rotation) {
+                        *peak = peak.max(angle.abs());
+                    }
+                    peak = peak.max(car.world_pose().position[1]);
+                    controls += u32::from(
+                        car.ai.as_ref().unwrap().controller() == Some(ControllerKind::Stunts),
+                    );
+                }
+                if award || (flight.is_some() && grounded && car.physics.trcnt == 10) {
+                    println!(
+                        "FLIGHT21 stage={stage} model={model} tick={tick} flight={flight:?} power={:.3} reserve={} award={award} rotations={max_rotation:?} peak={peak:.1} controlled={controls} pos={:?} damage={} stunt={:?} goal={:?}",
+                        car.physics.power,
+                        car.physics.xtpower,
+                        car.world_pose().position,
+                        car.physics.hitmag,
+                        previous.cars[1].physics.stunt_progress(),
+                        car.ai.as_ref().unwrap().objective()
+                    );
+                    flight = None;
+                }
+                if tick % hz == 0 && car.physics.power < 98.0 * 0.8 {
+                    println!(
+                        "LOW21 stage={stage} model={model} tick={tick} power={:.3} pos={:?} grounded={grounded} goal={:?}",
+                        car.physics.power,
+                        car.world_pose().position,
+                        car.ai.as_ref().unwrap().objective()
+                    );
+                }
+                previous = snapshot;
+            }
+        }
+    }
+}
+
+#[test]
+fn an_earned_refill_is_landed_instead_of_starting_a_partial_navigation_roll() {
+    let def = definition(1, "leadoxide", 21);
+    let mut sim = Simulation::from_definition(&def);
+    let mut replay = nfm_sim::rollback::SyncTest::new(Simulation::from_definition(&def)).unwrap();
+    for _ in 0..252 {
+        sim.step([Input::NEUTRAL]);
+        replay.step([Input::NEUTRAL]).unwrap();
+    }
+    let launch = sim.snapshot();
+    assert_eq!(launch, replay.snapshot());
+    assert!(!launch.cars[1].physics.wtouch && !launch.cars[1].physics.mtouch);
+    let mut awarded = false;
+    for tick in 0..21 * 5 {
+        sim.step([Input::NEUTRAL]);
+        replay.step([Input::NEUTRAL]).unwrap();
+        let snapshot = sim.snapshot();
+        assert_eq!(snapshot, replay.snapshot(), "second jump tick={tick}");
+        let car = &snapshot.cars[1];
+        if car.physics.xtpower > launch.cars[1].physics.xtpower {
+            assert_eq!(car.physics.power, 98.0);
+            assert_eq!(car.physics.hitmag, launch.cars[1].physics.hitmag);
+            assert!(!car.physics.capsized);
+            awarded = true;
+            break;
+        }
+    }
+    assert!(
+        awarded,
+        "bank the actual second-jump reward, not a later jump"
+    );
+    assert!(replay.state.rollbacks > 0);
 }

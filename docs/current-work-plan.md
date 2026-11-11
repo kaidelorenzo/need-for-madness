@@ -23,14 +23,19 @@
   displaced sideways offset. Keep direct-runup and flight-obstacle checks.
 - [x] Add active 120 Hz controls requiring zero time below 80% on four known
   jump-equipped racing scenarios; retain a jump-free negative control at 21/120 Hz.
-- [ ] Trace remaining 21 Hz low-power periods with the same phase-specific
-  approach; distinguish missing opportunities from insufficient earned rewards.
+- [x] Trace 21 Hz low-power flights and isolate Stage 1's lost landing award.
+  Partial scoring estimates no longer qualify complete navigation loops when
+  the resource objective is already covered; actual award and rollback are tested.
+- [ ] Reduce Garden Lead Oxide's remaining 21 Hz ramp miss to ground-route,
+  clearance and steering tests. The trace includes an obstacle detour; determine
+  whether its geometry, timing or lane recapture is responsible before changing it.
 - [ ] Broaden power-maintenance coverage across seeds, traffic and long races.
   Zero avoidable time below 80% is the target; genuinely long gaps between usable
   jumps are an explicit exception, not missed run-ups or insufficient tricks.
 
-See [driver v54 power maintenance](ai-repair-investigation.md#power-maintenance-driver-v54).
-The fixed short controls establish specific cases, not general race coverage.
+See [driver v55 qualification](ai-repair-investigation.md#partial-navigation-loop-qualification-driver-v55).
+Seven fixed short controls establish zero below-80 exposure. Garden Lead Oxide
+at 21 Hz remains open; this is specific coverage, not a general race guarantee.
 
 ## AI planning/control follow-up, 2026-11-11
 
