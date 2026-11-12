@@ -1,8 +1,10 @@
 # Nearby multiplayer without internet
 
 Research date: 2026-11-12. This is a design assessment, not an implemented
-wireless connection or discovery feature. The goal is nearby Windows, Linux and
-macOS computers playing a casual P2P race without internet or an existing router.
+wireless connection or discovery feature. The goal is nearby Windows, Linux,
+macOS, Android and iOS devices playing a casual P2P race without internet or an
+existing router. The current client remains a desktop implementation; adding
+mobile build/input/platform adapters is separate from qualifying radio APIs.
 
 ## Recommended starting point
 
@@ -41,18 +43,87 @@ more players need a switch or another shared network.
 | Option | What it supplies | Assessment for our desktop targets |
 | --- | --- | --- |
 | Device-hosted Wi-Fi access point | Ordinary IP connectivity to nearby clients | Best interoperable starting point. Windows Wi-Fi Direct legacy mode can advertise an SSID/password; NetworkManager can create a Linux hotspot. Both need compatible drivers. Windows, Linux and Mac computers can join an ordinary compatible Wi-Fi network. Creating an offline network from a Mac requires separate capability testing; do not promise symmetric hosting support. |
-| Native Wi-Fi Direct | Nearby discovery and a negotiated group, without a router | Windows has public APIs; Linux support depends on its networking stack and driver. This is not a portable API across our three targets. Windows legacy mode is useful because a Mac can join as an ordinary Wi-Fi client. A Wi-Fi Direct group is not automatically an 802.11s mesh. |
+| Native Wi-Fi Direct | Nearby discovery and a negotiated group, without a router | Windows and Android have public APIs; Linux support depends on its networking stack and driver. This is not one portable API across all five targets. Windows legacy mode is useful because a Mac can join as an ordinary Wi-Fi client. A Wi-Fi Direct group is not automatically an 802.11s mesh. |
 | Linux 802.11s | Actual multi-hop layer-2 radio mesh | Linux has mesh support, subject to driver capabilities. Not a portable stock Windows/macOS game feature. Requires more radio/network administration than discovering a game. |
-| Apple Multipeer Connectivity | Apple nearby sessions, with reliable and unreliable data modes | Worth a future Apple-only adapter, but does not supply a Windows/Linux implementation of the same radio protocol. Its native peer limits also need to be checked independently of the game's capacity. |
+| Apple Multipeer Connectivity | Apple nearby sessions, with reliable and unreliable data modes | Useful for iOS/macOS-only rooms: both devices can advertise and invite peers. It does not expose an ordinary access point for Windows/Linux/Android clients. Qualify native peer limits and actual radio behavior. |
 | Open Wireless Link (AWDL) | Reverse-engineered Apple ad hoc radio networking | The project is unmaintained and requires active monitor-mode/frame-injection hardware, privileged access and native dependencies. Its documented platforms are Linux/macOS, not Windows. Useful research, unsuitable as our default shipping dependency. |
-| Google Nearby Connections | Discovery, connection and transport-medium negotiation | Its published desktop matrix says Linux has no mediums implemented and macOS supports Wi-Fi LAN only. Not a ready-made cross-platform offline-radio solution. It describes its payload connection as reliable; do not assume it exposes the unordered unreliable transport needed for inputs. |
+| Google Nearby Connections | Discovery, connection and transport-medium negotiation | A serious mobile SDK candidate. The current repository contains a Swift package and Apple BLE/hotspot-client adapters, while its C++ README matrix is more limited. Do not infer complete Apple support from that matrix alone. Linux still has no implemented mediums according to the README. Its reliable payload API needs latency qualification; it is not a drop-in UDP socket. |
 | Bluetooth/BLE | Nearby advertisement and limited data links | Potentially useful for finding a host before Wi-Fi association. Does not itself create an IP mesh; not the first choice for many-player racing and custom music transfer. For example, `btleplug` supports central mode only, so it does not by itself implement the advertising/peripheral half of symmetric discovery. |
-| Wi-Fi Aware/NAN | A standards-based nearby discovery/data-path approach | A future candidate, but requires a verified desktop OS, public-API, hardware and interoperability matrix. Do not infer support across all our desktops from Android or newer Apple-device support. |
+| Wi-Fi Aware/NAN | Standards-based nearby discovery/data paths, different from Wi-Fi Direct | Android has Wi-Fi Aware APIs; the iOS 26 SDK now exposes public publishing/subscribing and capability queries. That SDK explicitly marks macOS unavailable. Pairing, hardware and actual iOS/Android interoperability still need qualification; this is not a five-platform solution by itself. |
 
 Iroh, WebRTC/Matchbox and libp2p solve transport/discovery problems on top of
 available connectivity. They do not make disconnected laptop Wi-Fi interfaces
 form a local wireless network. Internet signaling, STUN and relay infrastructure
 are unnecessary for the proposed offline access-point setup.
+
+## Apple hosting, ad hoc networks and mobile targets
+
+“Ad hoc” can mean three different things. An old **802.11 IBSS**
+computer-to-computer network is different from a normal hotspot and from Apple's
+peer-to-peer links. The public CoreWLAN `startIBSSModeWithSSID` method was deprecated
+in macOS 11. Do not base a current desktop/mobile feature on old Mac IBSS support;
+it does not establish a supported iOS hosting or joining path.
+
+Apple devices **can host logical game rooms**. Multipeer Connectivity supplies
+advertising, invitations and reliable/unreliable messaging between Apple peers.
+It manages its supported nearby links, rather than giving our game a generic
+Wi-Fi Direct access point that arbitrary platforms can join. It requires a
+transport adapter, not a new deterministic simulation.
+
+For mixed-device rooms, the strongest initial IP-network candidate is a
+Windows/Android Wi-Fi Direct group with legacy station support, or a Linux
+access point. Android's public `WifiP2pManager.createGroup` specifically describes
+accepting both P2P devices and ordinary Wi-Fi clients. iOS can request joining a
+known normal network through `NEHotspotConfigurationManager`; macOS can use its
+native Wi-Fi association API. Permission/consent dialogs are part of native
+association and remain allowed; there is no trip to system settings in the
+required product flow. Actual group capacity and client-to-client traffic need
+physical-device tests.
+
+An ordinary iOS app does not have a general public API to turn on Personal
+Hotspot or create an arbitrary Wi-Fi access point. Its hotspot configuration
+API configures **joining** networks. Also, iOS apps do not get unrestricted
+nearby-SSID scanning. The desktop Wi-Fi-scan UI cannot simply be copied to iOS:
+use a known credential from in-game entry, QR or Bluetooth discovery instead.
+
+The new **iOS 26 Wi-Fi Aware** API is a distinct candidate: the SDK supplies
+`WACapabilities`, `WAPublisherListener`, `WASubscriberBrowser`, paired-device
+selection and a realtime data-path parameter preset. Android also has Wi-Fi
+Aware. This is evidence of public APIs, not evidence that arbitrary phones can
+already pair and race together. Check entitlement/service declarations, pairing,
+OS/hardware support and cross-platform data paths before selecting it. The
+examined SDK explicitly excludes macOS.
+
+Keep **room owner** and **radio/network owner** separate. An iPhone may choose the
+track and own the room while an Android peer supplies the physical Wi-Fi group.
+Discovery/control can negotiate which participant has a suitable radio before
+association. Room-host transfer does not itself transfer a hotspot, and losing
+the radio owner can require reconnecting the group.
+
+## Existing platforms and SDKs
+
+- **Multipeer Connectivity:** the most direct Apple-only nearby-session candidate.
+  It is not an interoperable Windows/Android radio protocol.
+- **Google Nearby Connections:** inspect the supported Android SDK and Swift SDK
+  rather than treating the repository's C++ table as the entire product. Its
+  Swift package declares iOS/macOS targets and its current Apple sources include
+  BLE and hotspot-client code. The API negotiates supported media, but Linux
+  support and reliable-payload latency remain open for our use case.
+- **Steamworks/Steam lobbies:** useful for Steam integration and online discovery;
+  not an offline Wi-Fi/Bluetooth network-creation service.
+- **Valve GameNetworkingSockets:** a separate open-source transport that does
+  not require Steam; the repository includes mobile build targets. It can use
+  an available IP link, but does not create that link. Steam authentication,
+  signaling and relay services are additional Steam-specific capabilities.
+
+Bluetooth remains an explicit prototype target. BLE discovery can exchange
+identity/credentials, and BLE-only game traffic deserves measurements for two
+players and a full room before rejecting it. Measure packet age, jitter, loss,
+rollback/stalls and concurrent content transfer. Do not assume arbitrary
+Bluetooth Classic/RFCOMM is available to an ordinary iOS app. Core Bluetooth's
+BLE central/peripheral roles are the more relevant Apple APIs. A high-level
+Nearby SDK may save work if its actual media and delivery behavior qualify.
+No native radio integration or mobile client support is implemented by this document.
 
 ## Wi-Fi Direct versus Bluetooth
 
@@ -103,7 +174,8 @@ rendezvous/relay service.
    On Windows, evaluate Wi-Fi Direct group creation with legacy Wi-Fi compatibility.
    On Linux, evaluate a temporary NetworkManager access point through D-Bus. Do
    not persist a reconnecting network profile or leave the radio group behind
-   when the session ends.
+   when the session ends. On Android, qualify `WifiP2pManager.createGroup` with
+   legacy station support. iOS does not expose this generic AP-creation flow.
 2. For an initial Wi-Fi-only flow, scan game network names in the game and
    request the join credential there. For automatic discovery/credential exchange,
    advertise a small game/service identity before Wi-Fi association. Windows
@@ -123,7 +195,8 @@ rendezvous/relay service.
    restores the previous connection where the OS API permits. A native network
    owner failure remains distinct from room-host migration.
 
-Windows/Linux hosting with Mac clients is the first interoperability candidate.
+Windows/Android/Linux network owners with ordinary Wi-Fi clients are the first
+mixed-platform candidates. The logical room owner may be a different device.
 Mac clients require native discovery plus association (evaluate CoreWLAN for the
 Wi-Fi step). Fully automatic Mac hosting still lacks a qualified cross-platform
 public-API path in this research; do not present that capability as implemented.
@@ -210,7 +283,10 @@ small room record, not all peer state or game inputs.
 
 ## Qualification before calling this supported
 
-Use one Windows and one Linux offline host, with Windows, Linux and macOS clients.
+Use Windows, Linux and Android offline network owners, with Windows, Linux,
+macOS, iOS and Android clients. Separately test Apple-only Multipeer sessions,
+BLE-only two-player/full-room cases and iOS 26/Android Wi-Fi Aware pairing/data
+paths on supported hardware. Do not infer mobile game support from an SDK header.
 Disconnect any internet/upstream link. Verify association, TCP lobby setup,
 public/private room visibility, every-pair UDP reachability, content transfer,
 start, spectate/rejoin and host migration. Repeat after sleep/interface changes
@@ -237,3 +313,18 @@ but is not an acceptable substitute for the in-game feature.
 - [Rust btleplug](https://github.com/deviceplug/btleplug): cross-platform Bluetooth LE API and platform limitations.
 
 Sources describe capabilities; none replaces a cross-platform physical-device test.
+
+
+Additional public API/source references checked for mobile scope:
+
+- [iOS 26 Wi-Fi Aware Swift interface](https://github.com/xybp888/iOS-SDKs/blob/master/iPhoneOS26.0.sdk/System/Library/Frameworks/WiFiAware.framework/Modules/WiFiAware.swiftmodule/arm64e-apple-ios.swiftinterface): Apple SDK mirror; availability, capability queries, publish/subscribe and paired devices.
+- [iOS 26 hotspot configuration header](https://github.com/xybp888/iOS-SDKs/blob/master/iPhoneOS26.0.sdk/System/Library/Frameworks/NetworkExtension.framework/Headers/NEHotspotConfigurationManager.h): Apple SDK mirror; join/configure APIs and user-denied errors, not generic hotspot creation.
+- [CoreWLAN interface header](https://github.com/phracker/MacOSX-SDKs/blob/master/MacOSX11.3.sdk/System/Library/Frameworks/CoreWLAN.framework/Versions/A/Headers/CWInterface.h): Apple SDK mirror; IBSS creation deprecated in macOS 11.
+- [Android Wi-Fi P2P API source](https://github.com/Reginer/aosp-android-jar/blob/main/android-35/src/android/net/wifi/p2p/WifiP2pManager.java): Android SDK source mirror; `createGroup` and legacy Wi-Fi clients.
+- [Android Wi-Fi Aware API source](https://github.com/Reginer/aosp-android-jar/blob/main/android-35/src/android/net/wifi/aware/WifiAwareManager.java): Android SDK source mirror; availability, publish and subscribe APIs.
+- [Nearby Swift package](https://github.com/google/nearby/blob/main/Package.swift), [connection manager](https://github.com/google/nearby/blob/main/connections/swift/NearbyConnections/Sources/ConnectionManager.swift) and [Apple hotspot client](https://github.com/google/nearby/blob/main/internal/platform/implementation/apple/wifi_hotspot.mm).
+- [Valve GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets): Steam-independent transport and its Steam-specific service boundaries.
+
+Live Apple/Android/Steam documentation domains were blocked by this environment's
+network policy during this review. The API claims above use public SDK mirrors
+and vendor-maintained source; physical interoperability remains untested.

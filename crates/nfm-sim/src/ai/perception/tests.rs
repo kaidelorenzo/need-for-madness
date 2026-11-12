@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn short_wheel_sweeps_preserve_full_wall_results_and_tie_breaking() {
+fn batched_wheel_sweeps_preserve_full_wall_obstruction() {
     let walls: Vec<_> = [(90, 0), (-90, 0), (0, 90), (0, -90), (90, 90)]
         .into_iter()
         .flat_map(|(xy, zy)| {
@@ -27,7 +27,6 @@ fn short_wheel_sweeps_preserve_full_wall_results_and_tie_breaking() {
             .map(|(i, wall)| SweepWall::new(i, wall))
             .collect(),
     };
-    let key = |hit: Option<WallHit>| hit.map(|h| (h.tracker, h.distance.to_bits()));
     for x in [
         -500.0, -110.0, -100.0, -99.0, 0.0, 99.0, 100.0, 110.0, 500.0,
     ] {
@@ -45,13 +44,9 @@ fn short_wheel_sweeps_preserve_full_wall_results_and_tie_breaking() {
                     let to = std::array::from_fn(|a| from[a] + delta[a]);
                     for margin in [0.0, 30.0, 100.25, -500.0] {
                         assert_eq!(
-                            key(sweep.hit(from, to, margin)),
-                            key(terrain::wall_clearance_in(
-                                walls.iter().enumerate(),
-                                from,
-                                to,
-                                margin
-                            )),
+                            sweep.blocked([from; 4], [to; 4], margin),
+                            terrain::wall_clearance_in(walls.iter().enumerate(), from, to, margin)
+                                .is_some(),
                             "{from:?} -> {to:?} margin={margin}"
                         );
                     }
@@ -59,17 +54,29 @@ fn short_wheel_sweeps_preserve_full_wall_results_and_tie_breaking() {
             }
         }
     }
+    for x in -20..=20 {
+        let from = std::array::from_fn(|ray| {
+            [
+                x as f32 * 37.0 + ray as f32 * 150.0,
+                44.0 + ray as f32 * 50.0,
+                -600.0,
+            ]
+        });
+        let to =
+            std::array::from_fn(|ray| [from[ray][0] - ray as f32 * 100.0, from[ray][1], 600.0]);
+        for margin in [0.0, 30.0, 100.25] {
+            let reference = from.into_iter().zip(to).any(|(a, b)| {
+                terrain::wall_clearance_in(walls.iter().enumerate(), a, b, margin).is_some()
+            });
+            assert_eq!(sweep.blocked(from, to, margin), reference);
+        }
+    }
     for coordinate in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
         let from = [coordinate, 44.0, 0.0];
         let to = [0.0, 44.0, 0.0];
         assert_eq!(
-            key(sweep.hit(from, to, 0.0)),
-            key(terrain::wall_clearance_in(
-                walls.iter().enumerate(),
-                from,
-                to,
-                0.0
-            ))
+            sweep.blocked([from; 4], [to; 4], 0.0),
+            terrain::wall_clearance_in(walls.iter().enumerate(), from, to, 0.0).is_some()
         );
     }
 }

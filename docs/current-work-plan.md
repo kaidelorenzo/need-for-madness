@@ -20,7 +20,13 @@
   between application host migration and losing the physical access point.
 - [x] Require entirely in-game creation, discovery and joining; manual system
   settings are not the product flow. OS permission/pairing prompts are permitted.
-- [ ] Qualify native Windows/Linux network creation and all three client association
+- [x] Extend radio research to Android/iOS; distinguish room ownership, AP
+  ownership, Apple Multipeer sessions, IBSS, hotspot joining and iOS 26 Wi-Fi Aware.
+- [x] Review Nearby's Swift SDK/current Apple sources and Steam-independent
+  GameNetworkingSockets; neither is a qualified five-platform radio solution.
+- [ ] Prototype BLE discovery/data and Android Wi-Fi Direct with Apple station
+  clients; qualify mobile builds, permissions and physical-device interoperability.
+- [ ] Qualify native Windows/Linux/Android network creation and all five client association
   paths, including cancellation and restoration of the previous connection.
 - [ ] Select discovery supporting both advertising and scanning before association.
 - [ ] Integrate native setup/discovery with the existing casual lobby and verify
@@ -96,7 +102,8 @@ remain measured separately; this is specific coverage, not a general race guaran
   timestep/pitch calculations without changing any decision or physics result.
 - [x] Check source-order material equivalence, the complete 21,600-tick sequence,
   active AI/repair/power contracts and a clean release full-grid sample.
-- [ ] Profile local planar wall scans and fixed corridor scoring separately.
+- [x] Profile local planar wall scans and fixed corridor scoring; batch wheel
+  obstruction queries and cache fixed geometry with exact result/state checks.
 - [ ] Qualify remaining instruction/worker-queue outliers on target hardware;
   the approximately 1 ms whole-tick p99 target remains open.
 

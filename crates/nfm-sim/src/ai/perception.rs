@@ -234,35 +234,63 @@ impl GroundSweep<'_> {
     pub fn wall_count(&self) -> usize {
         self.walls.len()
     }
-    pub fn hit(&self, from: [f32; 3], to: [f32; 3], margin: f32) -> Option<WallHit> {
-        // The steering horizon's window is much wider than a single wheel step.
-        // Reject disjoint closed AABBs before the unchanged one-sided slab test.
-        // f64 expansion matches that test and keeps boundary contacts eligible.
-        let finite =
-            from.into_iter().chain(to).all(f32::is_finite) && margin.is_finite() && margin >= 0.0;
+    /// The planar model needs obstruction of the complete wheel step, not a
+    /// nearest hit per wheel. Cull the shared wheel envelope once per wall,
+    /// then retain the same finite, directed narrow phase for each local ray.
+    pub fn blocked(&self, from: [[f32; 3]; 4], to: [[f32; 3]; 4], margin: f32) -> bool {
+        let finite = from.into_iter().chain(to).flatten().all(f32::is_finite)
+            && margin.is_finite()
+            && margin >= 0.0;
         if !finite {
-            return terrain::wall_clearance_in(
-                self.walls.iter().map(|wall| (wall.index, wall.tracker)),
-                from,
-                to,
-                margin,
-            );
+            return from.into_iter().zip(to).any(|(a, b)| {
+                terrain::wall_clearance_in(
+                    self.walls.iter().map(|wall| (wall.index, wall.tracker)),
+                    a,
+                    b,
+                    margin,
+                )
+                .is_some()
+            });
         }
+        // Closed f64 bounds retain contacts at authored faces and cell edges.
+        let bounds: [([f64; 3], [f64; 3]); 4] = std::array::from_fn(|ray| {
+            (
+                std::array::from_fn(|axis| {
+                    f64::from(from[ray][axis]).min(f64::from(to[ray][axis])) - f64::from(margin)
+                }),
+                std::array::from_fn(|axis| {
+                    f64::from(from[ray][axis]).max(f64::from(to[ray][axis])) + f64::from(margin)
+                }),
+            )
+        });
         let min = std::array::from_fn::<_, 3, _>(|axis| {
-            f64::from(from[axis]).min(f64::from(to[axis])) - f64::from(margin)
+            bounds
+                .iter()
+                .map(|b| b.0[axis])
+                .fold(f64::INFINITY, f64::min)
         });
         let max = std::array::from_fn::<_, 3, _>(|axis| {
-            f64::from(from[axis]).max(f64::from(to[axis])) + f64::from(margin)
+            bounds
+                .iter()
+                .map(|b| b.1[axis])
+                .fold(f64::NEG_INFINITY, f64::max)
         });
-        let candidates = self.walls.iter().filter(|wall| {
+        let overlaps = |wall: &SweepWall<'_>, min: [f64; 3], max: [f64; 3]| {
             (0..3).all(|axis| !(max[axis] < wall.min[axis] || min[axis] > wall.max[axis]))
-        });
-        terrain::wall_clearance_in(
-            candidates.map(|wall| (wall.index, wall.tracker)),
-            from,
-            to,
-            margin,
-        )
+        };
+        self.walls.iter().any(|wall| {
+            overlaps(wall, min, max)
+                && bounds.iter().enumerate().any(|(ray, &(min, max))| {
+                    overlaps(wall, min, max)
+                        && terrain::wall_clearance_in(
+                            std::iter::once((wall.index, wall.tracker)),
+                            from[ray],
+                            to[ray],
+                            margin,
+                        )
+                        .is_some()
+                })
+        })
     }
 }
 /// Borrowed geometry and route queries, shared by goals/controllers without mutable solver access.

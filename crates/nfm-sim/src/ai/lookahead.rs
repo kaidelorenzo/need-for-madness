@@ -280,6 +280,7 @@ fn evaluate(
         checkpoint.is_some_and(|(gate, _)| path.corner == [gate.x as f32, -gate.z as f32]);
     let mut deviation = 0.0_f64;
     let rolling_slowdown = plan.brake_first && plan.switch_after < horizon;
+    let metric = path.metric();
     for tick in 0..horizon {
         forecast.step(plan.take(forecast.dynamics().speed, speed_limit));
         if rolling_slowdown && tick < plan.switch_after && forecast.dynamics().speed <= 3.0 {
@@ -304,11 +305,13 @@ fn evaluate(
             crate::rules::crossed_checkpoint(forecast.body(), forecast.dynamics(), gate)
         });
         deviation = deviation.max(
-            path.distance(forecast.position(), !gate_at_corner || reached_gate)
+            metric
+                .distance(forecast.position(), !gate_at_corner || reached_gate)
                 .1,
         );
     }
-    let (remaining, lateral) = path.distance(forecast.position(), !gate_at_corner || reached_gate);
+    let (remaining, lateral) =
+        metric.distance(forecast.position(), !gate_at_corner || reached_gate);
     Some(Score {
         impact_speed: 0.0,
         bypassed_gate,
@@ -345,41 +348,79 @@ impl Corridor {
         }
     }
 
-    /// Remaining polyline distance and cross-track error. A pending gate keeps
-    /// the incoming leg active until the production crossing predicate succeeds.
+    fn metric(self) -> CorridorMetric {
+        let incoming = SegmentMetric::new(self.origin, self.corner);
+        let outgoing = SegmentMetric::new(self.corner, self.end);
+        // The source uses hypot here and sqrt(length²) in projection. Keep
+        // those distinct operations: they need not round to the same bit.
+        let tail_length = libm::hypot(outgoing.delta[0], outgoing.delta[1]);
+        CorridorMetric {
+            incoming,
+            outgoing,
+            tail_length,
+        }
+    }
+
     fn distance(self, position: [f32; 3], may_use_outgoing: bool) -> (f64, f64) {
-        let project = |start: [f32; 2], end: [f32; 2]| {
-            let delta = [f64::from(end[0] - start[0]), f64::from(end[1] - start[1])];
-            let offset = [
-                f64::from(position[0] - start[0]),
-                f64::from(position[2] - start[1]),
-            ];
-            let length2 = delta[0] * delta[0] + delta[1] * delta[1];
-            let fraction = if length2 > 0.0 {
-                ((offset[0] * delta[0] + offset[1] * delta[1]) / length2).clamp(0.0, 1.0)
-            } else {
-                1.0
-            };
-            let lateral = libm::hypot(
-                offset[0] - fraction * delta[0],
-                offset[1] - fraction * delta[1],
-            );
-            (libm::sqrt(length2) * (1.0 - fraction), lateral)
-        };
-        let first = project(self.origin, self.corner);
-        let second = project(self.corner, self.end);
-        if !may_use_outgoing || first.1 < second.1 {
-            (
-                first.0
-                    + libm::hypot(
-                        f64::from(self.end[0] - self.corner[0]),
-                        f64::from(self.end[1] - self.corner[1]),
-                    ),
-                first.1,
-            )
+        self.metric().distance(position, may_use_outgoing)
+    }
+}
+
+/// Geometry shared by all samples of a candidate, not simulation state.
+struct CorridorMetric {
+    incoming: SegmentMetric,
+    outgoing: SegmentMetric,
+    tail_length: f64,
+}
+impl CorridorMetric {
+    /// A pending gate keeps the incoming leg active until collection. Avoid
+    /// evaluating an outgoing projection that cannot participate in the score.
+    fn distance(&self, position: [f32; 3], may_use_outgoing: bool) -> (f64, f64) {
+        let first = self.incoming.project(position);
+        if !may_use_outgoing {
+            return (first.0 + self.tail_length, first.1);
+        }
+        let second = self.outgoing.project(position);
+        if first.1 < second.1 {
+            (first.0 + self.tail_length, first.1)
         } else {
             second
         }
+    }
+}
+struct SegmentMetric {
+    start: [f32; 2],
+    delta: [f64; 2],
+    length2: f64,
+    length: f64,
+}
+impl SegmentMetric {
+    fn new(start: [f32; 2], end: [f32; 2]) -> Self {
+        // Preserve subtraction in f32 before widening, as in the live score.
+        let delta = [f64::from(end[0] - start[0]), f64::from(end[1] - start[1])];
+        let length2 = delta[0] * delta[0] + delta[1] * delta[1];
+        Self {
+            start,
+            delta,
+            length2,
+            length: libm::sqrt(length2),
+        }
+    }
+    fn project(&self, position: [f32; 3]) -> (f64, f64) {
+        let offset = [
+            f64::from(position[0] - self.start[0]),
+            f64::from(position[2] - self.start[1]),
+        ];
+        let fraction = if self.length2 > 0.0 {
+            ((offset[0] * self.delta[0] + offset[1] * self.delta[1]) / self.length2).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let lateral = libm::hypot(
+            offset[0] - fraction * self.delta[0],
+            offset[1] - fraction * self.delta[1],
+        );
+        (self.length * (1.0 - fraction), lateral)
     }
 }
 
@@ -396,6 +437,71 @@ mod tests {
         forecast::MotionSource,
         race::{Simulation, Track},
     };
+
+    #[test]
+    fn cached_corridor_geometry_preserves_score_bits_and_gate_choices() {
+        let reference = |path: Corridor, position: [f32; 3], may_use_outgoing: bool| {
+            let project = |start: [f32; 2], end: [f32; 2]| {
+                let delta = [f64::from(end[0] - start[0]), f64::from(end[1] - start[1])];
+                let offset = [
+                    f64::from(position[0] - start[0]),
+                    f64::from(position[2] - start[1]),
+                ];
+                let length2 = delta[0] * delta[0] + delta[1] * delta[1];
+                let fraction = if length2 > 0.0 {
+                    ((offset[0] * delta[0] + offset[1] * delta[1]) / length2).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                let lateral = libm::hypot(
+                    offset[0] - fraction * delta[0],
+                    offset[1] - fraction * delta[1],
+                );
+                (libm::sqrt(length2) * (1.0 - fraction), lateral)
+            };
+            let first = project(path.origin, path.corner);
+            let second = project(path.corner, path.end);
+            if !may_use_outgoing || first.1 < second.1 {
+                (
+                    first.0
+                        + libm::hypot(
+                            f64::from(path.end[0] - path.corner[0]),
+                            f64::from(path.end[1] - path.corner[1]),
+                        ),
+                    first.1,
+                )
+            } else {
+                second
+            }
+        };
+        for [origin, corner, end] in [
+            [[0.0, 0.0], [0.0, -5000.0], [5000.0, -5000.0]],
+            [[-1234.25, 271.5], [341.125, -732.25], [8152.5, 962.125]],
+            [[0.0, 0.0]; 3],
+            [[1.0, 2.0], [1.0, 2.0], [-8100.0, 350.25]],
+            [[2.0, 1.0], [-8100.0, 350.25], [-8100.0, 350.25]],
+        ] {
+            let path = Corridor {
+                origin,
+                corner,
+                end,
+            };
+            let metric = path.metric();
+            for x in -40..=40 {
+                for z in -40..=40 {
+                    for outgoing in [false, true] {
+                        let position = [x as f32 * 311.25, 123.0, z as f32 * 271.125];
+                        let actual = metric.distance(position, outgoing);
+                        let expected = reference(path, position, outgoing);
+                        assert_eq!(
+                            (actual.0.to_bits(), actual.1.to_bits()),
+                            (expected.0.to_bits(), expected.1.to_bits())
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn duplicate_short_pulses_do_not_change_the_solver_selected_control() {

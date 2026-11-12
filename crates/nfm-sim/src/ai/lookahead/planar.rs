@@ -164,11 +164,7 @@ pub(in crate::ai) fn feedback_endpoint(
         let control = crate::ai::planning::clearance::control(&car, driving, plan);
         motion.step(ctx, control, environment.grip_at(motion.position));
         let next = wheel_points(ctx, &motion);
-        if previous
-            .into_iter()
-            .zip(next)
-            .any(|(a, b)| sweep.hit(a, b, 0.0).is_some())
-        {
+        if sweep.blocked(previous, next, 0.0) {
             return None;
         }
         if passage
@@ -362,6 +358,7 @@ fn evaluate(
     let (mut blocked, mut bypassed, mut deviation) = (false, false, 0.0_f64);
     let mut impact_speed = 0.0;
     let mut collected = gate.is_none();
+    let metric = path.metric();
     for tick in 0..horizon {
         work.step();
         let old = wheel_points(ctx, &motion);
@@ -374,11 +371,7 @@ fn evaluate(
         {
             return None;
         }
-        let contact = old
-            .into_iter()
-            .zip(wheel_points(ctx, &motion))
-            .find_map(|(a, b)| sweep.hit(a, b, 0.0).map(|hit| (a, b, hit)));
-        blocked |= contact.is_some();
+        blocked |= sweep.blocked(old, wheel_points(ctx, &motion), 0.0);
         if blocked {
             impact_speed = motion.velocity[0].hypot(motion.velocity[1]);
             // The model has no collision response: do not rank fictitious travel through the wall.
@@ -389,11 +382,12 @@ fn evaluate(
             collected |= p.collected();
         }
         deviation = deviation.max(
-            path.distance(motion.position, !gate_at_corner || collected)
+            metric
+                .distance(motion.position, !gate_at_corner || collected)
                 .1,
         );
     }
-    let (remaining, lateral) = path.distance(motion.position, !gate_at_corner || collected);
+    let (remaining, lateral) = metric.distance(motion.position, !gate_at_corner || collected);
     #[cfg(test)]
     super::trace::record(super::trace::Sample {
         tick: ctx.progress.elapsed_ticks,

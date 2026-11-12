@@ -2114,3 +2114,38 @@ records p99 of 1.00/1.89/2.09/3.70 ms on stages 1/7/17/26, with a largest single
 tick of 59.66 ms. This does not demonstrate that intermittent spikes are solved.
 All 543 simulation unit tests, 34 active AI scenarios, 18 urgent repairs, eight
 unchanged zero-below-80% controls and strict simulation/content Clippy pass.
+
+
+## Batched wall queries and prepared corridor scores
+
+The planar predictor only needs to know whether any wheel's step is obstructed;
+it does not use a nearest-hit distance or tracker identity. `GroundSweep` now
+rejects a wall against the four-wheel envelope once, then against each ray's
+closed box before the unchanged directed narrow phase. A hit in the envelope
+alone never establishes obstruction. Negative margins/nonfinite coordinates
+retain full-query fallback. Batched results are checked against independent
+per-wheel full scans, including distinct wheel paths, heights and boundaries.
+
+Each candidate also prepares the two corridor segments once. Dynamic projections
+preserve the original f32 subtraction before widening, strict leg selection and
+separate `sqrt(length²)`/`hypot` computations. An uncleared gate still forbids
+using the outgoing leg. A component test compares both score values bit-for-bit
+against the previous unprepared arithmetic across 65,610 positions/gate states,
+including zero-length segments.
+
+All 21,600 tick-state digests on stages 7/17/26 remain identical to the previous
+build; see [sequence hashes and context](measurements/ai-batched-prediction-2026-11-12.json).
+The 544 simulation unit tests, 34 active AI scenarios, 18 urgent repairs, unchanged
+eight power-control rows and strict simulation/content Clippy pass. No physics,
+input decision, horizon, cadence, rollback field or compatibility version changes.
+
+The [untraced full-grid sample](measurements/ai-full-grid-batched-2026-11-12.csv)
+has p99 0.98/1.72/2.10/3.19 ms on stages 1/7/17/26, versus the prior sample's
+1.00/1.89/2.09/3.70 ms. This is a small, noisy same-host comparison, not a universal
+speedup or completion of the 1 ms goal. A follow-up
+[CPU sample](measurements/ai-cpu-sample-batched-2026-11-12.txt) records 0.91 CPU
+seconds in batched wall scans versus 2.32 seconds in the older individual scans
+on the same workload. The older CPU profile also predates the previous planar
+constant hoist, so total-process CPU differences cannot be attributed only to
+this change. Production vehicle integration remains the largest sampled function;
+worker/host scheduling outliers remain separate from repeatable query costs.

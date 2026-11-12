@@ -1,0 +1,41 @@
+{
+  "base_commit": "5e554eb",
+  "date": "2026-11-12",
+  "ai_driver": "v57 (unchanged)",
+  "changes": [
+    "prepare corridor geometry once per candidate, preserving distinct sqrt/hypot and f32 subtraction order",
+    "batch four wheel sweeps by their shared closed AABB before unchanged per-ray narrow phase"
+  ],
+  "sequence_ticks_per_stage": 7200,
+  "sequence_hashes": {
+    "before": {
+      "7": "e32f601faa4cbd297e3c8ab2ed2648d4f044f4bcae4cee144bf281c2825650a7",
+      "17": "a1ebaefdec45caa139ab7cc6eb7e27fe0e094dc1d83d2c0074e2e6b78f9e4392",
+      "26": "94177374fe53bba31bd720a6794018dc97814cb2825f2049106e9523a310579f"
+    },
+    "after": {
+      "7": "e32f601faa4cbd297e3c8ab2ed2648d4f044f4bcae4cee144bf281c2825650a7",
+      "17": "a1ebaefdec45caa139ab7cc6eb7e27fe0e094dc1d83d2c0074e2e6b78f9e4392",
+      "26": "94177374fe53bba31bd720a6794018dc97814cb2825f2049106e9523a310579f"
+    }
+  },
+  "validation": {
+    "sim_unit_tests": 544,
+    "active_ai_scenarios": 34,
+    "repairs": 18,
+    "power": "all eight rows identical to saved v57 controls",
+    "clippy": "strict sim/content all-targets"
+  },
+  "sampling": {
+    "tool": "gprofng collect app -p 1 -j off",
+    "workload": "four-stage full-grid distribution plus separately instrumented replay",
+    "before_profile": "ai-cpu-sample-2026-11-12.txt also predates the previously committed planar constant hoist",
+    "no_wall_time_claim_from_profiler": true
+  },
+  "limitations": [
+    "Single cloud-host samples, not target-device FPS",
+    "Whole-tick p99 remains above 1 ms on three tracks",
+    "Queue/host scheduling outliers still require target-device captures",
+    "Radio/mobile findings are API research, not an implemented feature"
+  ]
+}

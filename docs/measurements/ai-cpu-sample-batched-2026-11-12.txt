@@ -1,0 +1,26 @@
+Print limit set to 20
+Functions sorted by metric: Exclusive Total CPU Time
+
+Excl. Total    Incl. Total     Name
+CPU            CPU
+  sec.      %    sec.      %
+14.064 100.00  14.064 100.00   <Total>
+ 4.408  31.34   4.555  32.39   <nfm_sim::legacy_physics::movement::Mad>::advance_motion
+ 1.459  10.37   5.076  36.09   nfm_sim::ai::lookahead::planar::evaluate
+ 1.005   7.15   1.859  13.22   <nfm_sim::ai::lookahead::planar::Motion>::step
+ 0.906   6.44   0.914   6.50   <nfm_sim::ai::perception::GroundSweep>::blocked
+ 0.869   6.18   0.869   6.18   <nfm_sim::ai::lookahead::SegmentMetric>::project
+ 0.558   3.97   0.558   3.97   libm::math::sinf::sinf
+ 0.443   3.15   0.443   3.15   libm::math::cosf::cosf
+ 0.355   2.52   0.355   2.52   <nfm_sim::legacy_physics::movement::Mad>::accelerate_scaled
+ 0.260   1.85   0.260   1.85   syscall
+ 0.258   1.83   0.261   1.86   nfm_sim::ai::perception::terrain::navigation::geometry::line_interval
+ 0.250   1.78   0.364   2.59   <nfm_sim::ai::perception::terrain::TerrainIndex>::below
+ 0.242   1.72   0.376   2.67   <nfm_sim::ai::perception::terrain::spatial::Cells<usize>>::within
+ 0.166   1.18   0.166   1.18   nfm_sim::ai::motion::estimate_maneuver
+ 0.159   1.13   0.169   1.20   <nfm_sim::race::Snapshot>::digest
+ 0.150   1.07   0.320   2.28   <core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::slice::iter::Iter<usize>, <nfm_sim::ai::perception::terrain::navigation::NavigationMap>::ramp_run::{closure#1}>, <nfm_sim::ai::perception::terrain::navigation::NavigationMap>::ramp_run::{closure#2}> as core::iter::traits::iterator::Iterator>::next
+ 0.139   0.99   0.139   0.99   <nfm_sim::ai::checkpoint::Passage>::misses_at
+ 0.114   0.81   0.154   1.09   <static>@0x9fc63 (<libc.so.6>)
+ 0.106   0.75   0.124   0.88   nfm_sim::ai::perception::terrain::sample
+ 0.096   0.68   0.096   0.68   libm::math::powf::powf
