@@ -11,7 +11,7 @@ struct Sample {
     checkpoints: usize,
     damage: i32,
 }
-fn definition(stage: u8, model: &str, hz: u32) -> RaceDefinition {
+pub(super) fn definition(stage: u8, model: &str, hz: u32) -> RaceDefinition {
     let base = RaceOptions {
         stage: stage.to_string(),
         tick_hz: hz,

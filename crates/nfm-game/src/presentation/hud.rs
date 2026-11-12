@@ -264,6 +264,7 @@ mod tests {
         world.init_resource::<network::DisplayOptions>();
         world.init_resource::<CameraSettings>();
         world.init_resource::<super::super::NavigationSettings>();
+        world.init_resource::<Assets<super::super::navigation::ArrowMaterial>>();
         world.init_resource::<ButtonInput<KeyCode>>();
         world.init_resource::<crate::input::Prompts>();
         world.init_resource::<crate::race::RaceUi>();

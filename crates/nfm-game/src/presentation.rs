@@ -119,6 +119,7 @@ impl Plugin for PresentationPlugin {
             .init_resource::<CameraSettings>();
         app.init_resource::<CarRenderAssets>();
         car_outline::install(app);
+        navigation::install(app);
         ground_relief::install(app);
         backdrop::install(app);
         app.init_resource::<Assets<Image>>();
@@ -213,6 +214,7 @@ struct FinishOverlay {
 pub(super) struct CarSurface;
 #[derive(Component)]
 pub(super) struct VisualModel {
+    wreck: bool,
     polygons: std::sync::Arc<[nfm_sim::model::Polygon]>,
     meshes: [Option<Handle<Mesh>>; ModelSurface::COUNT],
     pending: Option<bevy::tasks::Task<damage_geometry::Prepared>>,
@@ -238,6 +240,7 @@ pub(super) fn setup(
     track: Res<Track>,
     mut stage_materials: ResMut<Assets<StageMaterial>>,
     mut backdrop_materials: ResMut<Assets<BackdropMaterial>>,
+    mut arrows: ResMut<Assets<navigation::ArrowMaterial>>,
     race: Res<Race>,
     camera: Single<Entity, With<RaceCamera>>,
     mut prepared: Option<ResMut<crate::race::startup::PreparedTrack>>,
@@ -282,7 +285,7 @@ pub(super) fn setup(
     network::spawn(&mut commands);
     announcements::spawn(&mut commands);
     pause::spawn(&mut commands);
-    navigation::spawn(&mut commands);
+    navigation::spawn(&mut commands, &mut arrows);
     power::spawn(&mut commands);
     result::prepare(&mut commands);
 }
@@ -602,6 +605,7 @@ pub(super) fn spawn_car(
             CarVisual(snapshot.id),
             RacePresentation,
             VisualModel {
+                wreck: false,
                 polygons,
                 meshes: surface_meshes.clone(),
                 pending: None,
@@ -822,7 +826,12 @@ pub(super) fn present(
     race: Res<Race>,
     mut cars: Query<(&CarVisual, &mut Transform, &mut VisualModel), Without<WheelVisual>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut surfaces: Query<(&Mesh3d, &mut Visibility), With<CarSurface>>,
+    mut surfaces: Query<
+        (&Mesh3d, &mut Visibility, &mut MeshMaterial3d<CarMaterial>),
+        With<CarSurface>,
+    >,
+    mut cache: ResMut<CarRenderAssets>,
+    mut materials: ResMut<Assets<CarMaterial>>,
 ) {
     for (visual, mut transform, mut model) in &mut cars {
         let id = usize::from(visual.0.0);
@@ -840,6 +849,8 @@ pub(super) fn present(
             &race.definition,
             &mut meshes,
             &mut surfaces,
+            &mut cache,
+            &mut materials,
         );
     }
 }

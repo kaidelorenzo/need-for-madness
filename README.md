@@ -201,7 +201,10 @@ translation and user rebinding are not implemented.
 
 A graphical session and Vulkan-capable driver are required for the game.
 The race HUD shows power, damage, and full-power duration bars, navigation,
-position and lap. Cleared checkpoints show a brief “Checkpoint!” announcement
+position and lap. The top-center navigation arrow is filled and perspective
+projected, with a receding head for targets ahead and a near-facing head for
+targets behind. Gold follows race guidance; blue targets another car.
+Cleared checkpoints show a brief “Checkpoint!” announcement
 (except the race finish). Landed stunts show their trick names, and brief
 announcements identify wasted opponents, using “You wasted {name}!” for your
 credited collisions. A shared recent-contact window follows Java’s attribution
@@ -468,10 +471,16 @@ emissive rings and visual-only lightning; their time-based rotation retains the
 original ring speed without coupling the animation to simulation ticks.
 
 Snapshot damage also drives progressive paint wear. The renderer combines the
-authoritative deformed geometry with normalized darkening and desaturation while
-leaving emissive light surfaces readable; repairs restore both geometry and the
-pristine authored colors. This wear is presentation-only and does not alter
-collision or damage calculations.
+authoritative deformed geometry with local darkening and desaturation while
+leaving working lamp surfaces readable. Ordinary wear uses net panel deformation
+as an approximation of Java's accumulated per-panel damage history. Wasted cars
+use Java's settled burnt palette, including panels that were not deformed;
+their emissive lamps and dynamic light beams turn off. Repairs/restarts restore
+geometry, selected paint and working lamps. Pending background mesh work cannot
+restore an obsolete wreck appearance after that transition. The burnt palette
+is applied on destruction; Java's frame-by-frame destruction animation is not
+reproduced. These effects are presentation-only and do not alter collision or
+damage calculations.
 
 Original stage color snapping, ground texture palette, mountain seed, fog,
 visibility distance, density, and cloud settings are decoded as immutable

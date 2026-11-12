@@ -1,5 +1,16 @@
 # Current implementation plan
 
+## Navigation direction and wreck appearance
+
+- [x] Inspect Java's seven-point perspective arrow; replace the flat UI strokes
+  with a filled, outlined, perspective-projected UI material without another camera.
+- [x] Verify forward/back/side silhouettes through actual offscreen UI rendering.
+- [x] Include wasted state in background car-mesh appearance updates, use Java's
+  settled wreck palette and switch off emissive/dynamic lamps independently per car.
+- [x] Reject stale wreck/repair mesh work and test transitions without deformation.
+- [ ] Reproduce Java's full destruction animation if presentation needs it;
+  ordinary per-panel wear remains a deformation-derived approximation.
+
 ## Nearby offline casual networking
 
 - [x] Clarify scope: nearby devices without internet or an existing router.
@@ -50,6 +61,9 @@ no radio-management dependency or transport change has been added.
   launch crest before turning toward the onward target.
 - [x] Attribute the eight-case matrix's Garden damage increments to completed
   tick states; every measured increment coincides with wall contact.
+- [x] Replay all eleven Garden impacts with recorded controls, matching complete
+  body/dynamics before ablation; identify the responsible ramp, spikes, rails or
+  checkpoint support by removing one tracker per counterfactual.
 - [ ] Reduce airborne impacts to short corridor cases, preserving required gate
   collection while composing obstacle clearance with stunt/landing control.
 - [ ] Investigate the remaining pace/damage tradeoffs in broader Garden runs.

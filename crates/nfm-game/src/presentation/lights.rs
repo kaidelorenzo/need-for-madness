@@ -79,11 +79,12 @@ pub(super) struct View<'w, 's> {
 
 /// Visibility inherits from the car, so loading placeholders and despawns also own the lights.
 pub(super) fn update(
+    race: Option<Res<crate::race::Race>>,
     track: Option<Res<Track>>,
     assets: Res<super::CarRenderAssets>,
     mut materials: ResMut<Assets<super::CarMaterial>>,
     view: View,
-    cars: Query<&Transform, (With<CarVisual>, Without<RaceCamera>)>,
+    cars: Query<(&CarVisual, &Transform), Without<RaceCamera>>,
     mut lights: Query<(&ChildOf, &mut Visibility), With<DrivingLight>>,
 ) {
     let night = track.is_some_and(|track| track.atmosphere.lights_on);
@@ -96,11 +97,18 @@ pub(super) fn update(
     for (parent, mut visibility) in &mut lights {
         // Nighttime emissive lamp faces remain visible at any distance. Only nearby cars
         // contribute dynamic lighting, keeping large rosters inexpensive.
-        let nearby = camera
-            .zip(cars.get(parent.parent()).ok())
-            .is_some_and(|(camera, car)| {
-                camera.translation.distance_squared(car.translation) < 80.0_f32.powi(2)
-            });
+        let nearby =
+            camera
+                .zip(cars.get(parent.parent()).ok())
+                .is_some_and(|(camera, (visual, car))| {
+                    let alive = race.as_ref().is_none_or(|race| {
+                        race.current
+                            .cars
+                            .get(usize::from(visual.0.0))
+                            .is_some_and(|car| !car.physics.is_destroyed())
+                    });
+                    alive && camera.translation.distance_squared(car.translation) < 80.0_f32.powi(2)
+                });
         visibility.set_if_neq(if night && nearby {
             Visibility::Inherited
         } else {
@@ -151,6 +159,39 @@ mod tests {
         let mut track = Track::default();
         track.atmosphere.lights_on = true;
         world.insert_resource(track);
+        world.run_system_once(update).unwrap();
+        assert!(
+            world
+                .query_filtered::<&Visibility, With<DrivingLight>>()
+                .iter(&world)
+                .all(|v| *v == Visibility::Inherited)
+        );
+        let definition = std::sync::Arc::new(nfm_sim::definition::RaceDefinition::practice(
+            nfm_sim::roster::PlayerCount::default(),
+        ));
+        let simulation = nfm_sim::race::Simulation::from_definition(&definition);
+        let snapshot = simulation.snapshot();
+        world.insert_resource(crate::race::Race {
+            mode: crate::race::Mode::offline(simulation),
+            previous: snapshot.clone(),
+            current: snapshot,
+            definition,
+            error: None,
+            start: crate::race::StartSequence::Running,
+        });
+        world.resource_mut::<crate::race::Race>().current.cars[0]
+            .physics
+            .dest = true;
+        world.run_system_once(update).unwrap();
+        assert!(
+            world
+                .query_filtered::<&Visibility, With<DrivingLight>>()
+                .iter(&world)
+                .all(|v| *v == Visibility::Hidden)
+        );
+        world.resource_mut::<crate::race::Race>().current.cars[0]
+            .physics
+            .dest = false;
         world.run_system_once(update).unwrap();
         assert!(
             world

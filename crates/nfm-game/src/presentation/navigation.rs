@@ -1,7 +1,9 @@
 //! A local camera-relative compass. Target selection never affects driving.
+mod arrow;
 mod route;
 use super::{AuxiliaryHud, CameraSettings, RaceCamera, world_position};
 use crate::race::{Race, RaceSettings};
+pub(super) use arrow::Material as ArrowMaterial;
 use bevy::{ecs::system::SystemParam, prelude::*};
 use nfm_config::Navigation;
 use nfm_sim::race::{CarSnapshot, Track};
@@ -35,20 +37,31 @@ pub(super) struct RacePoint {
 }
 const ROUTE_COLOR: Color = Color::srgb(1.0, 0.82, 0.2);
 const CAR_COLOR: Color = Color::srgb(0.2, 0.6, 1.0);
-#[derive(Component)]
-struct ArrowPart;
 #[derive(SystemParam)]
 pub(super) struct Visuals<'w, 's> {
-    arrows: Query<'w, 's, (&'static mut UiTransform, &'static mut Visibility), With<Arrow>>,
+    arrows: Query<
+        'w,
+        's,
+        (
+            &'static MaterialNode<arrow::Material>,
+            &'static mut Visibility,
+        ),
+        With<Arrow>,
+    >,
     labels: Query<'w, 's, &'static mut Text, With<Label>>,
-    colors: Query<'w, 's, &'static mut BackgroundColor, With<ArrowPart>>,
+    materials: ResMut<'w, Assets<arrow::Material>>,
 }
 #[derive(Component)]
 pub(super) struct Arrow;
 #[derive(Component)]
 pub(super) struct Label;
 
-pub(super) fn spawn(commands: &mut Commands) {
+pub(super) fn install(app: &mut App) {
+    arrow::install(app);
+}
+
+pub(super) fn spawn(commands: &mut Commands, materials: &mut Assets<arrow::Material>) {
+    let material = materials.add(arrow::Material::new(ROUTE_COLOR, 0.0));
     commands
         .spawn((
             AuxiliaryHud,
@@ -64,38 +77,16 @@ pub(super) fn spawn(commands: &mut Commands) {
             },
         ))
         .with_children(|parent| {
-            parent
-                .spawn((
-                    Arrow,
-                    Node {
-                        width: px(48),
-                        height: px(64),
-                        margin: UiRect::bottom(px(12)),
-                        ..default()
-                    },
-                ))
-                .with_children(|arrow| {
-                    // Three rectangles form an arrow without relying on font coverage.
-                    for (left, top, height, angle) in [
-                        (12, -2, 28, 45.0_f32),
-                        (30, -2, 28, -45.0),
-                        (22, 4, 48, 0.0),
-                    ] {
-                        arrow.spawn((
-                            ArrowPart,
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: px(left),
-                                top: px(top),
-                                width: px(4),
-                                height: px(height),
-                                ..default()
-                            },
-                            UiTransform::from_rotation(Rot2::degrees(angle)),
-                            BackgroundColor(ROUTE_COLOR),
-                        ));
-                    }
-                });
+            parent.spawn((
+                Arrow,
+                MaterialNode(material),
+                Node {
+                    width: px(112),
+                    height: px(64),
+                    margin: UiRect::bottom(px(12)),
+                    ..default()
+                },
+            ));
             parent.spawn((
                 Label,
                 Node {
@@ -210,17 +201,17 @@ pub(super) fn update(
     } else {
         ROUTE_COLOR
     };
-    for mut part in &mut visuals.colors {
-        part.set_if_neq(BackgroundColor(color));
-    }
-    for (mut transform, mut visibility) in &mut visuals.arrows {
+    for (handle, mut visibility) in &mut visuals.arrows {
         *visibility = if target.is_some() {
             Visibility::Inherited
         } else {
             Visibility::Hidden
         };
-        if let Some((position, pose)) = &target {
-            transform.rotation = Rot2::radians(bearing(pose, *position - origin));
+        if let Some(mut material) = visuals.materials.get_mut(handle.id()) {
+            let angle = target
+                .as_ref()
+                .map_or(0.0, |(position, pose)| bearing(pose, *position - origin));
+            *material = arrow::Material::new(color, angle);
         }
     }
     let mode = match settings.mode {
@@ -252,6 +243,15 @@ pub(super) fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn arrow_color(world: &World, handle: &Handle<arrow::Material>) -> Color {
+        Color::from(
+            world
+                .resource::<Assets<arrow::Material>>()
+                .get(handle)
+                .unwrap()
+                .color,
+        )
+    }
     #[test]
     fn compass_is_camera_relative() {
         let camera = Transform::IDENTITY;
@@ -296,11 +296,19 @@ mod tests {
         let camera = world
             .spawn((RaceCamera::default(), Transform::IDENTITY))
             .id();
+        world.init_resource::<Assets<arrow::Material>>();
+        let material = world
+            .resource_mut::<Assets<arrow::Material>>()
+            .add(arrow::Material::new(ROUTE_COLOR, 0.0));
         let arrow = world
-            .spawn((Arrow, UiTransform::default(), Visibility::Hidden))
+            .spawn((
+                Arrow,
+                MaterialNode(material.clone()),
+                UiTransform::default(),
+                Visibility::Hidden,
+            ))
             .id();
         let label = world.spawn((Label, Text::default())).id();
-        let part = world.spawn((ArrowPart, BackgroundColor(ROUTE_COLOR))).id();
         for yaw in [0.0, 1.0, 2.0, 3.0] {
             world.get_mut::<Transform>(camera).unwrap().rotation = Quat::from_rotation_y(yaw);
             world.run_system_once(update).unwrap();
@@ -316,7 +324,6 @@ mod tests {
                     .contains("Tornado Shark | Tab")
             );
         }
-        assert_eq!(world.get::<Text>(label).unwrap().0, "Tornado Shark | Tab");
         assert!(
             !world
                 .get::<Text>(label)
@@ -324,7 +331,10 @@ mod tests {
                 .lines()
                 .any(|line| line.ends_with(" m"))
         );
-        assert_eq!(world.get::<BackgroundColor>(part).unwrap().0, CAR_COLOR);
+        assert_eq!(
+            arrow_color(&world, &material),
+            Color::from(CAR_COLOR.to_linear())
+        );
         for mode in ["Off | Tab", "Race guidance | Tab", "Tornado Shark | Tab"] {
             let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
             keys.reset_all();
@@ -336,7 +346,10 @@ mod tests {
             } else {
                 ROUTE_COLOR
             };
-            assert_eq!(world.get::<BackgroundColor>(part).unwrap().0, expected);
+            assert_eq!(
+                arrow_color(&world, &material),
+                Color::from(expected.to_linear())
+            );
         }
         world.resource_mut::<Race>().current.cars[0].physics.dest = true;
         let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();

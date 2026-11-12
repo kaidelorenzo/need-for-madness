@@ -39,6 +39,49 @@ available connectivity. They do not make disconnected laptop Wi-Fi interfaces
 form a local wireless network. Internet signaling, STUN and relay infrastructure
 are unnecessary for the proposed offline access-point setup.
 
+## Wi-Fi Direct versus Bluetooth
+
+Wi-Fi Direct is a serious option for the radio setup step. It negotiates a group
+owner and establishes Wi-Fi connectivity without an existing access point or
+internet connection. After association, normal TCP/UDP can carry our existing
+lobby, content transfers and GGRS inputs. The group owner is a radio/network role,
+not an authoritative physics server; the race can remain casual P2P.
+
+Microsoft's sample exposes advertisement, discovery, pairing and legacy mode.
+Legacy mode supplies an SSID/password so non-Wi-Fi-Direct clients can join as
+ordinary Wi-Fi stations. That is a plausible Windows-host/Mac-client path.
+Linux needs the corresponding networking-stack and driver integration. Neither
+a Wi-Fi Direct group nor its group owner guarantees direct radio delivery between
+every pair, multi-hop range extension, or portable automatic group-owner migration.
+Qualify client-to-client reachability and capacity on actual hardware. Our existing
+TCP/UDP code can remain behind this association step.
+
+Bluetooth needs three separate evaluations:
+
+- **BLE discovery:** useful for advertising that a game exists before devices
+  share an IP network. A BLE discovery implementation still needs both advertiser
+  and scanner roles; `btleplug` alone supplies the central/scanner side. Discovering
+  a nearby host does not automatically join its Wi-Fi network.
+- **Bluetooth as the race transport:** technically possible, particularly for a
+  small input-only group. It is not correct to dismiss it solely because an input
+  contains few bytes. Connection interval, packet overhead, reliability/ordering,
+  simultaneous links and jitter matter. It needs a separate transport adapter and
+  physical-device measurements. The illustrative eight-player full-mesh load
+  below is already about 5.38 Mbit/s before radio overhead; do not assume a BLE
+  implementation can carry it. Bluetooth Classic can offer different capacity,
+  but portable access to the necessary desktop profiles/APIs is a separate task.
+  A Bluetooth PAN could expose IP where supported; support for hosting that PAN
+  must be established on each OS, rather than inferred from Bluetooth support.
+- **Bluetooth Mesh:** the standard managed-flooding networking model is a different
+  feature from BLE connections or a Wi-Fi group. It is not the default choice for
+  frequent, latency-sensitive all-player input exchange or music downloads.
+
+The practical combination worth prototyping is Bluetooth for nearby discovery
+if needed, Wi-Fi Direct/legacy Wi-Fi for data, and the existing casual game protocol
+above that. Start with Wi-Fi room discovery after manual association because it
+qualifies the data path without first committing to a cross-platform Bluetooth
+advertiser. Nothing here requires an internet rendezvous/relay service.
+
 ## Discovery and code boundaries
 
 Discovery starts **after IP connectivity exists**. mDNS/DNS-SD is a good fit:

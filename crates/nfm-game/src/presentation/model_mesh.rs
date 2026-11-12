@@ -83,6 +83,17 @@ pub(super) fn weathered_color(color: [u8; 3], phase: f32) -> [u8; 3] {
     [r, g, b]
 }
 
+/// Settled wreck palette: Plane.d's embos == 13 sets saturation/value directly.
+/// Unlike ordinary local wear, destruction affects uncrumpled panels and lamps too.
+/// <https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Plane.java#L337>
+fn wreck_color(color: [u8; 3]) -> [u8; 3] {
+    let mut hsv = bevy::color::Hsva::from(Srgba::rgb_u8(color[0], color[1], color[2]));
+    hsv.saturation = 0.2;
+    hsv.value = 0.4;
+    let [r, g, b, _] = Srgba::from(hsv).to_u8_array();
+    [r, g, b]
+}
+
 /// Local crumpling proxy in authored centimetres. Java accumulates impact
 /// magnitude per polygon; the renderer derives wear from current geometry so
 /// rollback and repairs require no extra mutable presentation history.
@@ -108,6 +119,16 @@ pub(super) fn car_mesh(
     surface: ModelSurface,
     original: &[nfm_sim::model::Polygon],
 ) -> Mesh {
+    car_mesh_with_wreck(polygons, paint, surface, original, false)
+}
+
+pub(super) fn car_mesh_with_wreck(
+    polygons: &[nfm_sim::model::Polygon],
+    paint: Option<CarPaint>,
+    surface: ModelSurface,
+    original: &[nfm_sim::model::Polygon],
+    wreck: bool,
+) -> Mesh {
     let offsets = car_surface_offsets(polygons);
     polygon_mesh_selected_with_options(
         polygons,
@@ -116,6 +137,7 @@ pub(super) fn car_mesh(
             polygon_offsets: Some(&offsets),
             original: Some(original),
             outlines: true,
+            wreck,
             ..default()
         },
         |polygon| surface.includes(polygon),
@@ -156,6 +178,7 @@ pub(super) fn polygon_mesh(
 
 #[derive(Default)]
 struct PolygonMeshOptions<'a> {
+    wreck: bool,
     paint: Option<CarPaint>,
     polygon_offsets: Option<&'a [Vec3]>,
     original: Option<&'a [nfm_sim::model::Polygon]>,
@@ -192,6 +215,11 @@ fn polygon_mesh_selected_with_options(
         };
         let color = if polygon.material == nfm_sim::model::PolygonMaterial::Glass {
             // Java damages glass geometry/sorting, not the paint hue palette.
+            let authored = if options.wreck {
+                wreck_color(authored)
+            } else {
+                authored
+            };
             Color::srgba_u8(authored[0], authored[1], authored[2], 110)
         } else {
             let color = if polygon.light == nfm_sim::model::LightChannel::None
@@ -203,6 +231,11 @@ fn polygon_mesh_selected_with_options(
                 )
             } else {
                 authored
+            };
+            let color = if options.wreck {
+                wreck_color(color)
+            } else {
+                color
             };
             Color::srgb_u8(color[0], color[1], color[2])
         }
@@ -654,4 +687,16 @@ pub(super) fn finish_surface_mesh(
         Some(Vec3::Z),
         is_finish_overlay,
     )
+}
+
+#[cfg(test)]
+mod wreck_tests {
+    use super::wreck_color;
+    #[test]
+    fn settled_java_wreck_palette_sets_saturation_and_brightness_without_repainting_the_hue() {
+        // Plane.d embos 13: H is retained, S=0.2, B=0.4 (Java HSB in sRGB).
+        assert_eq!(wreck_color([255, 0, 0]), [102, 82, 82]);
+        assert_eq!(wreck_color([0, 0, 255]), [82, 82, 102]);
+        assert_eq!(wreck_color([255, 128, 0]), [102, 92, 82]);
+    }
 }

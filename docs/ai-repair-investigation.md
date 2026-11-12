@@ -563,3 +563,56 @@ actual landing rewards, repairs and rollback tests when evaluating a replacement
 ```sh
 cargo test -p nfm-content --test ai_diagnostics report_garden_damage_phases -- --ignored --nocapture
 ```
+
+
+## Exact-input Garden impact attribution
+
+The follow-up `report_garden_wall_causes` captures the actual applied bot input,
+complete pre-impact physical state and RNG. It then replaces AI with those
+explicit inputs and replays one production tick. Every unmodified replay must
+match both the original body and vehicle dynamics exactly before any geometry
+counterfactual is accepted. Removing one candidate tracker at a time isolates
+the solid face, without allowing changed geometry to change the AI command.
+The diagnostic also resolves each face back to its placed source model.
+
+In all eleven positive-damage events from the four 45-second runs, removing one
+identified tracker reduced that tick's damage to zero:
+
+| Rate | Car | Zero-based step | Damage | Source obstacle |
+| --- | --- | --- | --- | --- |
+| 21 | Tornado Shark | 414 | 459 | Rail at z=12000, side upright |
+| 21 | Tornado Shark | 442 | 467 | Rail at z=14000, side upright |
+| 21 | Tornado Shark | 566 | 99 | Checkpoint at z=-8400, support |
+| 21 | Lead Oxide | 222 | 1155 | Spikes on the first obstacle straight |
+| 21 | Lead Oxide | 229 | 1058 | Spikes on the first obstacle straight |
+| 21 | Lead Oxide | 419 | 1049 | Rail at z=14000, side upright |
+| 21 | Lead Oxide | 917 | 736 | Spikes on the first obstacle straight |
+| 120 | Tornado Shark | 642 | 781 | `slide10` ramp, vertical front face |
+| 120 | Tornado Shark | 2605 | 958 | Rail at z=10000, side upright |
+| 120 | Lead Oxide | 1230 | 1087 | Spikes on the first obstacle straight |
+| 120 | Lead Oxide | 2757 | 1246 | Rail at z=12000, elevated crosspiece |
+
+Positions in this table use authored stage coordinates. At 120 Hz Tornado reaches
+the ramp's front too low; it is issuing neutral input on the impact tick. Lead's
+spike impacts occur while pursuing the Power(38) objective. The raised-rail
+impacts occur during racing, not a combat/wasting objective. The spike and rail
+faces have the authored damage multiplier 3. These are identifiable physical
+obstacles, not evidence of phantom landing damage or intentional attacks.
+
+The controller has a capability gap: heuristic obstacle lift is checked only
+near a stable pose, and a fixed-pose ballistic estimate does not represent the
+entire ongoing roll/pitch maneuver. Planning a power trick and separately
+correcting the landing is insufficient to guarantee clearance between them.
+The appropriate next work is a shared takeoff-to-landing corridor constraint
+that also preserves required checkpoint collection. Do not reduce wall damage,
+add track-specific immunity, or interpret these counterfactual removals as a
+proposal to remove the authored obstacles. Runtime AI and physics remain unchanged.
+
+```sh
+cargo test -p nfm-content --test ai_diagnostics report_garden_wall_causes -- --ignored --nocapture
+```
+
+`Simulation::last_inputs` is a read-only diagnostic view of the last executed
+controls, including bots. It adds no snapshot state. After loading a snapshot,
+execute the next tick before reading that view; it is not an input recording
+stored inside the snapshot.

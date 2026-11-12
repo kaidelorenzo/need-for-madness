@@ -7,6 +7,7 @@ use std::collections::HashMap;
 #[derive(Resource, Default)]
 pub(crate) struct CarRenderAssets {
     surfaces: Option<[Handle<CarMaterial>; ModelSurface::COUNT]>,
+    wreck_surfaces: Option<[Handle<CarMaterial>; ModelSurface::COUNT]>,
     tire: Option<Handle<StandardMaterial>>,
     rims: HashMap<[u8; 3], Handle<StandardMaterial>>,
     wheels: HashMap<WheelKey, WheelMeshes>,
@@ -33,6 +34,29 @@ pub(super) struct WheelMeshes {
 }
 
 impl CarRenderAssets {
+    pub(super) fn surface_materials(
+        &mut self,
+        materials: &mut Assets<CarMaterial>,
+        wreck: bool,
+    ) -> [Handle<CarMaterial>; ModelSurface::COUNT] {
+        if wreck {
+            self.wreck_surfaces
+                .get_or_insert_with(|| {
+                    let handles = car_surface_materials(materials);
+                    for handle in &handles {
+                        let mut material = materials.get_mut(handle).expect("new car surface");
+                        material.base.emissive = LinearRgba::BLACK;
+                        material.extension.settings.z = 0.0;
+                    }
+                    handles
+                })
+                .clone()
+        } else {
+            self.surfaces
+                .get_or_insert_with(|| car_surface_materials(materials))
+                .clone()
+        }
+    }
     pub(super) fn update_lights(
         &self,
         materials: &mut Assets<CarMaterial>,
@@ -42,7 +66,7 @@ impl CarRenderAssets {
         let Some(surfaces) = &self.surfaces else {
             return;
         };
-        for handle in surfaces {
+        for handle in surfaces.iter().chain(self.wreck_surfaces.iter().flatten()) {
             if materials
                 .get(handle)
                 .is_some_and(|material| material.extension.settings.y.to_bits() != scale.to_bits())
@@ -77,10 +101,7 @@ impl CarRenderAssets {
         rims: RimStyle,
     ) -> CarMaterials {
         CarMaterials {
-            surfaces: self
-                .surfaces
-                .get_or_insert_with(|| car_surface_materials(materials.1))
-                .clone(),
+            surfaces: self.surface_materials(materials.1, false),
             tire: self
                 .tire
                 .get_or_insert_with(|| materials.0.add(Color::srgb(0.035, 0.035, 0.035)))

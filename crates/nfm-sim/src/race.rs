@@ -568,6 +568,15 @@ impl Simulation {
     pub fn ai_observations(&self) -> &[crate::ai::Observation] {
         self.world.resource::<crate::ai::Perception>().cars()
     }
+
+    /// Inputs actually applied by the latest tick, including generated bot controls.
+    /// Initially neutral. Read-only; diagnostics can replay motion without rerunning AI.
+    /// This diagnostic view is not snapshot state: after loading a snapshot, read
+    /// it only after executing the next tick.
+    #[must_use]
+    pub fn last_inputs(&self) -> &[Input] {
+        &self.world.resource::<Controls>().0
+    }
     /// Run one fixed tick. Terminal races continue simulating with neutral driving
     /// controls while still accepting restart votes.
     /// # Panics

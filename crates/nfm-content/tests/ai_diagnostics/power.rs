@@ -6,6 +6,8 @@ mod execution;
 mod maintenance;
 #[path = "power/partial.rs"]
 mod partial;
+#[path = "power/walls.rs"]
+mod walls;
 
 /// Explicit full-physics oracle; default expert drivers use live heuristics.
 fn oracle_profile() -> Profile {
