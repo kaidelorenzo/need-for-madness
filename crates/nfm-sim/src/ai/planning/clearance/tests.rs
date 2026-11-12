@@ -215,7 +215,7 @@ fn a_chassis_comfort_sweep_must_not_invent_a_finite_face_contact() {
     );
     assert_eq!(
         safe_step(&ctx, &after, points, 0),
-        Ok(()),
+        Ok(after.contact_points()),
         "each anchor is either behind the one-sided face already or stays in front"
     );
 }

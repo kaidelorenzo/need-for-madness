@@ -91,8 +91,8 @@ fn advance(
         .next_checkpoint(ctx.progress)
         .filter(|_| plan.kind == crate::ai::GoalKind::Race)
         .map(|gate| crate::ai::checkpoint::Passage::on_track(ctx, gate, forecast.body()));
+    let mut previous = forecast.contact_points();
     for tick in 0..steps {
-        let previous = forecast.contact_points();
         let car = ctx.me.with_motion(forecast);
         let input = control(&car, driving, plan);
         if tick < retain as usize {
@@ -104,14 +104,28 @@ fn advance(
             });
         }
         work.step();
-        forecast.step(input);
+        {
+            let _span =
+                tracing::trace_span!(target: crate::ai::diagnostics::TARGET, "clearance_physics")
+                    .entered();
+            forecast.step(input);
+        }
         if passage.as_mut().is_some_and(|p| p.misses(ctx, forecast)) {
             tracing::Span::current().record("outcome", "missed_gate");
             return None;
         }
-        if let Err(reason) = safe_step(ctx, forecast, previous, damage) {
-            tracing::Span::current().record("outcome", reason);
-            return None;
+        let result = {
+            let _span =
+                tracing::trace_span!(target: crate::ai::diagnostics::TARGET, "clearance_safety")
+                    .entered();
+            safe_step(ctx, forecast, previous, damage)
+        };
+        match result {
+            Ok(current) => previous = current,
+            Err(reason) => {
+                tracing::Span::current().record("outcome", reason);
+                return None;
+            }
         }
     }
     tracing::Span::current().record("outcome", "safe");
@@ -175,16 +189,17 @@ fn safe_step(
     forecast: &MotionForecast<'_>,
     previous: [[f32; 3]; 4],
     damage: i32,
-) -> Result<(), &'static str> {
+) -> Result<[[f32; 3]; 4], &'static str> {
     if forecast.wall_contact() {
         return Err("wall_contact");
     }
     // A radius-inflated chassis sweep is a route proposal, not the source
     // contact shape. Sweep each actual anchor to retain thin-wall detection
     // without inventing contact when its center passes beside a finite face.
+    let current = forecast.contact_points();
     if previous
         .into_iter()
-        .zip(forecast.contact_points())
+        .zip(current)
         .any(|(a, b)| ctx.geometry().wall_clearance(a, b, 0.0).is_some())
     {
         return Err("swept_wall");
@@ -198,7 +213,7 @@ fn safe_step(
     if forecast.dynamics().is_destroyed() {
         return Err("destroyed");
     }
-    Ok(())
+    Ok(current)
 }
 
 #[cfg(test)]

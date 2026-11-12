@@ -13,9 +13,13 @@ struct Motion {
     velocity: [f32; 2],
     steering: f32,
     yaw: f32,
+    dt: f32,
+    skid_retention: f32,
+    pitch_projection: f32,
 }
 impl Motion {
     fn new(ctx: &Context<'_>) -> Option<Self> {
+        let dt = crate::race::LEGACY_UPDATES_PER_SECOND / ctx.hz as f32;
         Some(Self {
             body: ctx.prediction?.body.clone(),
             dynamics: crate::legacy_physics::VehicleDynamics {
@@ -27,9 +31,14 @@ impl Motion {
             velocity: [ctx.me.velocity[0], ctx.me.velocity[2]],
             steering: ctx.me.steering,
             yaw: ctx.me.pose.yaw,
+            dt,
+            skid_retention: libm::powf(0.99, dt),
+            // This local model holds pitch fixed throughout its forecast.
+            pitch_projection: libm::cosf(ctx.me.attitude[1].to_radians()).abs(),
         })
     }
-    fn step(&mut self, ctx: &Context<'_>, control: Input, h: f32, surface: f32) {
+    fn step(&mut self, ctx: &Context<'_>, control: Input, surface: f32) {
+        let h = self.dt;
         // Mad.drive predicts travel before updating tyre velocities with grip.
         // Keep that phase: the new velocity belongs to the following tick.
         for axis in 0..2 {
@@ -63,12 +72,12 @@ impl Motion {
             grip -= yaw_rate.abs() * 4.0;
         }
         if grip < cd.grip {
-            self.dynamics.speed *= libm::powf(0.99, h);
+            self.dynamics.speed *= self.skid_retention;
         }
         grip = (grip * surface).max(cd.minimum_grip) * h;
         let radians = self.yaw.to_radians();
         // Canonical heading already includes the source inverted-pitch half-turn.
-        let pitch = libm::cosf(ctx.me.attitude[1].to_radians()).abs();
+        let pitch = self.pitch_projection;
         let target = [
             -self.dynamics.speed * libm::sinf(radians) * pitch,
             -self.dynamics.speed * libm::cosf(radians) * pitch,
@@ -91,13 +100,7 @@ struct Environment<'a> {
 impl<'a> Environment<'a> {
     fn grip_at(&self, position: [f32; 3]) -> f32 {
         let point = [position[0], -position[2]];
-        // The authored rule uses the last containing material. Search backward
-        // so an overlap can finish without scanning the rest of the window.
-        let skid = self
-            .materials
-            .iter()
-            .rfind(|t| crate::legacy_physics::material_covers(t, point))
-            .map_or(1, |t| t.skid);
+        let skid = crate::legacy_physics::surface_skid(&self.materials, point);
         crate::ai::perception::grip_scale(skid)
     }
     fn new(ctx: &'a Context<'_>, horizon_ms: u16) -> Option<Self> {
@@ -145,7 +148,6 @@ pub(in crate::ai) fn feedback_endpoint(
     let sweep = &environment.sweep;
     let mut motion = Motion::new(ctx)?;
     let mut car = ctx.me.clone();
-    let h = crate::race::LEGACY_UPDATES_PER_SECOND / ctx.hz as f32;
     let mut previous = wheel_points(ctx, &motion);
     let mut passage = ctx
         .track
@@ -160,7 +162,7 @@ pub(in crate::ai) fn feedback_endpoint(
         car.steering = motion.steering;
         car.velocity = [motion.velocity[0], 0.0, motion.velocity[1]];
         let control = crate::ai::planning::clearance::control(&car, driving, plan);
-        motion.step(ctx, control, h, environment.grip_at(motion.position));
+        motion.step(ctx, control, environment.grip_at(motion.position));
         let next = wheel_points(ctx, &motion);
         if previous
             .into_iter()
@@ -360,12 +362,11 @@ fn evaluate(
     let (mut blocked, mut bypassed, mut deviation) = (false, false, 0.0_f64);
     let mut impact_speed = 0.0;
     let mut collected = gate.is_none();
-    let h = crate::race::LEGACY_UPDATES_PER_SECOND / ctx.hz as f32;
     for tick in 0..horizon {
         work.step();
         let old = wheel_points(ctx, &motion);
         let control = plan.take(motion.dynamics.speed, speed_limit);
-        motion.step(ctx, control, h, environment.grip_at(motion.position));
+        motion.step(ctx, control, environment.grip_at(motion.position));
         if plan.brake_first
             && plan.switch_after < horizon
             && tick < plan.switch_after

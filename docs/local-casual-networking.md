@@ -23,6 +23,19 @@ the connection is not the planned user flow. The earlier manual-association
 proposal is superseded. Keep native adapters outside simulation and rollback.
 A desktop game library cannot supply radio capabilities that the OS or driver lacks.
 
+A simpler first UI can use **in-game Wi-Fi scanning and an entered join code**:
+advertise a recognizable game network, show it in Nearby games, request its
+credential in the game and invoke native association. This avoids making
+Bluetooth a prerequisite. Wi-Fi scanning/association permissions and platform
+capabilities still need qualification; it is not implemented yet. BLE discovery
+and credential exchange can be added later for a more automatic flow.
+
+An existing Wi-Fi/Ethernet LAN is also useful and needs no internet. Existing
+casual address-based joining works over ordinary IP; automatic LAN discovery is
+a separate convenience. A direct Ethernet link can provide an offline connection
+between two computers where link-local addressing and interface discovery work;
+more players need a switch or another shared network.
+
 ## Options and platform constraints
 
 | Option | What it supplies | Assessment for our desktop targets |
@@ -91,7 +104,9 @@ rendezvous/relay service.
    On Linux, evaluate a temporary NetworkManager access point through D-Bus. Do
    not persist a reconnecting network profile or leave the radio group behind
    when the session ends.
-2. Advertise a small game/service identity before Wi-Fi association. Windows
+2. For an initial Wi-Fi-only flow, scan game network names in the game and
+   request the join credential there. For automatic discovery/credential exchange,
+   advertise a small game/service identity before Wi-Fi association. Windows
    Wi-Fi Direct discovery may serve compatible devices; cross-platform discovery
    likely needs BLE advertising and scanning. `btleplug` alone is insufficient
    because hosting needs the advertiser/peripheral role too. Select the native

@@ -86,6 +86,22 @@ and [driver v56 run-up qualification](ai-repair-investigation.md#finite-wall-and
 Eight fixed short controls establish zero below-80 exposure. Pace and damage
 remain measured separately; this is specific coverage, not a general race guarantee.
 
+## Tick-spike follow-up
+
+- [x] Capture paced original outliers and compare nine exact state replays,
+  separating simulation-thread CPU from planning-application waits.
+- [x] Attribute contact-proof time between production vehicle updates and
+  post-step safety queries; retain every tick's state-sequence hash.
+- [x] Remove repeated material scans, proof-anchor construction and planar
+  timestep/pitch calculations without changing any decision or physics result.
+- [x] Check source-order material equivalence, the complete 21,600-tick sequence,
+  active AI/repair/power contracts and a clean release full-grid sample.
+- [ ] Profile local planar wall scans and fixed corridor scoring separately.
+- [ ] Qualify remaining instruction/worker-queue outliers on target hardware;
+  the approximately 1 ms whole-tick p99 target remains open.
+
+See [spike attribution](ai-testing.md#contact-proof-spike-attribution-behavior-preserving-optimizations).
+
 ## AI planning/control follow-up, 2026-11-11
 
 - [x] Add original-run planning-batch attribution: queue, per-car lead forecast,

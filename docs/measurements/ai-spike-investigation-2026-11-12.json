@@ -1,0 +1,38 @@
+{
+  "base_commit": "cabfe26",
+  "ai_driver": "v57 (unchanged)",
+  "date": "2026-11-12",
+  "purpose": "attribute tick outliers and remove repeated pure computation without changing decisions",
+  "sequence_ticks_per_stage": 7200,
+  "sequence_hashes": {
+    "before": {
+      "7": "e32f601faa4cbd297e3c8ab2ed2648d4f044f4bcae4cee144bf281c2825650a7",
+      "17": "a1ebaefdec45caa139ab7cc6eb7e27fe0e094dc1d83d2c0074e2e6b78f9e4392",
+      "26": "94177374fe53bba31bd720a6794018dc97814cb2825f2049106e9523a310579f"
+    },
+    "after": {
+      "7": "e32f601faa4cbd297e3c8ab2ed2648d4f044f4bcae4cee144bf281c2825650a7",
+      "17": "a1ebaefdec45caa139ab7cc6eb7e27fe0e094dc1d83d2c0074e2e6b78f9e4392",
+      "26": "94177374fe53bba31bd720a6794018dc97814cb2825f2049106e9523a310579f"
+    }
+  },
+  "validation": {
+    "sim_unit_tests": 543,
+    "active_ai_diagnostics": 34,
+    "urgent_repairs": 18,
+    "below80": "zero in all eight unchanged 45-second controls"
+  },
+  "profiling": {
+    "sampler": "gprofng collect app -p 1 -j off",
+    "workload": "report_full_grid_tick_distribution; untraced primary runs plus separately traced replays",
+    "cpu_samples_are_not_wall_time_claims": true,
+    "sampling_overhead": "Profiler-run frame timings are excluded from before/after comparisons."
+  },
+  "limitations": [
+    "Single cloud host, not a target laptop",
+    "One paired component sample per version; not a statistical speedup claim",
+    "An in-flight final planning batch can contribute incomplete child timing totals",
+    "Tail inventory captures before optimization; outlier timings are not interchangeable with replay timings",
+    "1 ms whole-tick p99 target remains unmet"
+  ]
+}

@@ -1,0 +1,36 @@
+Print limit set to 30
+Functions sorted by metric: Exclusive Total CPU Time
+
+Excl. Total    Incl. Total     Name
+CPU            CPU
+  sec.      %    sec.      %
+16.576 100.00  16.576 100.00   <Total>
+ 4.540  27.39   4.720  28.47   <nfm_sim::legacy_physics::movement::Mad>::advance_motion
+ 2.315  13.97   2.324  14.02   <nfm_sim::ai::perception::GroundSweep>::hit
+ 1.521   9.18   6.018  36.31   nfm_sim::ai::lookahead::planar::evaluate
+ 1.254   7.57   1.254   7.57   <nfm_sim::ai::lookahead::Corridor>::distance::{closure#0}
+ 0.945   5.70   2.341  14.12   <nfm_sim::ai::lookahead::planar::Motion>::step
+ 0.731   4.41   0.731   4.41   libm::math::powf::powf
+ 0.415   2.50   0.415   2.50   <nfm_sim::legacy_physics::movement::Mad>::accelerate_scaled
+ 0.403   2.43   0.403   2.43   libm::math::cosf::cosf
+ 0.365   2.20   0.365   2.20   libm::math::sinf::sinf
+ 0.270   1.63   0.273   1.65   nfm_sim::ai::perception::terrain::navigation::geometry::line_interval
+ 0.259   1.56   0.259   1.56   syscall
+ 0.251   1.51   0.395   2.38   <nfm_sim::ai::perception::terrain::TerrainIndex>::below
+ 0.240   1.45   0.388   2.34   <nfm_sim::ai::perception::terrain::spatial::Cells<usize>>::within
+ 0.185   1.12   0.193   1.16   <nfm_sim::race::Snapshot>::digest
+ 0.181   1.09   0.181   1.09   nfm_sim::ai::motion::estimate_maneuver
+ 0.127   0.77   0.164   0.99   <static>@0x9fc63 (<libc.so.6>)
+ 0.127   0.77   0.158   0.95   nfm_sim::ai::perception::terrain::sample
+ 0.121   0.73   0.307   1.85   <core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::slice::iter::Iter<usize>, <nfm_sim::ai::perception::terrain::navigation::NavigationMap>::ramp_run::{closure#1}>, <nfm_sim::ai::perception::terrain::navigation::NavigationMap>::ramp_run::{closure#2}> as core::iter::traits::iterator::Iterator>::next
+ 0.097   0.59   1.351   8.15   <nfm_sim::ai::lookahead::Corridor>::distance
+ 0.087   0.52   0.087   0.52   <static>@0x161e67 (<libc.so.6>)
+ 0.087   0.52   0.153   0.92   nfm_sim::ai::perception::terrain::wall_clearance_in::<core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<nfm_sim::ai::perception::SweepWall>, <nfm_sim::ai::perception::GroundSweep>::hit::{closure#3}>, <nfm_sim::ai::perception::GroundSweep>::hit::{closure#4}>>::{closure#1}
+ 0.084   0.51   0.519   3.13   <nfm_sim::ai::perception::terrain::navigation::NavigationMap>::ramp_run
+ 0.079   0.48   0.079   0.48   <nfm_sim::ai::checkpoint::Passage>::misses_at
+ 0.077   0.46   0.077   0.46   <nfm_sim::ai::perception::flight::path::Trajectory>::is_clear
+ 0.070   0.42   0.100   0.60   <nfm_sim::ai::perception::route::RouteMap>::project
+ 0.067   0.40   0.422   2.55   <nfm_sim::ai::perception::terrain::TerrainIndex>::with_translation
+ 0.066   0.40   0.365   2.20   <nfm_sim::ai::perception::terrain::navigation::NavigationMap>::wall_candidates
+ 0.066   0.40   0.066   0.40   nfm_sim::ai::perception::terrain::hit_fraction
+ 0.054   0.33   0.101   0.61   free

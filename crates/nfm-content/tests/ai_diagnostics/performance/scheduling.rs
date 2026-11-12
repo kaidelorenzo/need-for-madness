@@ -133,6 +133,9 @@ impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Work {
             "physics_collide" => "physics_collide",
             "planning_application" => "application_wait",
             "ground_route" => "route_search",
+            "clearance" => "contact_clearance",
+            "clearance_physics" => "contact_physics_step",
+            "clearance_safety" => "contact_safety_step",
             "planar_environment" if live => "live_model_environment",
             "planar_environment" => "background_model_environment",
             "planar_candidate" if live => "live_model_candidate",
@@ -178,6 +181,9 @@ fn subscriber(work: Work) -> impl tracing::Subscriber {
                     | "motion_forecast"
                     | "planar_environment"
                     | "planar_candidate"
+                    | "clearance"
+                    | "clearance_physics"
+                    | "clearance_safety"
             )
     })))
 }
@@ -379,4 +385,76 @@ fn distribution(stage: u8, seconds: u32, paced: bool) {
         samples.live_route_searches,
         f64::from(u32::try_from(active_bot_ticks).unwrap()) / 120.0
     );
+}
+
+#[test]
+#[ignore = "contact-proof component attribution with every-tick state comparison; tracing costs are separate from primary timing"]
+fn report_contact_clearance_components() {
+    for stage in [7, 17, 26] {
+        let def = definition(
+            stage,
+            nfm_sim::ai::config::GroundModel::Planar,
+            &CAR_NAMES[..7],
+        );
+        let mut reference = Simulation::from_definition(&def);
+        let expected: Vec<_> = (0..120 * 60)
+            .map(|_| {
+                reference.step([Input::NEUTRAL]);
+                reference.snapshot().digest()
+            })
+            .collect();
+        let work = Work::default();
+        let dispatch = tracing::Dispatch::new(subscriber(work.clone()));
+        let mut replay = Simulation::from_definition(&def);
+        tracing::dispatcher::with_default(&dispatch, || {
+            // The reference run may first register these callsites without a
+            // subscriber. Rebuild before timing and require every component.
+            tracing::callsite::rebuild_interest_cache();
+            for (tick, digest) in expected.iter().enumerate() {
+                replay.step([Input::NEUTRAL]);
+                assert_eq!(
+                    replay.snapshot().digest(),
+                    *digest,
+                    "instrumented stage={stage} tick={tick}"
+                );
+            }
+        });
+        let mut sequence = blake3::Hasher::new();
+        for digest in &expected {
+            sequence.update(&digest.to_le_bytes());
+        }
+        println!(
+            "CONTACT_SEQUENCE stage={stage} ticks={} sequence_hash={} final_digest={:016x}",
+            expected.len(),
+            sequence.finalize(),
+            expected.last().unwrap()
+        );
+        let samples = work.0.lock().unwrap();
+        for phase in [
+            "contact_clearance",
+            "contact_physics_step",
+            "contact_safety_step",
+        ] {
+            {
+                let values = samples
+                    .phases
+                    .get(phase)
+                    .expect("exercise every contact-proof component");
+                let cpu: Duration = samples.cpu.get(phase).into_iter().flatten().sum();
+                let wall: Duration = values.iter().sum();
+                println!(
+                    "CONTACT_COMPONENT stage={stage} phase={phase} samples={} total_wall_ms={:.4} total_cpu_ms={:.4}",
+                    values.len(),
+                    wall.as_secs_f64() * 1000.0,
+                    cpu.as_secs_f64() * 1000.0
+                );
+                report(
+                    stage,
+                    nfm_sim::ai::config::GroundModel::Planar,
+                    phase,
+                    &mut values.clone(),
+                );
+            }
+        }
+    }
 }

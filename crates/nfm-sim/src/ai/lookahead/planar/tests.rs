@@ -45,9 +45,20 @@ fn material_feedback_keeps_the_last_authored_overlap_and_open_boundaries() {
     ] {
         for z in [-2001.0, -500.0, -100.0, 0.0, 100.0, 500.0, 2000.0] {
             for height in [44.0, 2000.0] {
-                let expected = crate::ai::perception::grip_scale(
+                // Independent source-order reference: the last containing
+                // tracker overwrites previous matches, regardless of height.
+                let source_class = track.trackers.iter().fold(1, |skid, t| {
+                    if crate::legacy_physics::material_covers(t, [x, -z]) {
+                        t.skid
+                    } else {
+                        skid
+                    }
+                });
+                assert_eq!(
                     crate::legacy_physics::surface_skid(&track.trackers, [x, -z]),
+                    source_class
                 );
+                let expected = crate::ai::perception::grip_scale(source_class);
                 assert_eq!(
                     environment.grip_at([x, height, z]).to_bits(),
                     expected.to_bits()
@@ -161,12 +172,7 @@ fn compare_lateral_material_motion(track: Track, x: f32, steps: u32) -> usize {
             transitions += 1;
         }
         previous = Some(surface.to_bits());
-        motion.step(
-            &ctx,
-            input(Input::UP),
-            crate::race::LEGACY_UPDATES_PER_SECOND / 120.0,
-            surface,
-        );
+        motion.step(&ctx, input(Input::UP), surface);
         sim.step([input(Input::UP)]);
         let actual = sim.snapshot().cars[0].physics.scx.iter().sum::<f32>() / 4.0;
         assert!(
@@ -217,11 +223,10 @@ fn wheel_actuator_estimate_matches_real_steering_and_release_at_each_rate() {
             race: &start.race,
         };
         let mut estimate = Motion::new(&ctx).unwrap();
-        let h = crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;
         for steering in [Input::LEFT, 0, Input::RIGHT, 0] {
             for _ in 0..hz / 2 {
                 let input = input(Input::UP | steering);
-                estimate.step(&ctx, input, h, 1.);
+                estimate.step(&ctx, input, 1.);
                 sim.step([input]);
                 assert!((estimate.steering - sim.snapshot().cars[0].body.wxz).abs() < 0.0001);
             }
@@ -273,12 +278,7 @@ fn equivalent_half_turn_pose_estimates_motion_in_the_observed_heading_frame() {
         };
         let mut estimate = Motion::new(&ctx).unwrap();
         for _ in 0..30 {
-            estimate.step(
-                &ctx,
-                Input::from_bits(Input::UP).unwrap(),
-                crate::race::LEGACY_UPDATES_PER_SECOND / 120.,
-                1.,
-            );
+            estimate.step(&ctx, Input::from_bits(Input::UP).unwrap(), 1.);
         }
         let direction = if half_turn { 1. } else { -1. };
         assert!(

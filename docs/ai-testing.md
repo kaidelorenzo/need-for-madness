@@ -2043,3 +2043,74 @@ included observer bookkeeping; only wall metrics are compared across variants.
 
 Validation passes 524 simulation tests (including planning readiness and rollback),
 28 AI diagnostic tests, seven navigation tests and strict workspace Clippy.
+
+
+## Contact-proof spike attribution (behavior-preserving optimizations)
+
+Use the original-state tail inventory before interpreting a whole-grid maximum:
+
+```sh
+cargo test --release -p nfm-content --test ai_diagnostics \
+  performance::scheduling::capture::report_tail_inventory -- --ignored --exact --nocapture
+```
+
+It captures the three largest whole-tick and thread-CPU samples on each of stages
+7/17/26 during paced one-minute runs, then replays each retained before/after
+snapshot nine times. A slow original tick that replays quickly is different from
+a consistently expensive decision. The sampled Stage 26 frame 4476 spent about
+14 ms waiting for a planning batch while using only 0.03 ms of simulation-thread
+CPU in that wait; it was not 14 ms of synchronous steering computation.
+
+The new component diagnostic separately measures contact-proof physics steps and
+post-step safety queries. It compares all 7,200 tick-state digests to an untraced
+reference on each of those three stages, and prints a BLAKE3 hash of the complete
+sequence for comparisons across builds:
+
+```sh
+cargo test --release -p nfm-content --test ai_diagnostics \
+  performance::scheduling::report_contact_clearance_components -- --ignored --exact --nocapture
+```
+
+The diagnostic rebuilds tracing callsite interest before the observed replay and
+requires samples from every component; initial untraced registration must not
+silently omit a component. Background work can still be in flight at the final
+tick, so component totals are an attribution sample, not an exact end-of-batch
+work-count contract. Per-step tracing overhead is included in this diagnostic;
+use the untraced full-grid distribution for performance claims.
+
+Baseline contact-proof CPU is mostly vehicle integration (approximately 75–87%
+in these samples), rather than the final swept-wall queries. Whole-grid 1 ms
+clock sampling with the available GNU profiler also identifies substantial work
+in planar wall scans and corridor distance scoring. Profiling requires no game
+settings or dependencies:
+
+```sh
+gprofng collect app -p 1 -j off -o /tmp/nfm-ai.er \
+  target/release/deps/ai_diagnostics-<build hash> \
+  performance::report_full_grid_tick_distribution --ignored --exact --nocapture
+gprofng display text -limit 30 -functions /tmp/nfm-ai.er
+```
+
+The same-state optimizations are deliberately narrow: source material lookup
+searches backward for the last containing tracker, sharing that rule with planar
+prediction; contact proofs reuse the previous step's ending anchors; the planar
+model computes timestep retention and fixed pitch projection once per candidate.
+There is no new approximation, physics coefficient, proof horizon, cache lifetime,
+planning cadence or rollback state. Future local-wall and corridor-score changes
+need separate equivalence checks. The existing 1 ms p99 goal remains open.
+
+
+The [paired component sample](measurements/ai-contact-components-2026-11-12.csv)
+retains identical complete sequence hashes on all three tracks. Parent proof CPU
+changes from 515/961/1,111 ms to 499/902/1,088 ms across those runs; the sample
+is too small and noisy to establish a general speedup. See
+[metadata and sequence hashes](measurements/ai-spike-investigation-2026-11-12.json).
+The [sampled CPU table](measurements/ai-cpu-sample-2026-11-12.txt) predates the
+planar constant hoist; it puts about 27% exclusive CPU in vehicle movement,
+14% in planar wall-window scans and 8% inclusive in corridor distance evaluation.
+
+The final [untraced full-grid sample](measurements/ai-full-grid-2026-11-12.csv)
+records p99 of 1.00/1.89/2.09/3.70 ms on stages 1/7/17/26, with a largest single
+tick of 59.66 ms. This does not demonstrate that intermittent spikes are solved.
+All 543 simulation unit tests, 34 active AI scenarios, 18 urgent repairs, eight
+unchanged zero-below-80% controls and strict simulation/content Clippy pass.

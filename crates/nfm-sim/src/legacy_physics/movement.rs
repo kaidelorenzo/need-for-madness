@@ -232,13 +232,12 @@ pub struct Tracker {
 /// it is not the supporting plane. Shared with read-only AI observations.
 /// [Mad.drive](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L690).
 pub(crate) fn surface_skid(trackers: &[Tracker], position: [f32; 2]) -> u8 {
-    let mut skid = 1;
-    for t in trackers {
-        if material_covers(t, position) {
-            skid = t.skid;
-        }
-    }
-    skid
+    // Java overwrites the class on each match. Reverse search returns the
+    // same last authored match without visiting the earlier trackers.
+    trackers
+        .iter()
+        .rfind(|t| material_covers(t, position))
+        .map_or(1, |t| t.skid)
 }
 
 pub(crate) fn material_covers(t: &Tracker, position: [f32; 2]) -> bool {
