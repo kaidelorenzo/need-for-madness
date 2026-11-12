@@ -271,3 +271,74 @@ fn recorded_garden_run_up_takes_the_ramp_and_banks_power_through_rollback() {
     );
     assert!(replay.state.rollbacks > 0);
 }
+
+#[test]
+#[ignore = "Garden damage attribution by motion phase; no handling or reward targets"]
+fn report_garden_damage_phases() {
+    for hz in [21, 120] {
+        for model in ["2000tornados", "leadoxide"] {
+            let def = definition(17, model, hz);
+            let index = nfm_sim::ai::perception::TrackIndex::new(def.track());
+            let mut sim = Simulation::from_definition(&def);
+            let mut previous = sim.snapshot();
+            let mut last_contact = 0;
+            for tick in 0..hz * 45 {
+                sim.step([Input::NEUTRAL]);
+                let snapshot = sim.snapshot();
+                let car = &snapshot.cars[1];
+                let before = &previous.cars[1];
+                let grounded = car.physics.wtouch || car.physics.mtouch;
+                let was_grounded = before.physics.wtouch || before.physics.mtouch;
+                let damage = car.physics.hitmag - before.physics.hitmag;
+                if grounded {
+                    last_contact = tick;
+                }
+                if damage > 0 {
+                    let phase = match (was_grounded, grounded) {
+                        (true, true) => "supported",
+                        (true, false) => "takeoff",
+                        (false, true) => "touchdown",
+                        (false, false) => "unsupported",
+                    };
+                    // Cached AI observations still describe this tick's start.
+                    // Read completed physics without advancing the forecast.
+                    let forecast = sim.forecast(nfm_sim::race::PlayerId(1)).unwrap();
+                    let physics = forecast.dynamics();
+                    let position = forecast.position();
+                    // Inspection window only; not a collision or AI safety margin.
+                    let nearby: Vec<_> = def
+                        .track()
+                        .trackers
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, t)| {
+                            (f64::from(t.x) - f64::from(position[0])).abs()
+                                < f64::from(t.radx) + 300.0
+                                && (-f64::from(t.z) - f64::from(position[2])).abs()
+                                    < f64::from(t.radz) + 300.0
+                        })
+                        .collect();
+                    println!(
+                        "DAMAGE_GEOMETRY hz={hz} model={model} tick={tick} below={:?} nearby={nearby:?}",
+                        index.view(def.track()).surface_below(position)
+                    );
+                    println!(
+                        "DAMAGE_PHASE hz={hz} model={model} tick={tick} delta={damage} total={} phase={phase} wall={} since_contact={} pos={:?} attitude={:?} rate={:?} velocity={:?} previous_attitude={:?} previous_controller={:?} previous_objective={:?} stunt={:?}",
+                        car.physics.hitmag,
+                        forecast.wall_contact(),
+                        tick - last_contact,
+                        car.world_pose().position,
+                        [-physics.pxy, physics.pzy],
+                        [physics.lcomp - physics.rcomp, physics.dcomp - physics.ucomp],
+                        nfm_sim::world::velocity(physics.motion_velocity()),
+                        [-before.physics.pxy, before.physics.pzy],
+                        before.ai.as_ref().unwrap().controller(),
+                        before.ai.as_ref().unwrap().objective(),
+                        before.physics.stunt_progress()
+                    );
+                }
+                previous = snapshot;
+            }
+        }
+    }
+}

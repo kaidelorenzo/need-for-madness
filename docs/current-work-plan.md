@@ -1,5 +1,19 @@
 # Current implementation plan
 
+## Nearby offline casual networking
+
+- [x] Clarify scope: nearby devices without internet or an existing router.
+- [x] Compare device-hosted Wi-Fi, native Wi-Fi Direct, 802.11s, Apple nearby
+  sessions and Google Nearby against Windows/Linux/macOS support.
+- [x] Document discovery/transport boundaries, bandwidth/airtime and the difference
+  between application host migration and losing the physical access point.
+- [ ] Qualify an offline Windows/Linux access point with all three client platforms.
+- [ ] Add automatic public-room discovery after selecting the connection flow.
+- [ ] Consider native automatic network creation/joining after hardware qualification.
+
+See [nearby offline networking](local-casual-networking.md). This is research;
+no radio-management dependency or transport change has been added.
+
 ## Repair and power reliability
 
 - [x] Re-evaluate damaged racers on real tracks, separating repair admission,
@@ -34,6 +48,10 @@
 - [x] Preserve driving intent in checked plans: race guidance may preview corners
   while requiring checkpoint collection; resource approaches must reach their
   launch crest before turning toward the onward target.
+- [x] Attribute the eight-case matrix's Garden damage increments to completed
+  tick states; every measured increment coincides with wall contact.
+- [ ] Reduce airborne impacts to short corridor cases, preserving required gate
+  collection while composing obstacle clearance with stunt/landing control.
 - [ ] Investigate the remaining pace/damage tradeoffs in broader Garden runs.
   Power maintenance is now above 80% in all eight fixed cases; that does not
   establish reliable high-speed landings and repairs in every race state.

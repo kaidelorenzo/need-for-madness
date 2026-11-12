@@ -1,0 +1,140 @@
+# Nearby multiplayer without internet
+
+Research date: 2026-11-12. This is a design assessment, not an implemented
+wireless connection or discovery feature. The goal is nearby Windows, Linux and
+macOS computers playing a casual P2P race without internet or an existing router.
+
+## Recommended starting point
+
+One computer creates a normal local Wi-Fi network; the other players join it.
+The game discovers the casual lobby on that network and uses the existing TCP
+lobby/content setup and UDP/GGRS input mesh. No dedicated game server, external
+rendezvous service, internet route or NAT traversal service is required.
+
+This creates a LAN locally; it does not require the players to arrive on the same
+LAN. It is a one-hop Wi-Fi group, not a multi-hop radio mesh. Players beyond the
+host radio's range do not gain connectivity merely because another player is
+between them and the host.
+
+Initially, joining/creating Wi-Fi would use operating-system settings. Automatic
+creation and joining can follow behind platform adapters after testing real
+hardware. Keep those adapters outside simulation and rollback. A desktop game
+library cannot supply radio capabilities that the OS or Wi-Fi driver lacks.
+
+## Options and platform constraints
+
+| Option | What it supplies | Assessment for our desktop targets |
+| --- | --- | --- |
+| Device-hosted Wi-Fi access point | Ordinary IP connectivity to nearby clients | Best interoperable starting point. Windows Wi-Fi Direct legacy mode can advertise an SSID/password; NetworkManager can create a Linux hotspot. Both need compatible drivers. Windows, Linux and Mac computers can join an ordinary compatible Wi-Fi network. Creating an offline network from a Mac requires separate capability testing; do not promise symmetric hosting support. |
+| Native Wi-Fi Direct | Nearby discovery and a negotiated group, without a router | Windows has public APIs; Linux support depends on its networking stack and driver. This is not a portable API across our three targets. Windows legacy mode is useful because a Mac can join as an ordinary Wi-Fi client. A Wi-Fi Direct group is not automatically an 802.11s mesh. |
+| Linux 802.11s | Actual multi-hop layer-2 radio mesh | Linux has mesh support, subject to driver capabilities. Not a portable stock Windows/macOS game feature. Requires more radio/network administration than discovering a game. |
+| Apple Multipeer Connectivity | Apple nearby sessions, with reliable and unreliable data modes | Worth a future Apple-only adapter, but does not supply a Windows/Linux implementation of the same radio protocol. Its native peer limits also need to be checked independently of the game's capacity. |
+| Open Wireless Link (AWDL) | Reverse-engineered Apple ad hoc radio networking | The project is unmaintained and requires active monitor-mode/frame-injection hardware, privileged access and native dependencies. Its documented platforms are Linux/macOS, not Windows. Useful research, unsuitable as our default shipping dependency. |
+| Google Nearby Connections | Discovery, connection and transport-medium negotiation | Its published desktop matrix says Linux has no mediums implemented and macOS supports Wi-Fi LAN only. Not a ready-made cross-platform offline-radio solution. It describes its payload connection as reliable; do not assume it exposes the unordered unreliable transport needed for inputs. |
+| Bluetooth/BLE | Nearby advertisement and limited data links | Potentially useful for finding a host before Wi-Fi association. Does not itself create an IP mesh; not the first choice for many-player racing and custom music transfer. For example, `btleplug` supports central mode only, so it does not by itself implement the advertising/peripheral half of symmetric discovery. |
+| Wi-Fi Aware/NAN | A standards-based nearby discovery/data-path approach | A future candidate, but requires a verified desktop OS, public-API, hardware and interoperability matrix. Do not infer support across all our desktops from Android or newer Apple-device support. |
+
+Iroh, WebRTC/Matchbox and libp2p solve transport/discovery problems on top of
+available connectivity. They do not make disconnected laptop Wi-Fi interfaces
+form a local wireless network. Internet signaling, STUN and relay infrastructure
+are unnecessary for the proposed offline access-point setup.
+
+## Discovery and code boundaries
+
+Discovery starts **after IP connectivity exists**. mDNS/DNS-SD is a good fit:
+`mdns-sd` advertises Windows/Linux/macOS and IPv4/IPv6 support, has a safe Rust
+API, and offers synchronous/asynchronous channel reception without requiring an
+async runtime. Internally it owns a daemon thread; account for that when deciding
+on integration rather than describing it as a Tokio-native task.
+
+Proposed flow:
+
+1. The host creates a casual room using the current lobby implementation.
+2. A discovery adapter advertises the public room's existing TCP setup endpoint
+   and a small protocol/version/name/capacity record. For example, a game-owned
+   `_nfm._tcp.local.` service. Private rooms remain unlisted.
+3. Nearby clients browse services, then use the existing join/spectate flow.
+   A discovery result is only a connection hint; the normal handshake validates
+   settings, membership and content. Do not transfer assets through TXT records.
+4. The host distributes the peer roster and agreed race definition. Players
+   exchange UDP input packets directly using the existing casual socket.
+5. Discovery entries are removed on room closure and expire when a host vanishes.
+   Interface changes must remove stale addresses. Preserve manual address entry
+   when multicast is blocked or unavailable.
+
+Existing integration points are `nfm-net/src/lobby.rs`,
+`nfm-net/src/casual/setup` and `nfm-net/src/transport.rs`. GGRS already addresses
+peers by roster slot through `NonBlockingSocket<u8>`; adding discovery does not
+require changing deterministic simulation, AI timing or rollback semantics.
+Platform Wi-Fi management would have a separate safe interface from discovery;
+any necessary native unsafe bindings belong in a dedicated boundary crate.
+Avoid adding a general transport framework merely to list nearby rooms.
+
+Before starting, every pair of players needs working UDP connectivity. An access
+point with client isolation can allow everyone to reach the host while blocking
+player-to-player traffic. Real-device testing must include that check. Firewall
+permissions can separately affect TCP setup, UDP race inputs and multicast
+service discovery.
+
+The **Wi-Fi access-point owner** and **room control host** are distinct roles.
+Existing majority-based room-host migration cannot move an OS-created Wi-Fi
+network. If the access-point device leaves or sleeps, clients may lose all radio
+connectivity and need to join a new network. Do not promise seamless recovery of
+that physical failure from the current application-level host election.
+
+## Bandwidth and latency
+
+A full input mesh has `n*(n-1)/2` peer pairs. Per-player transmit traffic grows
+with `n-1`; total room traffic grows with `n*(n-1)`. The supported simulation
+roster size is not a claim that a particular laptop access point can sustain
+that many wireless clients.
+
+For an **illustrative eight-player** room, assuming one 100-byte UDP/IP packet
+to each peer 120 times per second:
+
+- Each player sends 84 kB/s and receives another 84 kB/s.
+- The room sends 672 kB/s total, approximately 5.38 Mbit/s before Wi-Fi overhead.
+- There are 28 peer pairs and 6,720 directed packets per second.
+
+These are assumptions, not measurements of our GGRS transport. Compression,
+redundancy, batching, spectators and actual send frequency change the result.
+Physics tick rate and network send frequency are separate quantities. Small-packet
+airtime, MAC acknowledgments, interference and power-saving behavior matter as
+much as payload throughput. With a conventional access point, traffic between
+two wireless clients usually consumes both an uplink and a downlink transmission.
+It remains casual P2P at the game layer; it is not a direct radio link per pair.
+A true multi-hop radio mesh would add forwarding airtime and jitter for each hop.
+
+Custom music/track/car transfers can dwarf input traffic. Reuse the existing
+content hashes, owner-selected transfer and cache. Complete initial content
+synchronization before the race; measure and constrain transfers to late joiners
+so they do not monopolize the radio during racing. Discovery should advertise a
+small room record, not all peer state or game inputs.
+
+## Qualification before calling this supported
+
+Use one Windows and one Linux offline host, with Windows, Linux and macOS clients.
+Disconnect any internet/upstream link. Verify association, TCP lobby setup,
+public/private room visibility, every-pair UDP reachability, content transfer,
+start, spectate/rejoin and host migration. Repeat after sleep/interface changes
+and with firewall rules enabled. Measure actual packet sizes/rates, per-peer RTT,
+jitter, loss and rollback stalls with several physical clients, both with and
+without content downloads. Check host radio capacity and client isolation.
+
+The cloud workspace can test discovery/socket logic but cannot establish Wi-Fi
+chipset interoperability or real shared-channel latency. Those require physical
+machines. Start with an OS-created access point and automatic room discovery;
+only add automatic radio management after the underlying combination works.
+
+## Primary sources reviewed
+
+- [Microsoft Wi-Fi Direct sample](https://github.com/microsoft/Windows-universal-samples/tree/main/Samples/WiFiDirect): advertisement, pairing, legacy SSID/password mode, TCP/UDP use and driver requirements.
+- [NetworkManager nmcli reference source](https://github.com/NetworkManager/NetworkManager/blob/main/man/nmcli.xml): `device wifi hotspot` and joining an SSID. Prefer secure WPA-capable hardware; the source also describes legacy security fallbacks.
+- [Linux mac80211 mesh implementation](https://github.com/torvalds/linux/blob/master/net/mac80211/mesh.h): mesh peer/link/path machinery; not a Windows/macOS API.
+- [Apple MCSession public header](https://github.com/phracker/MacOSX-SDKs/blob/master/MacOSX11.3.sdk/System/Library/Frameworks/MultipeerConnectivity.framework/Versions/A/Headers/MCSession.h): native session interface, reliable/unreliable delivery and native peer limits. This is a historical public SDK snapshot, not proof of current radio interoperability.
+- [Google Nearby Connections platform matrix](https://github.com/google/nearby/blob/main/connections/README.md): Linux/macOS limitations and medium negotiation.
+- [Rust mdns-sd](https://github.com/keepsimple1/mdns-sd): supported platforms, IP versions and daemon/channel architecture.
+- [Open Wireless Link](https://github.com/seemoo-lab/owl): AWDL research implementation, maintenance status and hardware/privilege requirements.
+- [Rust btleplug](https://github.com/deviceplug/btleplug): cross-platform Bluetooth LE API and platform limitations.
+
+Sources describe capabilities; none replaces a cross-platform physical-device test.

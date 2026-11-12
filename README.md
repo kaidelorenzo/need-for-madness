@@ -93,7 +93,9 @@ Peer-to-peer hosts need a reachable TCP/UDP port, with UDP connectivity
 between every pair of players. Dedicated server mode requires reaching the server
 on its directory TCP port and the room's TCP/UDP port. Sharing peer IPs does not provide automatic NAT
 traversal or a relay.
-LANs, routed networks and VPNs are the straightforward casual setup. Config-based
+LANs, routed networks and VPNs are the straightforward casual setup. For nearby play without
+internet or a router, see the [offline wireless design assessment](docs/local-casual-networking.md).
+Automatic nearby-room discovery and Wi-Fi network creation are not implemented yet. Config-based
 launches remain available; existing configured headless servers use their direct
 race-joining path rather than the interactive lobby protocol.
 

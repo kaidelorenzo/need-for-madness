@@ -518,3 +518,48 @@ stage) records whole-tick p99 of 0.82/1.56/3.02/3.34 ms on stages 1/7/17/26.
 Instrumented replay preserves exact state. Minimum active bots are 6/5/3/5;
 these are not all-survivor timing comparisons. The 1 ms performance goal remains
 open. Clearance qualification dominates the slowest cases, not material lookup.
+
+
+## Garden wall-contact attribution, 2026-11-12
+
+The next investigation separates obstacle clearance from power maintenance.
+`report_garden_damage_phases` repeats the same driver-v56, seed-0, 45-second
+Garden scenarios with one parked human and one advanced racer. It reports each
+positive damage increment with the completed tick's wall-contact flag, physical
+pose, actuator rates, velocity and preceding AI objective/controller. The support
+latches distinguish reporting phases only: an unset support latch is not proof
+that the car did not touch terrain.
+
+| Rate | Car | Total damage | Increments coinciding with wall contact |
+| --- | --- | --- | --- |
+| 21 Hz | Tornado Shark | 1,025 | 1,025 |
+| 21 Hz | Lead Oxide | 3,998 | 3,998 |
+| 120 Hz | Tornado Shark | 1,739 | 1,739 |
+| 120 Hz | Lead Oxide | 2,333 | 2,333 |
+
+The nearby source geometry includes raised side walls and overhead structures on
+jump approaches. This supports investigating the airborne clearance corridor;
+it does not establish a physics defect, nor prove the same cause for other tracks
+or traffic. Inspect completed physics through `Simulation::forecast` without
+advancing it. The cached `ai_observations()` after `step` still represents the
+observation used at that tick's start and must not be labeled as post-contact
+state.
+
+An unshipped candidate composed balanced Up+Down lift with ongoing roll commands,
+rather than canceling the scoring maneuver when requesting clearance. At 21 Hz,
+Lead's damage decreased from 3,998 to 835, but Tornado's power/progress worsened
+(7.2% below 80%, three checkpoints instead of four). The four 120 Hz outcomes
+were unchanged because the candidate did not intervene in those states. These
+results are evidence about the candidate's scope, not grounds to tune a damage
+score or assume it is fundamentally incorrect. Production remains driver v56.
+
+Next, reduce individual impacts to short flight scenarios, identify the first
+unsafe control, and require the same prospective path to satisfy both obstacle
+clearance and the real next checkpoint opening. A fixed-pose translation estimate
+must not be treated as a complete roll/pitch forecast. Do not add another broad
+full-physics search grid to compensate for missing corridor constraints. Retain
+actual landing rewards, repairs and rollback tests when evaluating a replacement.
+
+```sh
+cargo test -p nfm-content --test ai_diagnostics report_garden_damage_phases -- --ignored --nocapture
+```
