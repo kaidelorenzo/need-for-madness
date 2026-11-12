@@ -10,6 +10,7 @@ use crate::{
 };
 use bevy_ecs::prelude::*;
 pub use flight::FlightApproach;
+pub(super) use flight::{Trajectory, translation};
 pub use route::{RoadAhead, RoutePosition};
 pub use terrain::{
     GroundRoute, Landing, Launch, NavigationMap, RampFeature, RampJump, RouteError, SupportPatch,

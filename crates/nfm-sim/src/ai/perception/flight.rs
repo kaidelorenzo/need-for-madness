@@ -4,7 +4,7 @@
 mod path;
 use super::Observation;
 use crate::input::Input;
-pub(super) use path::Trajectory;
+pub(in crate::ai) use path::Trajectory;
 
 /// Closest predicted body-center approach to a point in canonical coordinates.
 /// This is a short fixed-pose ballistic estimate, not a collision-free path.
@@ -137,7 +137,7 @@ fn closest(
     }
 }
 
-pub(super) fn translation(car: &Observation, input: Input) -> [f32; 3] {
+pub(in crate::ai) fn translation(car: &Observation, input: Input) -> [f32; 3] {
     if !input.pressed(Input::HANDBRAKE) {
         return [0.; 3];
     }

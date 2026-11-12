@@ -18,9 +18,13 @@
   sessions and Google Nearby against Windows/Linux/macOS support.
 - [x] Document discovery/transport boundaries, bandwidth/airtime and the difference
   between application host migration and losing the physical access point.
-- [ ] Qualify an offline Windows/Linux access point with all three client platforms.
-- [ ] Add automatic public-room discovery after selecting the connection flow.
-- [ ] Consider native automatic network creation/joining after hardware qualification.
+- [x] Require entirely in-game creation, discovery and joining; manual system
+  settings are not the product flow. OS permission/pairing prompts are permitted.
+- [ ] Qualify native Windows/Linux network creation and all three client association
+  paths, including cancellation and restoration of the previous connection.
+- [ ] Select discovery supporting both advertising and scanning before association.
+- [ ] Integrate native setup/discovery with the existing casual lobby and verify
+  physical-device interoperability; automatic Mac hosting remains unqualified.
 
 See [nearby offline networking](local-casual-networking.md). This is research;
 no radio-management dependency or transport change has been added.
@@ -64,6 +68,10 @@ no radio-management dependency or transport change has been added.
 - [x] Replay all eleven Garden impacts with recorded controls, matching complete
   body/dynamics before ablation; identify the responsible ramp, spikes, rails or
   checkpoint support by removing one tracker per counterfactual.
+- [x] Preserve the planner's lift and selected control window when installing
+  a stunt; test actual controls and verify the old handoff fails the regression.
+- [x] Qualify brief airborne corrections against actual gate openings, including
+  input release and diagonal incoming routes, without vehicle rollouts.
 - [ ] Reduce airborne impacts to short corridor cases, preserving required gate
   collection while composing obstacle clearance with stunt/landing control.
 - [ ] Investigate the remaining pace/damage tradeoffs in broader Garden runs.
@@ -73,7 +81,8 @@ no radio-management dependency or transport change has been added.
   Zero avoidable time below 80% is the target; genuinely long gaps between usable
   jumps are an explicit exception, not missed run-ups or insufficient tricks.
 
-See [driver v56 run-up qualification](ai-repair-investigation.md#finite-wall-and-forecast-control-qualification-driver-v56).
+See [driver v57 handoff qualification](ai-repair-investigation.md#airborne-plan-handoff-and-checkpoint-corrections-driver-v57)
+and [driver v56 run-up qualification](ai-repair-investigation.md#finite-wall-and-forecast-control-qualification-driver-v56).
 Eight fixed short controls establish zero below-80 exposure. Pace and damage
 remain measured separately; this is specific coverage, not a general race guarantee.
 

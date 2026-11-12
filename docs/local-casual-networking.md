@@ -16,10 +16,12 @@ LAN. It is a one-hop Wi-Fi group, not a multi-hop radio mesh. Players beyond the
 host radio's range do not gain connectivity merely because another player is
 between them and the host.
 
-Initially, joining/creating Wi-Fi would use operating-system settings. Automatic
-creation and joining can follow behind platform adapters after testing real
-hardware. Keep those adapters outside simulation and rollback. A desktop game
-library cannot supply radio capabilities that the OS or Wi-Fi driver lacks.
+The required product flow is entirely in-game: create, discover, select and join
+a nearby room. Do not send players to operating-system settings to create or join
+Wi-Fi. Native OS permission/pairing dialogs are acceptable; manually configuring
+the connection is not the planned user flow. The earlier manual-association
+proposal is superseded. Keep native adapters outside simulation and rollback.
+A desktop game library cannot supply radio capabilities that the OS or driver lacks.
 
 ## Options and platform constraints
 
@@ -78,9 +80,46 @@ Bluetooth needs three separate evaluations:
 
 The practical combination worth prototyping is Bluetooth for nearby discovery
 if needed, Wi-Fi Direct/legacy Wi-Fi for data, and the existing casual game protocol
-above that. Start with Wi-Fi room discovery after manual association because it
-qualifies the data path without first committing to a cross-platform Bluetooth
-advertiser. Nothing here requires an internet rendezvous/relay service.
+above that. This requires both native network management and discovery before
+association, not merely an mDNS browser. Nothing here requires an internet
+rendezvous/relay service.
+
+## Entirely in-game connection flow
+
+1. **Host nearby game** queries native radio capabilities and requests permissions.
+   On Windows, evaluate Wi-Fi Direct group creation with legacy Wi-Fi compatibility.
+   On Linux, evaluate a temporary NetworkManager access point through D-Bus. Do
+   not persist a reconnecting network profile or leave the radio group behind
+   when the session ends.
+2. Advertise a small game/service identity before Wi-Fi association. Windows
+   Wi-Fi Direct discovery may serve compatible devices; cross-platform discovery
+   likely needs BLE advertising and scanning. `btleplug` alone is insufficient
+   because hosting needs the advertiser/peripheral role too. Select the native
+   adapter/library only after verifying both roles on each target.
+3. **Nearby games** discovers hosts inside the game. Selecting one establishes a
+   control connection and negotiates the Wi-Fi group credentials, then invokes
+   the native association API. Room privacy and explicit joining still apply;
+   network credentials do not belong in a public advertisement.
+4. Once the IP link is ready, open the existing casual lobby and transfer the
+   agreed settings/content. Verify every-pair UDP connectivity before racing.
+   Expose progress, permission denial, unsupported hardware, cancellation and
+   retry in the game, rather than leaving a generic connection screen spinning.
+5. Leaving or canceling closes discovery and temporary radio resources and
+   restores the previous connection where the OS API permits. A native network
+   owner failure remains distinct from room-host migration.
+
+Windows/Linux hosting with Mac clients is the first interoperability candidate.
+Mac clients require native discovery plus association (evaluate CoreWLAN for the
+Wi-Fi step). Fully automatic Mac hosting still lacks a qualified cross-platform
+public-API path in this research; do not present that capability as implemented.
+Apple-only nearby sessions may be an alternative, but do not by themselves solve
+Windows/Linux interoperability. Permission, capability and restoration behavior
+must be checked on real OS/hardware combinations.
+
+Implement these as actual platform I/O adapters, with safe native boundaries and
+runtime-neutral orchestration. Do not add unused abstraction crates or pretend
+that an unimplemented adapter creates connectivity. Current code still has no
+nearby radio-management/discovery feature.
 
 ## Discovery and code boundaries
 
@@ -166,8 +205,10 @@ without content downloads. Check host radio capacity and client isolation.
 
 The cloud workspace can test discovery/socket logic but cannot establish Wi-Fi
 chipset interoperability or real shared-channel latency. Those require physical
-machines. Start with an OS-created access point and automatic room discovery;
-only add automatic radio management after the underlying combination works.
+machines. The shipped experience must use native in-game network setup and discovery;
+qualify native association/discovery on actual devices before exposing the nearby
+mode as supported. Manual OS configuration may help developers diagnose hardware,
+but is not an acceptable substitute for the in-game feature.
 
 ## Primary sources reviewed
 

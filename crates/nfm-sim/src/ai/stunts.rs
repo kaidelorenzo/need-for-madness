@@ -6,6 +6,8 @@ mod lift;
 mod navigation;
 mod obstacles;
 pub(super) mod route;
+#[cfg(test)]
+mod tests;
 use super::{
     Context, DriveGoal,
     config::{Maneuver, Stunts},
@@ -526,6 +528,11 @@ impl StuntMemory {
                 _ => {
                     if let Some(maneuver) = planned.maneuver {
                         self.begin(ctx, config, maneuver, config.max_maneuver_ms);
+                        // Lift and rotation duration belong to the same plan.
+                        // Installing only the maneuver can remove the airtime
+                        // on which the planner's rotation estimate depended.
+                        self.lift = planned.lift;
+                        self.remaining = planned.remaining;
                         self.flight = FlightState::Committed {
                             damage: ctx.prediction.map_or(0, |source| source.dynamics.hitmag),
                         };

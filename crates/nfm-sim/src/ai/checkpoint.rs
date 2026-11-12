@@ -93,6 +93,47 @@ fn final_approach(ctx: &Context<'_>, position: [f32; 3], gate: &Checkpoint) -> b
     point[0] == gate.x && point[2] == gate.z
 }
 
+/// A short translation correction must not carry the car outside a required
+/// gate's actual opening. Other circuit legs may cross its plane legitimately.
+pub(super) fn flight_is_preserved(
+    ctx: &Context<'_>,
+    goal: super::GoalKind,
+    input: crate::input::Input,
+    hold: f32,
+    horizon: f32,
+) -> bool {
+    if !matches!(goal, super::GoalKind::Race | super::GoalKind::Power(_)) {
+        return true;
+    }
+    let path = super::perception::Trajectory::new(
+        ctx.me.position,
+        ctx.me.velocity,
+        super::perception::translation(ctx.me, input),
+        hold,
+    );
+    let Some(gate) = ctx.track.next_checkpoint(ctx.progress) else {
+        return true;
+    };
+    let point = [gate.x as f32, 0.0, -gate.z as f32];
+    // Collection uses the checkpoint's actual axis-aligned plane. The route's
+    // incoming direction can be diagonal and is only guidance.
+    let normal = match gate.axis {
+        Axis::X => [1.0, 0.0, 0.0],
+        Axis::Z => [0.0, 0.0, 1.0],
+    };
+    for position in path.crossings(point, normal, horizon).into_iter().flatten() {
+        if !ctx.track.racing_route().is_empty() && !final_approach(ctx, position, gate) {
+            continue;
+        }
+        // Once collected, a later return across the same plane is irrelevant.
+        return crate::rules::checkpoint_opening_contains(
+            [position[0], 250.0 - position[1], -position[2]],
+            gate,
+        );
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +157,106 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn brief_airborne_corrections_preserve_the_required_gate_opening() {
+        let mut sim = Simulation::default();
+        sim.step([Input::NEUTRAL; 2]);
+        let state = sim.snapshot();
+        let mut me = sim.ai_observations()[0].clone();
+        me.position = [600.0, 700.0, 0.0];
+        me.velocity = [0.0, 0.0, -100.0];
+        me.attitude = [0.0; 2];
+        me.pose.yaw = 0.0;
+        me.handling.airc = 80;
+        let track = Track {
+            checkpoints: vec![Checkpoint {
+                x: 0,
+                y: 250,
+                z: 500,
+                axis: Axis::Z,
+            }],
+            trackers: vec![],
+            ..Track::default()
+        };
+        let index = TrackIndex::new(&track);
+        let progress = Progress::default();
+        let ctx = Context {
+            planning_lead: 0,
+            prediction: None,
+            me: &me,
+            cars: &[],
+            track: &track,
+            index: &index,
+            progress: &progress,
+            race: &state.race,
+            hz: 120,
+        };
+        let preserved = |kind, buttons, hold| {
+            flight_is_preserved(
+                &ctx,
+                kind,
+                super::super::input(Input::HANDBRAKE | buttons),
+                hold,
+                1.0,
+            )
+        };
+        assert!(preserved(super::super::GoalKind::Race, 0, 0.0));
+        assert!(
+            !preserved(super::super::GoalKind::Race, Input::UP | Input::DOWN, 0.3),
+            "lift can overfly a gate"
+        );
+        assert!(
+            preserved(super::super::GoalKind::Race, Input::UP | Input::DOWN, 0.02),
+            "a brief hold can still fit"
+        );
+        assert!(
+            !preserved(super::super::GoalKind::Race, Input::RIGHT, 0.5),
+            "lateral translation can miss a gate"
+        );
+        assert!(
+            preserved(super::super::GoalKind::Race, Input::LEFT, 0.5),
+            "a correction into the opening remains available"
+        );
+        assert!(
+            preserved(
+                super::super::GoalKind::Repair(0),
+                Input::UP | Input::DOWN,
+                0.3
+            ),
+            "a repair interception has its own target"
+        );
+        let mut high = me.clone();
+        high.position[1] = 1000.0;
+        let mut diagonal = track.clone();
+        diagonal.route = vec![
+            RoutePoint {
+                position: [-1000, 250, 0],
+                kind: 0,
+            },
+            RoutePoint {
+                position: [0, 250, 500],
+                kind: 1,
+            },
+        ];
+        let diagonal_index = TrackIndex::new(&diagonal);
+        let diagonal_ctx = Context {
+            me: &high,
+            track: &diagonal,
+            index: &diagonal_index,
+            ..ctx
+        };
+        assert!(
+            !flight_is_preserved(
+                &diagonal_ctx,
+                super::super::GoalKind::Race,
+                Input::NEUTRAL,
+                0.0,
+                1.0,
+            ),
+            "an angled route cannot replace the actual checkpoint crossing plane"
+        );
+    }
+
     #[test]
     fn passage_uses_the_real_opening_and_height_in_both_directions() {
         let state = Simulation::default().snapshot();

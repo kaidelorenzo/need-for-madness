@@ -153,6 +153,13 @@ pub(super) fn assist(
                 projected.seconds,
                 ctx.me.radius.max(ctx.me.wheel_offset),
             )
+            && super::super::checkpoint::flight_is_preserved(
+                ctx,
+                goal.kind,
+                candidate,
+                duration,
+                projected.seconds,
+            )
         {
             best = candidate;
             best_landing = projected;

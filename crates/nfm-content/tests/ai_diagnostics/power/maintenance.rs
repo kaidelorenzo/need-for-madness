@@ -342,3 +342,50 @@ fn report_garden_damage_phases() {
         }
     }
 }
+
+#[test]
+#[ignore = "power exposure by actual route leg; no wall-clock pace target"]
+fn report_power_exposure_by_leg() {
+    for (hz, model) in [
+        (21, "2000tornados"),
+        (21, "leadoxide"),
+        (120, "2000tornados"),
+        (120, "leadoxide"),
+    ] {
+        let def = definition(17, model, hz);
+        let index = nfm_sim::ai::perception::TrackIndex::new(def.track());
+        let view = index.view(def.track());
+        let mut sim = Simulation::from_definition(&def);
+        let mut previous = sim.snapshot();
+        for tick in 0..hz * 45 {
+            sim.step([Input::NEUTRAL]);
+            let before = &previous.cars[1];
+            let me = &sim.ai_observations()[1];
+            if before.physics.power < 98.0 * 0.8 && tick % hz == 0 {
+                let ahead: Vec<_> = view
+                    .launches(me, 20000.0, me.position)
+                    .into_iter()
+                    .filter(|launch| {
+                        view.project(launch.exit, me.pose.yaw, &before.progress)
+                            .zip(me.route)
+                            .is_some_and(|(exit, here)| {
+                                exit.distance > here.distance
+                                    && exit.distance <= here.distance + here.distance_to_gate
+                            })
+                    })
+                    .map(|launch| launch.exit)
+                    .collect();
+                println!(
+                    "LOW_LEG hz={hz} model={model} tick={tick} power={} lap={} gate={} pos={:?} ground={} goal={:?} geometric_ahead={ahead:?}",
+                    before.physics.power,
+                    before.progress.completed_laps,
+                    before.progress.next_checkpoint,
+                    before.world_pose().position,
+                    before.physics.mtouch,
+                    before.ai.as_ref().unwrap().objective()
+                );
+            }
+            previous = sim.snapshot();
+        }
+    }
+}

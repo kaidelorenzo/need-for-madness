@@ -1,5 +1,75 @@
 # Repair phase investigation
 
+## Airborne plan handoff and checkpoint corrections, driver v57
+
+Installing a background stunt decision previously copied its maneuver but omitted
+its lift requirement and selected control duration. The fast controller could
+therefore start a rotation without the airtime used by the planner's estimate,
+or retain a different timeout. Installation now preserves both. The live
+controller still recomputes the target from the application pose and performs
+normal feedback; no physics or artificial flight impulse changes.
+
+Brief airborne navigation corrections now check the required checkpoint opening
+as well as wall clearance and landing progress. The fixed-pose trajectory is
+linear horizontally before and after input release, so crossings are analytic.
+They use the gate's actual X/Z plane and the same lateral/vertical opening as
+production checkpoint collection. Authored route direction remains advisory;
+a diagonal approach does not rotate the collection plane. A valid collection
+is not invalidated by a later return across that plane. Other circuit legs and
+repair/combat objectives retain their existing behavior.
+
+Component tests cover input release, reversed horizontal travel, overflying a
+gate, lateral misses, useful forward-only correction and a diagonal authored
+approach. Controller regressions check actual installed lift inputs and selected
+duration, and show that an otherwise attractive boost is rejected when it misses
+a required gate. Both controller regressions fail with their runtime fixes
+removed. Existing real-track award, repair and GGRS replay controls remain the
+behavioral checks; an analytic path is not a full-physics safety certificate.
+
+### Real-track checks
+
+All eight 45-second Stage 1/Garden power controls at 21/120 Hz retain zero time
+below 80%. The release urgent-repair matrix completes 18/18 repairs (initial
+85% damage, 40 or 98 power, three cars on stages 3/7/17). The active 34-scenario
+AI suite includes real awards, repairs and GGRS replay; 543 simulation unit tests
+and strict Clippy also pass.
+
+The 120 Hz Garden Tornado sample changes from 1,739 to 1,308 damage, but retains
+four checkpoint collections and reduces protected-time fraction from 77.7% to
+51.5%. Its mean power drops from 95.49 to 92.88. Other seven power rows retain
+their previous trajectory outcomes to the reported precision. Preserve this
+tradeoff: the handoff correction establishes a valid control contract, not a
+claim that every resulting racing line is better.
+
+See [power rows](measurements/ai-power-maintenance-v57.csv) and
+[repair rows](measurements/ai-urgent-repairs-v57.csv) and
+[measurement context](measurements/ai-airborne-control-v57.json).
+
+A separate [release full-grid sample](measurements/ai-full-grid-v57.csv) runs
+7,200 unpaced ticks on each of stages 1/7/17/26, followed by a separately traced
+same-state replay. Whole-tick p99 ranges from 1.27 to 3.36 ms; individual maxima
+reach 22.41 ms. It does not establish a 1 ms tail target or compare identical
+pre/post race paths. Garden loses one bot, so its all-bots-active distribution
+and active counts are recorded alongside whole-run timings. In the traced
+replay, ground-clearance work remains a visible tail source. No measurement
+influences deterministic planning, and these are simulation timings, not FPS.
+
+### Broader corridor experiment, not shipped
+
+A streaming model composed one-axis stunt control intervals, timed lift and
+neutral/lifted landing arcs without full vehicle rollouts. Some Garden runs
+avoided every sampled impact, but one 120 Hz Tornado run missed checkpoint 2 and
+circled before returning, spending 18.9% of its 45 seconds below 80% power.
+A clear touchdown alone did not preserve the subsequent gate approach. Adding
+unsteered run-out qualification or increasing protection-renewal aggressiveness
+moved the failures to other jumps/cars rather than establishing a reliable policy.
+
+That larger model, its timed-lift state and its profile changes are not in the
+runtime. These results are not grounds for weakening the power contract. The
+next useful case is a short landing-to-gate reproduction that includes lateral
+momentum and the fast grounded steering controller. Keep collision avoidance,
+reward completion and checkpoint passage as separately observable outcomes.
+
 ## Finite-wall and forecast-control qualification, driver v56
 
 The captured v55 Garden run-up starts at frame 586, with Lead Oxide near

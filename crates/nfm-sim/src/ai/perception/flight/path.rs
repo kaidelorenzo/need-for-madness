@@ -2,7 +2,7 @@
 //! serves landing, interception and obstacle checks; it never advances physics.
 use crate::{race::Track, world};
 
-pub(in crate::ai::perception) struct Trajectory {
+pub(in crate::ai) struct Trajectory {
     origin: [f32; 3],
     velocity: [f32; 3],
     shift: [f32; 3],
@@ -24,6 +24,36 @@ impl Trajectory {
             self.origin[axis] + self.velocity[axis] * time
                 - if axis == 1 { 3.5 * time * time } else { 0.0 }
                 + self.shift[axis] * held
+        })
+    }
+    /// Horizontal plane crossings, before/after input release. The horizontal
+    /// motion is linear on each segment; no timestep samples can miss a gate.
+    pub fn crossings(
+        &self,
+        point: [f32; 3],
+        normal: [f32; 3],
+        seconds: f32,
+    ) -> [Option<[f32; 3]>; 2] {
+        let split = self.hold.clamp(0.0, seconds);
+        [(0.0, split, self.shift), (split, seconds, [0.0; 3])].map(|(start, end, shift)| {
+            if end <= start {
+                return None;
+            }
+            let position = self.at(start);
+            let distance: f32 = [0, 2]
+                .into_iter()
+                .map(|axis| (position[axis] - point[axis]) * normal[axis])
+                .sum();
+            let speed: f32 = [0, 2]
+                .into_iter()
+                .map(|axis| (self.velocity[axis] + shift[axis]) * normal[axis])
+                .sum::<f32>()
+                * crate::race::LEGACY_UPDATES_PER_SECOND;
+            if speed.abs() <= f32::EPSILON {
+                return None;
+            }
+            let time = start - distance / speed;
+            (time >= start && time <= end).then(|| self.at(time))
         })
     }
     /// Analytic intersection: horizontal slab interval, then the complete
@@ -106,6 +136,27 @@ mod tests {
             ..Track::default()
         }
     }
+    #[test]
+    fn plane_crossings_include_input_release_and_changes_of_direction() {
+        let clock = LEGACY_UPDATES_PER_SECOND;
+        let path = Trajectory::new(
+            [0.0, 500.0, 0.0],
+            [0.0, 0.0, -100.0],
+            [0.0, 0.0, 200.0],
+            2.0 / clock,
+        );
+        let hits = path.crossings([0.0, 0.0, 100.0], [0.0, 0.0, 1.0], 5.0 / clock);
+        let first = hits[0].unwrap();
+        let second = hits[1].unwrap();
+        assert!((first[1] - 496.5).abs() < 0.001);
+        assert!((second[1] - 468.5).abs() < 0.001);
+        for hit in [first, second] {
+            assert!((hit[2] - 100.0).abs() < 0.001);
+        }
+        let parallel = path.crossings([200.0, 0.0, 0.0], [1.0, 0.0, 0.0], 5.0 / clock);
+        assert!(parallel.into_iter().all(|hit| hit.is_none()));
+    }
+
     #[test]
     fn complete_arc_detects_thin_wall_and_apex_contacts() {
         let path = Trajectory::new([0., 400., 0.], [0., 0., -100.], [0.; 3], 0.0);

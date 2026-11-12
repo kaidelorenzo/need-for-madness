@@ -81,17 +81,21 @@ pub fn crossed_checkpoint(
     checkpoint: &Checkpoint,
 ) -> bool {
     let [velocity_x, _, velocity_z] = dynamics.wheel_velocity_sum();
-    let width = match checkpoint.axis {
-        Axis::Z => {
-            (body.z - checkpoint.z as f32).abs() < 60.0 + velocity_z.abs() / 4.0
-                && (body.x - checkpoint.x as f32).abs() < 700.0
-        }
-        Axis::X => {
-            (body.x - checkpoint.x as f32).abs() < 60.0 + velocity_x.abs() / 4.0
-                && (body.z - checkpoint.z as f32).abs() < 700.0
-        }
+    let near = match checkpoint.axis {
+        Axis::Z => (body.z - checkpoint.z as f32).abs() < 60.0 + velocity_z.abs() / 4.0,
+        Axis::X => (body.x - checkpoint.x as f32).abs() < 60.0 + velocity_x.abs() / 4.0,
     };
-    width && (body.y - checkpoint.y as f32 + 350.0).abs() < 450.0
+    near && checkpoint_opening_contains([body.x, body.y, body.z], checkpoint)
+}
+
+/// Source-space lateral/vertical opening, shared with prospective AI crossings.
+#[allow(clippy::cast_precision_loss)]
+pub(crate) fn checkpoint_opening_contains(position: [f32; 3], checkpoint: &Checkpoint) -> bool {
+    let lateral = match checkpoint.axis {
+        Axis::X => position[2] - checkpoint.z as f32,
+        Axis::Z => position[0] - checkpoint.x as f32,
+    };
+    lateral.abs() < 700.0 && (position[1] - checkpoint.y as f32 + 350.0).abs() < 450.0
 }
 /// Advance one vehicle's race progress, preserving source scan and lap order.
 pub(crate) fn advance_progress(

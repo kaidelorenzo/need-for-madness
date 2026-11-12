@@ -1,0 +1,250 @@
+{
+  "driver": "v57",
+  "base_commit": "625abc9",
+  "physics_changed": false,
+  "profile": "release",
+  "power_scenarios": {
+    "seed": 0,
+    "seconds": 45,
+    "bots": 1,
+    "human": "parked outside track",
+    "profiles": "advanced_racer",
+    "stages": [
+      1,
+      17
+    ],
+    "cars": [
+      "2000tornados",
+      "leadoxide"
+    ],
+    "tick_hz": [
+      21,
+      120
+    ]
+  },
+  "validation": {
+    "simulation_unit_tests": 543,
+    "active_ai_scenarios": 34,
+    "below_80_contract": "zero ticks in all eight fixed scenarios; active test unchanged",
+    "urgent_repair_cases": 18
+  },
+  "scope": "stunt plan lift/control-window installation and required-gate checks for brief flight corrections; broader composed corridor model not shipped",
+  "limitations": [
+    "No general race, seed or traffic guarantee",
+    "Full-grid timing is unpaced simulation on this cloud host, not display FPS",
+    "Wall-clock measurements never affect simulation decisions",
+    "Nearby radio creation/discovery/association remain a documented native-integration task"
+  ],
+  "full_grid": {
+    "seconds": 60,
+    "seed": 0,
+    "hz": 120,
+    "bots": 6,
+    "stages": [
+      1,
+      7,
+      17,
+      26
+    ],
+    "samples_per_stage": 7200,
+    "workload": "unpaced; same-state traced replay separate from primary timing",
+    "outcomes": [
+      {
+        "stage": 1,
+        "minimum_active_bots": 6,
+        "active_bot_seconds": 360.0,
+        "cars_id_laps_next_gate_power_damage": [
+          [
+            1,
+            3,
+            1,
+            98.0,
+            0
+          ],
+          [
+            2,
+            3,
+            0,
+            98.0,
+            0
+          ],
+          [
+            3,
+            3,
+            0,
+            98.0,
+            0
+          ],
+          [
+            4,
+            3,
+            1,
+            98.0,
+            0
+          ],
+          [
+            5,
+            3,
+            0,
+            98.0,
+            0
+          ],
+          [
+            6,
+            3,
+            1,
+            92.238495,
+            0
+          ]
+        ]
+      },
+      {
+        "stage": 7,
+        "minimum_active_bots": 6,
+        "active_bot_seconds": 360.0,
+        "cars_id_laps_next_gate_power_damage": [
+          [
+            1,
+            1,
+            3,
+            98.0,
+            0
+          ],
+          [
+            2,
+            0,
+            3,
+            98.0,
+            586
+          ],
+          [
+            3,
+            1,
+            0,
+            95.91745,
+            536
+          ],
+          [
+            4,
+            1,
+            0,
+            92.40955,
+            2387
+          ],
+          [
+            5,
+            1,
+            0,
+            98.0,
+            2485
+          ],
+          [
+            6,
+            1,
+            2,
+            96.6049,
+            739
+          ]
+        ]
+      },
+      {
+        "stage": 17,
+        "minimum_active_bots": 5,
+        "active_bot_seconds": 308.55,
+        "cars_id_laps_next_gate_power_damage": [
+          [
+            1,
+            0,
+            0,
+            98.0,
+            8169
+          ],
+          [
+            2,
+            0,
+            3,
+            90.859,
+            773
+          ],
+          [
+            3,
+            1,
+            3,
+            98.0,
+            2068
+          ],
+          [
+            4,
+            1,
+            2,
+            74.80852,
+            2962
+          ],
+          [
+            5,
+            1,
+            1,
+            68.67556,
+            7161
+          ],
+          [
+            6,
+            1,
+            2,
+            98.0,
+            3740
+          ]
+        ]
+      },
+      {
+        "stage": 26,
+        "minimum_active_bots": 6,
+        "active_bot_seconds": 360.0,
+        "cars_id_laps_next_gate_power_damage": [
+          [
+            1,
+            0,
+            2,
+            98.0,
+            4048
+          ],
+          [
+            2,
+            0,
+            2,
+            85.05138,
+            1932
+          ],
+          [
+            3,
+            0,
+            3,
+            98.0,
+            4272
+          ],
+          [
+            4,
+            0,
+            3,
+            98.0,
+            603
+          ],
+          [
+            5,
+            0,
+            3,
+            98.0,
+            11679
+          ],
+          [
+            6,
+            0,
+            3,
+            98.0,
+            1052
+          ]
+        ]
+      }
+    ]
+  }
+}
