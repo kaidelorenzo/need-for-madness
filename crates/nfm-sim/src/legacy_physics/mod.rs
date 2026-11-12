@@ -50,6 +50,29 @@ pub(crate) fn finish_stunts(
     dynamics.stunts(body, spec, integration.wall_contact, step, integration);
 }
 
+/// Read-only rigid contact anchors, using the source constructor and current
+/// contact offset. Prediction consumers must not replace these with a radius.
+pub(crate) fn contact_points(
+    body: &Body,
+    dynamics: &VehicleDynamics,
+    spec: CarSpec,
+) -> [[f32; 4]; 3] {
+    chassis::wheel_points(
+        body.geometry,
+        if dynamics.capsized {
+            spec.flipy + dynamics.squash
+        } else {
+            body.geometry.grat
+        },
+        chassis::Orientation {
+            heading: body.xz,
+            roll: dynamics.pxy,
+            pitch: dynamics.pzy,
+        },
+        [body.x, body.y, body.z],
+    )
+}
+
 /// Physical reset from Java's repair path; race limits and entry latches belong to rules.
 pub(crate) fn repair_vehicle(
     dynamics: &mut VehicleDynamics,

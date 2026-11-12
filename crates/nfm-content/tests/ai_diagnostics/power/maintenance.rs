@@ -68,6 +68,7 @@ fn usable_on_route_jumps_keep_the_normal_racing_cases_above_eighty_percent() {
         (21, 1, "2000tornados"),
         (21, 1, "leadoxide"),
         (21, 17, "2000tornados"),
+        (21, 17, "leadoxide"),
         (120, 1, "2000tornados"),
         (120, 1, "leadoxide"),
         (120, 17, "2000tornados"),
@@ -201,6 +202,72 @@ fn an_earned_refill_is_landed_instead_of_starting_a_partial_navigation_roll() {
     assert!(
         awarded,
         "bank the actual second-jump reward, not a later jump"
+    );
+    assert!(replay.state.rollbacks > 0);
+}
+
+#[test]
+#[ignore = "Garden run-up: selected ramp, obstacle routing and physical lane crossing"]
+fn report_garden_run_up() {
+    let def = definition(17, "leadoxide", 21);
+    let mut sim = Simulation::from_definition(&def);
+    for tick in 0..630 {
+        sim.step([Input::NEUTRAL]);
+        if tick < 550 {
+            continue;
+        }
+        let snapshot = sim.snapshot();
+        let car = &snapshot.cars[1];
+        println!(
+            "RUNUP21 tick={tick} pos={:?} yaw={} speed={} ai={:?}",
+            car.world_pose().position,
+            car.world_pose().yaw,
+            car.physics.speed,
+            car.ai
+        );
+    }
+}
+
+#[test]
+fn recorded_garden_run_up_takes_the_ramp_and_banks_power_through_rollback() {
+    let captured: vehicle_sample::VehicleSample =
+        toml::from_str(include_str!("../../fixtures/lead-garden-runup-21.toml")).unwrap();
+    let def = definition(17, "leadoxide", captured.hz);
+    let sim = Simulation::from_definition(&def);
+    let mut start = sim.snapshot();
+    captured.apply(&mut start, 1);
+    start.cars[1].progress.next_checkpoint = 3;
+    let mut sim = crate::traffic::restored(&def, start.clone());
+    let mut replay = nfm_sim::rollback::SyncTest::new(Simulation::from_definition(&def)).unwrap();
+    replay.state = crate::traffic::restored(&def, start.clone());
+    let mut took_off = false;
+    let mut renewed = false;
+    for tick in 0..captured.hz * 8 {
+        crate::traffic::advance(&mut sim);
+        replay.step([Input::NEUTRAL]).unwrap();
+        let snapshot = sim.snapshot();
+        assert_eq!(
+            snapshot,
+            replay.snapshot(),
+            "{} tick={tick}",
+            captured.provenance()
+        );
+        let car = &snapshot.cars[1];
+        let position = car.world_pose().position;
+        took_off |= position[0] > -18500.0
+            && position[0] < -16000.0
+            && !car.physics.wtouch
+            && !car.physics.mtouch;
+        if took_off && car.physics.xtpower > start.cars[1].physics.xtpower {
+            assert_eq!(car.physics.power, 98.0);
+            renewed = true;
+            break;
+        }
+    }
+    assert!(
+        took_off && renewed,
+        "take the selected short ramp and bank its real award: {:?}",
+        sim.snapshot().cars[1]
     );
     assert!(replay.state.rollbacks > 0);
 }

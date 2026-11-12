@@ -115,6 +115,13 @@ impl MotionForecast<'_> {
     pub fn wall_contact(&self) -> bool {
         self.integration.wall_contact
     }
+    /// Source contact anchors in canonical coordinates. Swept safety checks
+    /// follow these finite points, independently of chassis-center comfort space.
+    pub(crate) fn contact_points(&self) -> [[f32; 3]; 4] {
+        let [x, y, z] =
+            crate::legacy_physics::contact_points(&self.body, &self.dynamics, self.spec);
+        std::array::from_fn(|k| [x[k], 250.0 - y[k], -z[k]])
+    }
     #[must_use]
     pub fn position(&self) -> [f32; 3] {
         [self.body.x, 250.0 - self.body.y, -self.body.z]

@@ -1,5 +1,84 @@
 # Repair phase investigation
 
+## Finite-wall and forecast-control qualification, driver v56
+
+The captured v55 Garden run-up starts at frame 586, with Lead Oxide near
+(-22010, 10323), heading about -59 degrees. The desired lane lies at z=10150.
+A flat, comfort-inflated ray first reports side tracker 261. The full movement
+forecast approaches safely but its extra body-center radius sweep rejects a
+later segment near tracker 263. That sweep hits the enclosing volume even
+though each source contact anchor either stays in front of the finite face or
+is already behind it. This is an AI query mismatch, not a new Java physics bug.
+
+### Changes and boundaries
+
+- Flat and full clearance qualification now sweep the source contact anchors.
+  Full forecasts reuse the existing rigid-anchor constructor through a read-only
+  accessor. They continue rejecting actual wall contact, added damage,
+  destruction and capsizing. The anchor sweeps still detect a thin wall crossed
+  between observations; no tracker is exempted and ramps are not made permeable.
+- Flat feedback refreshes the predicted steering actuator and horizontal velocity
+  along with position, heading and speed. Previously the latter two observations
+  stayed at their initial values while the private motion model advanced.
+- Checked commands pursue the current anchored segment rather than weakly aiming
+  at a distant endpoint. The transient driving plan retains its existing goal
+  kind so the forecast can distinguish race guidance from a resource approach.
+  Race previews still have to collect the actual checkpoint, using the existing
+  passage/rules query in both models. Repair detours are not rejected merely for
+  crossing a checkpoint's infinite plane. Resource commands reach their current
+  launch/destination before switching to the onward segment.
+
+The live staging policy is unchanged. An attempted change to its fixed preview
+point affected Nimi's repair takeoff; the baseline comparison showed that the
+point intentionally stays anchored while the lane is being captured. Only the
+forecast's segment pursuit is changed. Broad always-on checkpoint rejection was
+also inappropriate for repair detours; qualification now retains intent rather
+than inferring it from a path's shape. No steering coefficients, reward values,
+physics timing, networking policy, or per-car/stage exceptions are introduced.
+
+### Evidence
+
+Component cases cover a false enclosing-radius contact, a real thin-wall
+crossing, matching flat/full back-side clearance, cross-track correction before
+a distant destination, reaching a crest before turning to repair, continuing
+past a path corner, and role-aware checkpoint passage. The original physical
+Garden run-up is stored in `crates/nfm-content/tests/fixtures/lead-garden-runup-21.toml`; its
+regression uses fresh AI and clocks, records source provenance, and verifies
+actual takeoff and a banked full-power award through repeated GGRS rollback.
+
+The eight 45-second normal-racing samples now all record exactly zero ticks
+below 80% of authored maximum power. This includes the previously unresolved
+21 Hz Garden Lead case. Higher power does not imply every other outcome improves:
+Garden pace, protection time and damage still vary, and those rows are retained
+rather than used to tune contact geometry back toward a previous trajectory.
+
+| Garden control | Below 80%, v55 → v56 | Checkpoints | Damage at 45 s |
+| --- | --- | --- | --- |
+| Tornado, 21 Hz | 0% → 0% | 5 → 4 | 982 → 1025 |
+| Lead Oxide, 21 Hz | 12.9% → 0% | 5 → 5 | 3618 → 3998 |
+| Tornado, 120 Hz | 0% → 0% | 4 → 4 | 1487 → 1739 |
+| Lead Oxide, 120 Hz | 0% → 0% | 6 → 5 | 782 → 2333 |
+
+Stage 1's power, checkpoint and damage rows are unchanged. The original first-repair
+controls remain green at both rates, and the release urgent matrix completes
+18/18 actual repairs within 60 seconds. See [power rows](measurements/ai-power-maintenance-v56-2026-11-12.csv),
+[repair rows](measurements/ai-urgent-repairs-v56-2026-11-12.csv) and
+[measurement context](measurements/ai-repair-power-v56-2026-11-12.json).
+
+The component footprint and pursuit regressions fail when their old behavior is
+restored. The captured Garden award/replay regression also fails with the old
+clearance implementation. Restoring stale flat-model observations makes the
+normal-run contract fail on Garden Lead at 21 Hz (148 low-power ticks). None of
+these checks depends on matching an old race's exact trajectory.
+
+A brief [release cost sample](measurements/ai-goal-query-cost-v56-2026-11-12.csv)
+replays four post-change states five times each, comparing complete resulting
+snapshots. Medians range from 0.026 to 0.686 ms, with individual maxima up to
+3.625 ms. Builds were finished before measurement. The samples are too small
+for a tail-latency claim and do not compare identical pre/post trajectories.
+No wall-clock value influences a decision.
+
+
 ## Partial navigation-loop qualification, driver v55
 
 The 21 Hz Stage 1 Lead Oxide failure is a trick-selection bug, not an unavoidable

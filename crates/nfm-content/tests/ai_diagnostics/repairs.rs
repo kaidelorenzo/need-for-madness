@@ -204,6 +204,12 @@ fn urgent_repair_runups_align_before_the_ramp_and_finish_the_first_attempt() {
 fn report_repair_launch_execution() {
     for case in [
         Case {
+            stage: 17,
+            model: "nimi",
+            power: 40.0,
+            damage: 85,
+        },
+        Case {
             stage: 3,
             model: "nimi",
             power: 40.0,

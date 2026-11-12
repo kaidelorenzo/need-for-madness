@@ -86,8 +86,13 @@ fn advance(
             crate::ai::ticks(p.replan_ms, ctx.hz).max(ctx.planning_lead)
         });
     let mut commands = Vec::new();
+    let mut passage = ctx
+        .track
+        .next_checkpoint(ctx.progress)
+        .filter(|_| plan.kind == crate::ai::GoalKind::Race)
+        .map(|gate| crate::ai::checkpoint::Passage::on_track(ctx, gate, forecast.body()));
     for tick in 0..steps {
-        let previous = forecast.position();
+        let previous = forecast.contact_points();
         let car = ctx.me.with_motion(forecast);
         let input = control(&car, driving, plan);
         if tick < retain as usize {
@@ -100,6 +105,10 @@ fn advance(
         }
         work.step();
         forecast.step(input);
+        if passage.as_mut().is_some_and(|p| p.misses(ctx, forecast)) {
+            tracing::Span::current().record("outcome", "missed_gate");
+            return None;
+        }
         if let Err(reason) = safe_step(ctx, forecast, previous, damage) {
             tracing::Span::current().record("outcome", reason);
             return None;
@@ -123,10 +132,36 @@ pub(in crate::ai) fn control(
     let along = (0..2)
         .map(|axis| (f64::from(position[axis]) - f64::from(plan.arrival[axis])) * incoming[axis])
         .sum::<f64>();
-    let target = plan
-        .next
-        .filter(|_| incoming.iter().any(|v| v.abs() > 0.0) && along >= 0.0)
-        .unwrap_or(plan.target);
+    let target = if plan.target == plan.arrival {
+        // The ordinary driver follows an anchored path, not just its distant
+        // endpoint. Keep the same path pursuit while qualifying and replaying
+        // these commands, so cross-track motion is corrected before a ramp.
+        let (origin, arrival) = plan
+            .next
+            .filter(|_| incoming.iter().any(|v| v.abs() > 0.0) && along >= 0.0)
+            .map_or((plan.origin, plan.arrival), |next| {
+                (plan.arrival.map(|v| v as f32), next)
+            });
+        // Ordinary route corners may be previewed; the checkpoint passage
+        // check still enforces collection. A resource approach must reach its
+        // launch crest before turning toward the onward destination.
+        let onward = if plan.kind == crate::ai::GoalKind::Race && along < 0.0 {
+            plan.next.unwrap_or(arrival)
+        } else {
+            arrival
+        };
+        super::corners::segment_target(
+            car.position,
+            origin,
+            arrival,
+            onward,
+            super::super::motion::preview_distance(car),
+        )
+    } else {
+        plan.next
+            .filter(|_| incoming.iter().any(|v| v.abs() > 0.0) && along >= 0.0)
+            .unwrap_or(plan.target)
+    };
     super::super::motion::drive(
         car,
         target,
@@ -138,16 +173,19 @@ pub(in crate::ai) fn control(
 fn safe_step(
     ctx: &Context<'_>,
     forecast: &MotionForecast<'_>,
-    previous: [f32; 3],
+    previous: [[f32; 3]; 4],
     damage: i32,
 ) -> Result<(), &'static str> {
     if forecast.wall_contact() {
         return Err("wall_contact");
     }
-    if ctx
-        .geometry()
-        .wall_clearance(previous, forecast.position(), ctx.me.radius)
-        .is_some()
+    // A radius-inflated chassis sweep is a route proposal, not the source
+    // contact shape. Sweep each actual anchor to retain thin-wall detection
+    // without inventing contact when its center passes beside a finite face.
+    if previous
+        .into_iter()
+        .zip(forecast.contact_points())
+        .any(|(a, b)| ctx.geometry().wall_clearance(a, b, 0.0).is_some())
     {
         return Err("swept_wall");
     }

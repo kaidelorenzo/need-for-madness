@@ -549,6 +549,7 @@ mod tests {
             // The local path would pull us sideways past the edge of a gate
             // which ordinary inputs can collect during this same horizon.
             let path = Plan {
+                kind: GoalKind::Race,
                 origin: [650.0, -13_200.0],
                 target: [4000, -13_200],
                 arrival: [2000, -13_200],
@@ -646,6 +647,7 @@ mod tests {
                 hz,
             };
             let path = Plan {
+                kind: GoalKind::Race,
                 origin: [0.0, 0.0],
                 target: [0, -5000],
                 arrival: [0, -5000],
@@ -785,6 +787,7 @@ mod tests {
             hz: 120,
         };
         let path = Plan {
+            kind: GoalKind::Race,
             origin: [-9000.0, 0.0],
             target: [0, 3000],
             arrival: [0, 5000],
@@ -852,6 +855,7 @@ mod tests {
                     };
                     let passed = car.body.z >= 5000.0;
                     let path = Plan {
+                        kind: GoalKind::Race,
                         origin: if passed { [0.0, -5000.0] } else { [0.0, 0.0] },
                         target: if passed { [5000, -5000] } else { [0, -5000] },
                         next: (!passed).then_some([5000, -5000]),
@@ -965,6 +969,7 @@ mod turnaround_tests {
             let settings = Lookahead::default();
             let period = ticks(settings.replan_ms, hz);
             let path = Plan {
+                kind: GoalKind::Race,
                 origin: [0.0, 0.0],
                 target: [0, 8000],
                 arrival: [0, 8000],

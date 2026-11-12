@@ -147,27 +147,31 @@ pub(in crate::ai) fn feedback_endpoint(
     let mut car = ctx.me.clone();
     let h = crate::race::LEGACY_UPDATES_PER_SECOND / ctx.hz as f32;
     let mut previous = wheel_points(ctx, &motion);
+    let mut passage = ctx
+        .track
+        .next_checkpoint(ctx.progress)
+        .filter(|_| plan.kind == GoalKind::Race)
+        .map(|gate| crate::ai::checkpoint::Passage::on_track(ctx, gate, &motion.body));
     for _ in 0..ticks(horizon_ms, ctx.hz) {
         car.position = motion.position;
         car.pose.position = motion.position;
         car.pose.yaw = motion.yaw;
         car.speed = motion.dynamics.speed;
+        car.steering = motion.steering;
+        car.velocity = [motion.velocity[0], 0.0, motion.velocity[1]];
         let control = crate::ai::planning::clearance::control(&car, driving, plan);
-        let previous_center = motion.position;
         motion.step(ctx, control, h, environment.grip_at(motion.position));
-        // Preserve the live planner's original body-center safety margin,
-        // separately from the source solver's individual wheel contacts.
-        if sweep
-            .hit(previous_center, motion.position, ctx.me.radius)
-            .is_some()
-        {
-            return None;
-        }
         let next = wheel_points(ctx, &motion);
         if previous
             .into_iter()
             .zip(next)
             .any(|(a, b)| sweep.hit(a, b, 0.0).is_some())
+        {
+            return None;
+        }
+        if passage
+            .as_mut()
+            .is_some_and(|p| p.misses_at(ctx, &motion.body, &motion.dynamics, motion.position))
         {
             return None;
         }

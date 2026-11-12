@@ -26,16 +26,24 @@
 - [x] Trace 21 Hz low-power flights and isolate Stage 1's lost landing award.
   Partial scoring estimates no longer qualify complete navigation loops when
   the resource objective is already covered; actual award and rollback are tested.
-- [ ] Reduce Garden Lead Oxide's remaining 21 Hz ramp miss to ground-route,
-  clearance and steering tests. The trace includes an obstacle detour; determine
-  whether its geometry, timing or lane recapture is responsible before changing it.
+- [x] Reduce Garden Lead Oxide's 21 Hz ramp miss to finite-face clearance and
+  forecast steering tests. A captured physical run-up now takes the ramp and
+  banks power through full GGRS replay.
+- [x] Make flat/full forecast qualification agree on source contact anchors;
+  retain thin-wall sweeps and refresh flat-model steering/velocity observations.
+- [x] Preserve driving intent in checked plans: race guidance may preview corners
+  while requiring checkpoint collection; resource approaches must reach their
+  launch crest before turning toward the onward target.
+- [ ] Investigate the remaining pace/damage tradeoffs in broader Garden runs.
+  Power maintenance is now above 80% in all eight fixed cases; that does not
+  establish reliable high-speed landings and repairs in every race state.
 - [ ] Broaden power-maintenance coverage across seeds, traffic and long races.
   Zero avoidable time below 80% is the target; genuinely long gaps between usable
   jumps are an explicit exception, not missed run-ups or insufficient tricks.
 
-See [driver v55 qualification](ai-repair-investigation.md#partial-navigation-loop-qualification-driver-v55).
-Seven fixed short controls establish zero below-80 exposure. Garden Lead Oxide
-at 21 Hz remains open; this is specific coverage, not a general race guarantee.
+See [driver v56 run-up qualification](ai-repair-investigation.md#finite-wall-and-forecast-control-qualification-driver-v56).
+Eight fixed short controls establish zero below-80 exposure. Pace and damage
+remain measured separately; this is specific coverage, not a general race guarantee.
 
 ## AI planning/control follow-up, 2026-11-11
 

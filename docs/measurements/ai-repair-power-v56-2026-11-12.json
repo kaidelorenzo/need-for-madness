@@ -1,0 +1,54 @@
+{
+  "date": "2026-11-12",
+  "base_commit": "914a58a",
+  "before_driver": 55,
+  "after_driver": 56,
+  "profile": "release",
+  "seed": 0,
+  "power_hz": [
+    21,
+    120
+  ],
+  "power_observation_seconds": 45,
+  "humans": 1,
+  "bots": 1,
+  "human_grid_x": 100000,
+  "zero_below80_cases": 8,
+  "normal_racing_cases": 8,
+  "urgent_repairs_completed": 18,
+  "urgent_repair_cases": 18,
+  "recorded_run_up": {
+    "source_commit": "914a58a",
+    "frame": 586,
+    "hz": 21,
+    "car": "leadoxide",
+    "stage": 17,
+    "checkpoint": 3,
+    "fixture": "crates/nfm-content/tests/fixtures/lead-garden-runup-21.toml",
+    "scope": "physical pose/dynamics; fresh AI, clocks, integration and RNG"
+  },
+  "notes": [
+    "Qualification sweeps the same reconstructed contact anchors as the source movement. Physics itself is unchanged; the new accessor only reads geometry.",
+    "Enclosing-radius comfort space remains a route proposal. It is no longer treated as an additional physical collider in either clearance model.",
+    "Flat feedback refreshes predicted steering and velocity instead of retaining the initial observations.",
+    "Checked commands pursue their current path segment. Transient plans retain goal kind: race previews enforce real checkpoint collection, while resource approaches must reach the launch endpoint before their onward turn.",
+    "Live staging preview, steering coefficients, time scaling, source rewards, networking and task scheduling are unchanged.",
+    "All eight short normal cases have exactly zero ticks below80. Garden pace/damage/protection still have tradeoffs; those rows are retained. This is not a population guarantee.",
+    "Old flat footprint, old point pursuit, old recorded-runup clearance and stale observations each fail their respective regression controls."
+  ],
+  "checks": {
+    "simulation_unit_passed": 539,
+    "ai_diagnostics_passed": 34,
+    "navigation_passed": 7,
+    "strict_workspace_clippy": "passed",
+    "rustfmt": "passed",
+    "old_behavior_controls": "four fail as expected"
+  },
+  "artifacts": {
+    "power": "ai-power-maintenance-v56-2026-11-12.csv",
+    "baseline_power": "ai-power-maintenance-v55-2026-11-11.csv",
+    "repairs": "ai-urgent-repairs-v56-2026-11-12.csv",
+    "cost": "ai-goal-query-cost-v56-2026-11-12.csv"
+  },
+  "cost_scope": "four release replay states, five samples each; restore excluded, identical full post-step snapshots required, no concurrent builds; not a p99 qualification or before/after speed claim"
+}

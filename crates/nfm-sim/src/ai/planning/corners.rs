@@ -87,7 +87,7 @@ fn guide(ctx: &Context<'_>, plan: &mut Plan, point: [i32; 2], margin: f32) {
     }
 }
 
-fn segment_target(
+pub(super) fn segment_target(
     position: [f32; 3],
     origin: [f32; 2],
     corner: [i32; 2],

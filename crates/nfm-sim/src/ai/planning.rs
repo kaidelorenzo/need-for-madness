@@ -66,6 +66,9 @@ pub(super) struct TrafficGuidance {
 }
 #[derive(Debug)]
 pub(super) struct Plan {
+    /// Retain intent when certifying commands: racing may follow onward route
+    /// corners, while a resource approach must reach its launch/destination.
+    pub kind: GoalKind,
     pub target: [i32; 2],
     pub origin: [f32; 2],
     pub next: Option<[i32; 2]>,
@@ -93,6 +96,7 @@ impl Plan {
                 [p[0] as f32, p[2] as f32]
             });
         Self {
+            kind: goal.kind,
             origin,
             target,
             next: goal.next.map(|p| [p[0], p[2]]),
