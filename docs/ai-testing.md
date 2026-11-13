@@ -2192,3 +2192,47 @@ four multi-client race/spectator fixtures. The full serial run passes all 303
 active game tests. This is a scheduling/load-sensitivity lead, not evidence that
 LAN discovery causes the same failure in a single running client. Preserve the
 bounded-queue failure and investigate contention before changing queue capacity.
+
+
+## Asset executor starvation and planning dispatch, 2026-11-13
+
+The client simulation actor previously shared Bevy's `AsyncComputeTaskPool` with
+asset work. A fresh-process test occupies its single worker, submits a neutral
+simulation tick, and requires the result within 500 ms. Before the change the
+simulation remained at frame zero; after moving the actor to the existing
+`nfm-runtime` executor it advances immediately. Its mailbox, simulation cadence,
+AI application ticks and rollback state are unchanged. Run the ignored probe
+alone because it deliberately blocks the process-global asset pool:
+
+```sh
+cargo test -p nfm-game race::worker::tests::simulation_advances_while_the_single_asset_worker_is_busy -- --ignored --exact
+```
+
+The worker's ordinary state/restart/cancellation/panic tests also pass. This
+reproduces one scheduling failure, not every frame-time spike. The final game
+suite passes 304 active tests with four concurrent test workers. Two real-time
+network cases failed when the default concurrent suite competed with compilation;
+both pass alone and in the clean four-worker run. Do not benchmark alongside builds.
+
+A clean three-minute [paced capture](measurements/ai-planning-dispatch-tail-2026-11-13.csv)
+adds the synchronous `planning_dispatch` interval around profile collection,
+task creation and job replacement. The retained batch span is created first so
+background children cannot extend this interval. See [capture context and final
+state digests](measurements/ai-planning-dispatch-tail-2026-11-13.json).
+
+- Stage 26, frame 2490: 5.06 ms wall time, 0.56 ms thread CPU, 4.50 ms run-queue
+  delay. Dispatch spans 4.52 ms wall but only 0.019 ms CPU. Its pending result was
+  already ready. The newly covered gap is CPU scheduling in this case.
+- Stage 7, frame 3780: 17.04 ms wall, 0.65 ms CPU; the planner was not ready and
+  applying its deterministic result waited 16.38 ms. Dispatch itself uses 0.012 ms CPU.
+- Stage 7, frame 4202: 72.94 ms wall/thread CPU, without recorded page faults or
+  run-queue delay. Measured control is 0.22 ms and driving 6.56 ms; most remains
+  outside those phases. Nine exact-state replays have median 0.25 ms and maximum
+  3.51 ms. This does not identify the original cost or establish that it is fixed.
+
+All captured after-states match their nine replays. Cold replay can recreate
+planning work already ready in the paced run, so replay wall times are not a
+substitute for original-run attribution. The next diagnostic step for the large
+unassigned cases is finer timing of the remaining race-rule/schedule work and
+an instruction profile on target hardware. No AI/physics tuning follows from
+these noisy tails, and the approximately 1 ms p99 target remains open.

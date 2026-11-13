@@ -101,9 +101,12 @@ uses local DNS-SD/mDNS, publishes no room key and requires no internet. Network
 firewalls must allow multicast UDP 5353 as well as the game's TCP/UDP ports.
 
 LANs, routed networks and VPNs also support direct address-based joining.
-Creating a wireless network from inside the game and Bluetooth/Apple native
-session transports are not implemented yet; see the
-[offline wireless research and implementation status](docs/local-casual-networking.md).
+Nearby Games also offers Apple nearby rooms on macOS and native Wi-Fi Direct
+rooms on Windows. These use different platform discovery protocols; physical-device
+qualification, Linux radio setup and mobile adapters remain outstanding. See
+[offline wireless implementation status](docs/local-casual-networking.md) for
+native build/permission requirements and transport limits. Bluetooth bootstrap
+is still future work.
 Config-based launches remain available; existing configured headless servers use
 their direct race-joining path rather than the interactive lobby protocol.
 

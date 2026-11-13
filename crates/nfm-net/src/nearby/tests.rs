@@ -1,0 +1,406 @@
+use super::*;
+use std::{
+    io::{Read, Write},
+    time::Duration,
+};
+
+struct Pair {
+    a: Hub,
+    b: Hub,
+    _forward: Vec<nfm_runtime::Task<()>>,
+}
+fn pair() -> Pair {
+    let (atx, arx) = async_channel::bounded(1024);
+    let (btx, brx) = async_channel::bounded(1024);
+    let (acmd, ain) = async_channel::bounded(1024);
+    let (bcmd, bin) = async_channel::bounded(1024);
+    let a = Hub::new(
+        radio::Node {
+            id: 10,
+            commands: acmd,
+            events: arx,
+        },
+        42,
+    )
+    .unwrap();
+    let b = Hub::new(
+        radio::Node {
+            id: 20,
+            commands: bcmd,
+            events: brx,
+        },
+        42,
+    )
+    .unwrap();
+    atx.try_send(radio::Event::Connected(20)).unwrap();
+    btx.try_send(radio::Event::Connected(10)).unwrap();
+    let mut tasks = Vec::new();
+    for (id, commands, destination) in [(10, ain, btx), (20, bin, atx)] {
+        tasks.push(
+            nfm_runtime::spawn(async move {
+                while let Ok(command) = commands.recv().await {
+                    if let radio::Command::Send { bytes, .. } = command
+                        && destination
+                            .send(radio::Event::Data { peer: id, bytes })
+                            .await
+                            .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .unwrap(),
+        );
+    }
+    Pair {
+        a,
+        b,
+        _forward: tasks,
+    }
+}
+fn run<T>(future: impl std::future::Future<Output = T>) -> T {
+    nfm_runtime::block_on(async {
+        futures::pin_mut!(future);
+        match futures::future::select(future, Box::pin(nfm_runtime::sleep(Duration::from_secs(5))))
+            .await
+        {
+            futures::future::Either::Left((value, _)) => value,
+            futures::future::Either::Right(_) => panic!("native I/O did not finish"),
+        }
+    })
+    .unwrap()
+}
+async fn write_all(stream: &mut Stream, mut bytes: &[u8]) {
+    while !bytes.is_empty() {
+        match stream.write(bytes) {
+            Ok(count) => {
+                assert!(count != 0);
+                bytes = &bytes[count..];
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => nfm_io::ready(stream).await,
+            Err(e) => panic!("{e}"),
+        }
+    }
+}
+async fn read_exact(stream: &mut Stream, bytes: &mut [u8]) {
+    let mut offset = 0;
+    while offset < bytes.len() {
+        match stream.read(&mut bytes[offset..]) {
+            Ok(count) => {
+                assert!(count != 0);
+                offset += count;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => nfm_io::ready(stream).await,
+            Err(e) => panic!("{e}"),
+        }
+    }
+}
+#[test]
+fn native_control_streams_preserve_bytes_beyond_the_flow_control_window() {
+    let pair = pair();
+    let mut listener = pair.a.listen(7000).unwrap();
+    let mut sender = run(pair.b.connect(listener.local_addr())).unwrap();
+    let (mut receiver, source) = listener.accept().unwrap();
+    assert_eq!(source.node, pair.b.id());
+    let bytes: Vec<_> = (0..2_000_000)
+        .map(|i| u8::try_from(i % 251).unwrap())
+        .collect();
+    let mut actual = vec![0; bytes.len()];
+    run(async {
+        futures::join!(
+            write_all(&mut sender, &bytes),
+            read_exact(&mut receiver, &mut actual)
+        );
+    });
+    assert_eq!(actual, bytes);
+    let mut reply = [0; 6];
+    run(async {
+        futures::join!(
+            write_all(&mut receiver, b"return"),
+            read_exact(&mut sender, &mut reply)
+        );
+    });
+    assert_eq!(&reply, b"return");
+}
+#[test]
+fn native_datagrams_keep_source_identity_and_do_not_become_reliable_stream_data() {
+    let pair = pair();
+    let listener = pair.a.listen(7000).unwrap();
+    let _control = run(pair.b.connect(listener.local_addr())).unwrap();
+    let mut incoming = pair.a.bind(0).unwrap();
+    let outgoing = pair.b.bind(0).unwrap();
+    let destination = incoming.local_addr();
+    assert_eq!(outgoing.send_to(b"inputs", destination).unwrap(), 6);
+    run(async {
+        let mut buffer = [0; 32];
+        loop {
+            match incoming.recv_from(&mut buffer) {
+                Ok((length, source)) => {
+                    assert_eq!(&buffer[..length], b"inputs");
+                    assert_eq!(source, outgoing.local_addr());
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    nfm_io::ready(&mut incoming).await;
+                }
+                Err(e) => panic!("{e}"),
+            }
+        }
+    });
+}
+#[test]
+fn native_missing_services_fail_and_closed_listener_ports_can_be_reused() {
+    let pair = pair();
+    assert!(
+        run(pair.b.connect(NativeAddress {
+            node: pair.a.id(),
+            port: 9000
+        }))
+        .is_err()
+    );
+    let listener = pair.a.listen(9000).unwrap();
+    assert!(pair.a.listen(9000).is_err());
+    drop(listener);
+    assert_eq!(pair.a.listen(9000).unwrap().local_addr().port, 9000);
+    let datagram = pair.a.bind(9000).unwrap();
+    assert!(pair.a.bind(9000).is_err());
+    drop(datagram);
+    assert_eq!(pair.a.bind(9000).unwrap().local_addr().port, 9000);
+}
+
+fn lobby_pump(
+    host: &mut crate::lobby::Lobby,
+    guest: &mut crate::lobby::Lobby,
+    done: impl Fn(&crate::lobby::Lobby, &crate::lobby::Lobby) -> bool,
+) {
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        host.poll().unwrap();
+        guest.poll().unwrap();
+        if done(host, guest) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "native lobby did not converge"
+        );
+        std::thread::yield_now();
+    }
+}
+#[test]
+fn native_lobby_shares_settings_selections_roles_and_commits_real_mesh_endpoints() {
+    use crate::{
+        link::{Network, Route},
+        lobby::{Kind, Lobby, Settings},
+    };
+    use nfm_sim::player::PlayerSelection;
+    let pair = pair();
+    let mut host = Lobby::host_on(
+        Network::Nearby(pair.a.clone()),
+        NativeAddress {
+            node: pair.a.id(),
+            port: 7000,
+        }
+        .into(),
+        Kind::Casual,
+        Settings::default(),
+        PlayerSelection::default(),
+    )
+    .unwrap();
+    let Route::Nearby(address) = host.host_addr() else {
+        panic!("native endpoint");
+    };
+    let stream = run(pair.b.connect(address)).unwrap();
+    let mut guest = Lobby::from_stream(
+        crate::link::Stream::from(stream),
+        PlayerSelection::default(),
+        false,
+    )
+    .unwrap();
+    lobby_pump(&mut host, &mut guest, |h, g| {
+        h.view().unwrap().members.len() == 2 && h.view() == g.view()
+    });
+    let mut settings = host.view().unwrap().settings.clone();
+    settings.stage = 7;
+    host.settings(settings).unwrap();
+    let selection = PlayerSelection {
+        nickname: Some("Nearby driver".into()),
+        car: Some("2000tornados".into()),
+        paint: Some(nfm_sim::definition::CarPaint {
+            primary: Some([30, 80, 220]),
+            secondary: Some([180, 25, 60]),
+        }),
+    };
+    guest.select(selection.clone(), false).unwrap();
+    lobby_pump(&mut host, &mut guest, |h, g| {
+        h.view() == g.view()
+            && h.view()
+                .unwrap()
+                .members
+                .iter()
+                .any(|m| m.selection == selection)
+    });
+    assert_eq!(guest.view().unwrap().settings.stage, 7);
+    guest.set_spectating(true, selection.clone()).unwrap();
+    lobby_pump(&mut host, &mut guest, |h, g| {
+        h.view() == g.view() && g.is_spectator()
+    });
+    guest.set_spectating(false, selection.clone()).unwrap();
+    lobby_pump(&mut host, &mut guest, |h, g| {
+        h.view() == g.view() && !g.is_spectator()
+    });
+    host.select(PlayerSelection::default(), true).unwrap();
+    guest.select(selection, true).unwrap();
+    lobby_pump(&mut host, &mut guest, |h, g| {
+        h.view() == g.view() && h.view().unwrap().can_start()
+    });
+    host.start(vec![1, 2, 3]).unwrap();
+    let mut launches = [None, None];
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while launches.iter().any(Option::is_none) {
+        host.poll().unwrap();
+        guest.poll().unwrap();
+        if launches[0].is_none() {
+            launches[0] = host.take_launch().unwrap();
+        }
+        if launches[1].is_none() {
+            launches[1] = guest.take_launch().unwrap();
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "native race did not commit"
+        );
+        std::thread::yield_now();
+    }
+    assert_eq!(
+        launches[0].as_ref().unwrap().manifest,
+        launches[1].as_ref().unwrap().manifest
+    );
+    assert_native_race_agrees(launches);
+}
+fn assert_native_race_agrees(launches: [Option<crate::lobby::Launch>; 2]) {
+    use crate::link::Route;
+    let definition = nfm_content::RaceOptions {
+        stage: "7".into(),
+        bots: 0,
+        tick_hz: 120,
+        ..Default::default()
+    }
+    .load(nfm_sim::roster::PlayerCount::new(2).unwrap())
+    .unwrap();
+    let mut connections = Vec::new();
+    for launch in launches.into_iter().flatten() {
+        assert!(matches!(launch.host, Route::Nearby(_)));
+        assert!(
+            launch
+                .view
+                .members
+                .iter()
+                .all(|p| matches!(p.address, Route::Nearby(_)))
+        );
+        connections.push(launch.into_casual(&definition).unwrap());
+    }
+    let target = 90;
+    let mut reference = nfm_sim::race::Simulation::from_definition(&definition);
+    for frame in 0..target {
+        reference.step([controls(frame, 0), controls(frame, 1)]);
+    }
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while connections.iter().any(|c| {
+        c.session()
+            .and_then(|s| s.confirmed_snapshot(target))
+            .is_none()
+    }) {
+        for connection in &mut connections {
+            connection.poll().unwrap();
+            if connection
+                .session()
+                .and_then(|s| s.confirmed_snapshot(target))
+                .is_none()
+            {
+                let frame = connection.session().map_or(0, |s| s.snapshot().frame);
+                connection
+                    .advance(controls(frame, connection.player().unwrap()))
+                    .unwrap();
+            }
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "native GGRS race did not confirm"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    for connection in &connections {
+        assert_eq!(
+            connection
+                .session()
+                .and_then(|s| s.confirmed_snapshot(target))
+                .unwrap(),
+            reference.snapshot()
+        );
+    }
+}
+
+#[test]
+fn native_graceful_departure_transfers_the_room_before_its_session_closes() {
+    use crate::{
+        link::Network,
+        lobby::{Kind, Lobby, Settings},
+    };
+    use nfm_sim::player::PlayerSelection;
+    let pair = pair();
+    let mut host = Lobby::host_on(
+        Network::Nearby(pair.a.clone()),
+        NativeAddress {
+            node: pair.a.id(),
+            port: 7000,
+        }
+        .into(),
+        Kind::Casual,
+        Settings::default(),
+        PlayerSelection::default(),
+    )
+    .unwrap();
+    let crate::link::Route::Nearby(address) = host.host_addr() else {
+        unreachable!()
+    };
+    let mut guest = Lobby::from_stream(
+        run(pair.b.connect(address)).unwrap(),
+        PlayerSelection::default(),
+        false,
+    )
+    .unwrap();
+    lobby_pump(&mut host, &mut guest, |h, g| {
+        h.view().unwrap().members.len() == 2 && h.view() == g.view()
+    });
+    // Recovery metadata must be certified before testing a voluntary transfer.
+    lobby_pump(&mut host, &mut guest, |_, g| g.rejoin_ticket().is_some());
+    host.leave().unwrap();
+    drop(host);
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        guest.poll().unwrap();
+        if guest.is_host() && guest.view().unwrap().members.len() == 1 {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "native room did not transfer"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(guest.host_addr().native());
+}
+
+fn controls(frame: u32, player: u8) -> nfm_sim::input::Input {
+    use nfm_sim::input::Input;
+    if frame < 10 {
+        return Input::NEUTRAL;
+    }
+    let turn = if (frame / 20 + u32::from(player)).is_multiple_of(2) {
+        Input::LEFT
+    } else {
+        Input::RIGHT
+    };
+    Input::from_bits(Input::UP | turn).unwrap()
+}

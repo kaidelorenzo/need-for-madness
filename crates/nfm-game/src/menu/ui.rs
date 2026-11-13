@@ -182,7 +182,7 @@ pub(super) fn update(
             }));
             continue;
         }
-        if matches!(*page, Page::Nearby | Page::NearbyDetails) {
+        if page.is_nearby() {
             value.set_if_neq(Text::new(nearby_text(*page, label, &nearby, &network)));
             continue;
         }
@@ -624,13 +624,14 @@ fn nearby_text(
 ) -> String {
     match label {
         Label::Context => "NEARBY GAMES".into(),
+        Label::Title if page == Page::NearbyConnecting => "Connecting to nearby game...".into(),
         Label::Title if page == Page::NearbyDetails => nearby
             .selected
             .as_ref()
-            .map_or("Game unavailable", |g| g.title.as_str())
+            .map_or("Game unavailable", |g| g.info.title.as_str())
             .into(),
-        Label::Title if nearby.games.is_empty() => "Looking for LAN games...".into(),
-        Label::Title => "Games on your local network".into(),
+        Label::Title if nearby.games.is_empty() => "Looking for nearby games...".into(),
+        Label::Title => "Nearby games".into(),
         Label::Hint => network
             .error
             .as_deref()

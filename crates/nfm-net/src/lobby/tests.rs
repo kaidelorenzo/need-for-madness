@@ -146,7 +146,7 @@ fn shares_all_peers_invalidates_readiness_and_commits_the_same_roster() {
                 .view
                 .members
                 .iter()
-                .all(|m| m.address.ip().is_loopback())
+                .all(|m| m.address.socket().unwrap().ip().is_loopback())
         );
     }
 }
@@ -1221,8 +1221,8 @@ fn prepared_dedicated_rooms_hold_credentials_until_activation() {
     source.redirect_to(super::transfer::Destination {
         room_id: 1,
         generation: 1,
-        room: destination.host_addr(),
-        server: destination.host_addr(),
+        room: destination.host_addr().socket().unwrap(),
+        server: destination.host_addr().socket().unwrap(),
     });
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -1267,14 +1267,14 @@ fn relocation_follows_an_intermediate_host_without_losing_rejoin_identity() {
     let previous = Destination {
         room_id: 321,
         generation: 2,
-        room: b.host_addr(),
-        server: b.host_addr(),
+        room: b.host_addr().socket().unwrap(),
+        server: b.host_addr().socket().unwrap(),
     };
     let current = Destination {
         room_id: 321,
         generation: 3,
-        room: c.host_addr(),
-        server: c.host_addr(),
+        room: c.host_addr().socket().unwrap(),
+        server: c.host_addr().socket().unwrap(),
     };
     a.redirect_to(previous);
     // A remains unaware of C. The client has to follow B's forwarding response.
@@ -1319,7 +1319,7 @@ fn relocation_follows_an_intermediate_host_without_losing_rejoin_identity() {
     g.relocate(previous, true).unwrap();
     g.relocate(
         Destination {
-            room: a.host_addr(),
+            room: a.host_addr().socket().unwrap(),
             ..current
         },
         true,

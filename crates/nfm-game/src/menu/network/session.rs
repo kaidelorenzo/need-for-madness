@@ -61,7 +61,11 @@ impl NetworkMenu {
     ) {
         if let Some(lobby) = self.lobby.take() {
             let server = (self.choice == Choice::Server)
-                .then(|| lobby.directory().or_else(|| self.join_address().ok()))
+                .then(|| {
+                    lobby
+                        .directory()
+                        .or_else(|| self.join_address().ok().and_then(|a| a.socket().ok()))
+                })
                 .flatten();
             commands.insert_resource(Session {
                 lobby: Some(lobby),

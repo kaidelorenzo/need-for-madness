@@ -342,7 +342,7 @@ impl HostedRoom {
             key: view.room_key.clone().ok_or("server room requires a key")?,
             listed: view.listed,
             address: {
-                let mut address = self.lobby.host_addr();
+                let mut address = self.lobby.host_addr().socket()?;
                 if address.ip().is_unspecified() {
                     address.set_ip(public.ip());
                 }

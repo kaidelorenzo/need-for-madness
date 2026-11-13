@@ -137,3 +137,47 @@ fn restart_views_never_interpolate_back_into_the_previous_round() {
     }
     assert_eq!(worker.view.previous, worker.view.snapshot);
 }
+
+/// Run alone: this deliberately occupies the process-global asset executor.
+#[test]
+#[ignore = "executor isolation probe; run this exact test in its own process"]
+fn simulation_advances_while_the_single_asset_worker_is_busy() {
+    use bevy::tasks::{AsyncComputeTaskPool, TaskPoolBuilder};
+    struct Release(Option<std::sync::mpsc::Sender<()>>);
+    impl Drop for Release {
+        fn drop(&mut self) {
+            if let Some(tx) = self.0.take() {
+                let _ = tx.send(());
+            }
+        }
+    }
+    let pool = AsyncComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(1).build());
+    assert_eq!(
+        pool.thread_num(),
+        1,
+        "run the exact probe in a fresh process"
+    );
+    let (release, blocked) = std::sync::mpsc::channel();
+    let (started, waiting) = std::sync::mpsc::channel();
+    let release = Release(Some(release));
+    let asset = pool.spawn(async move {
+        started.send(()).unwrap();
+        // A CPU-bound asset decoder cannot yield to other async tasks either.
+        let _ = blocked.recv();
+    });
+    waiting.recv_timeout(Duration::from_secs(2)).unwrap();
+    let definition = RaceDefinition::practice(PlayerCount::new(1).unwrap());
+    let mut worker = Worker::offline(Box::new(Simulation::from_definition(&definition)));
+    worker.step(Input::NEUTRAL).unwrap();
+    let deadline = Instant::now() + Duration::from_millis(500);
+    while worker.snapshot().frame < 1 && Instant::now() < deadline {
+        if let Some(result) = worker.receive() {
+            result.unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let frame = worker.snapshot().frame;
+    drop(release);
+    bevy::tasks::futures_lite::future::block_on(asset);
+    assert_eq!(frame, 1, "a busy asset executor held back the simulation");
+}

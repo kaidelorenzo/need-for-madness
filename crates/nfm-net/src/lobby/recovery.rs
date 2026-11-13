@@ -1,5 +1,5 @@
 //! Replicated waiting-room state and majority-certified replacement of a P2P listener.
-use nfm_runtime::TcpListener;
+use crate::link::{Listener as TcpListener, Network, Route};
 mod ballot;
 mod election;
 mod install;
@@ -94,6 +94,7 @@ impl Replica {
     }
 }
 pub(super) struct Recovery {
+    network: Network,
     pub standby: Option<TcpListener>,
     pub prepared: Option<Replica>,
     pub committed: Option<Replica>,
@@ -129,9 +130,10 @@ impl Recovery {
         }
         Ok(None)
     }
-    pub fn new(address: std::net::SocketAddr) -> Result<Self> {
-        let standby = TcpListener::bind(address)?;
+    pub fn new_on(network: Network, address: Route) -> Result<Self> {
+        let standby = network.listen(address)?;
         Ok(Self {
+            network,
             standby: Some(standby),
             prepared: None,
             committed: None,

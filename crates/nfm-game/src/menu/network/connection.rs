@@ -12,7 +12,7 @@ pub(super) enum Connection {
     Ready {
         input: String,
         choice: Choice,
-        stream: nfm_runtime::TcpStream,
+        stream: nfm_net::link::Stream,
     },
 }
 pub(super) struct PendingConnection {
@@ -58,23 +58,45 @@ impl NetworkMenu {
         });
         Ok(())
     }
+    pub fn connect_native(
+        &mut self,
+        hub: nfm_net::nearby::Hub,
+        address: nfm_net::NativeAddress,
+        spectating: bool,
+    ) -> nfm_net::Result<()> {
+        self.choice = if spectating {
+            Choice::SpectateCasual
+        } else {
+            Choice::JoinCasual
+        };
+        self.address = address.to_string();
+        self.connection = Connection::Pending(PendingConnection {
+            input: self.address.clone(),
+            choice: self.choice,
+            attempt: nfm_net::address::Connecting::on_network(
+                nfm_net::link::Network::Nearby(hub),
+                address.into(),
+            )?,
+        });
+        Ok(())
+    }
     pub fn connecting(&self) -> bool {
         matches!(self.connection, Connection::Pending(_))
     }
     pub fn cancel_connection(&mut self) {
         self.connection = Connection::Idle;
     }
-    pub fn join_address(&self) -> nfm_net::Result<SocketAddr> {
+    pub fn join_address(&self) -> nfm_net::Result<nfm_net::link::Route> {
         if let Some(address) = self.connected_address() {
             return Ok(address);
         }
         if let nfm_net::address::Address::Socket(address) = self.endpoint()? {
-            return Ok(address);
+            return Ok(address.into());
         }
         self.connected_address()
             .ok_or(nfm_net::Error::Setup("hostname has not been connected"))
     }
-    pub fn connected_address(&self) -> Option<SocketAddr> {
+    pub fn connected_address(&self) -> Option<nfm_net::link::Route> {
         match &self.connection {
             Connection::Ready {
                 input,
@@ -102,7 +124,10 @@ impl NetworkMenu {
         let Connection::Pending(pending) = &mut self.connection else {
             return;
         };
-        if page != Page::Address || pending.input != self.address || pending.choice != self.choice {
+        if !matches!(page, Page::Address | Page::NearbyConnecting)
+            || pending.input != self.address
+            || pending.choice != self.choice
+        {
             self.cancel_connection();
             return;
         }
@@ -125,7 +150,7 @@ impl NetworkMenu {
         }
     }
 
-    pub(super) fn take_connection(&mut self) -> Option<nfm_runtime::TcpStream> {
+    pub(super) fn take_connection(&mut self) -> Option<nfm_net::link::Stream> {
         self.connected_address()?;
         match std::mem::take(&mut self.connection) {
             Connection::Ready { stream, .. } => Some(stream),

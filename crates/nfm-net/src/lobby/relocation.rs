@@ -165,7 +165,7 @@ impl Guest {
             self.channel = relocation.channel.take();
             self.connecting = None;
             self.directory = Some(relocation.destination.server);
-            self.relocated = Some(relocation.destination.room);
+            self.relocated = Some(relocation.destination.room.into());
             self.identity = Identity::Rejoin(self.identity.credential().to_owned());
             self.spectating = view.spectators.contains(&self.endpoint.nonce);
             if let Some(member) = view.members.iter().find(|m| m.id == self.endpoint.nonce) {

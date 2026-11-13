@@ -115,6 +115,15 @@ impl Runtime {
 }
 
 fn start(world: &mut World, source: Arc<Source>) {
+    let key = source.key;
+    let batch = tracing::trace_span!(target: super::diagnostics::TARGET,
+        "planning_batch", source_tick=source.state.frame, apply_tick=source.apply_at,
+        key, completed=tracing::field::Empty);
+    // Construct the retained batch span first, so background children cannot
+    // extend the synchronous dispatch interval's lifetime.
+    let _dispatch = tracing::trace_span!(target: super::diagnostics::TARGET,
+        "planning_dispatch", source_tick=source.state.frame, key)
+    .entered();
     let environment = world
         .resource::<Runtime>()
         .environment
@@ -125,10 +134,6 @@ fn start(world: &mut World, source: Arc<Source>) {
         .iter(world)
         .map(|(id, brain)| (*id, brain.0.clone()))
         .collect();
-    let key = source.key;
-    let batch = tracing::trace_span!(target: super::diagnostics::TARGET,
-        "planning_batch", source_tick=source.state.frame, apply_tick=source.apply_at,
-        key, completed=tracing::field::Empty);
     #[cfg(test)]
     let hold = if source.apply_at == source.state.frame {
         None

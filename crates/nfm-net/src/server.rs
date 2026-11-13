@@ -21,7 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 struct Peer {
-    endpoint: crate::peer::Endpoint,
+    endpoint: crate::peer::IpEndpoint,
     ready: bool,
     selection: nfm_sim::player::PlayerSelection,
 }
@@ -507,7 +507,7 @@ impl Server {
         {
             tracing::info!(peer = self.peers.len(), %address, "peer joined coordinator");
             self.peers.push(Peer {
-                endpoint: crate::peer::Endpoint { address, nonce },
+                endpoint: crate::peer::IpEndpoint { address, nonce },
                 ready: false,
                 selection,
             });

@@ -214,7 +214,9 @@ fn p2p_players_join_using_hostnames_or_ipv6() {
             .lobby
             .as_ref()
             .unwrap()
-            .host_addr();
+            .host_addr()
+            .socket()
+            .unwrap();
         let mut guest = address_app(network::Choice::JoinCasual);
         guest
             .world_mut()

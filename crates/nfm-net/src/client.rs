@@ -1,5 +1,5 @@
 //! UDP boundary for authoritative streams, proposal receipts, and provisional peer hints.
-use crate::peer::Endpoint as RemotePeer;
+use crate::peer::IpEndpoint as RemotePeer;
 use crate::{
     Error, Result,
     config::{MatchConfig, Routing},

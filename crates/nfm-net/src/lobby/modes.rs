@@ -39,10 +39,10 @@ impl Host {
                     "room is full or slots are reserved for reconnecting players",
                 ));
             }
-            if endpoint.address.ip().is_unspecified()
+            if (endpoint.address.is_unspecified() || endpoint.address.native())
                 && let Some(guest) = self.guests.iter().find(|g| g.id == Some(id))
             {
-                endpoint.address.set_ip(guest.source.ip());
+                endpoint.address = endpoint.address.observed(guest.source)?;
             }
             if self
                 .view

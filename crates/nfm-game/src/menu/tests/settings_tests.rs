@@ -151,7 +151,9 @@ fn newly_hosted_p2p_rooms_use_the_main_preference_without_a_room_rate_editor() {
         .lobby
         .as_ref()
         .unwrap()
-        .host_addr();
+        .host_addr()
+        .socket()
+        .unwrap();
     let mut guest = home_app();
     enter_casual(&mut guest, address, network::Choice::JoinCasual);
     pump_apps(&mut [&mut host, &mut guest], |apps| {

@@ -41,7 +41,7 @@ impl Guest {
             connecting: Some(connecting),
             channel: None,
             endpoint: Endpoint {
-                address: advertise.unwrap_or(bind),
+                address: advertise.unwrap_or(bind).into(),
                 nonce,
             },
             bind,
@@ -112,7 +112,7 @@ impl Guest {
                     || peers[0].nonce != session
                     || local.nonce != self.endpoint.nonce
                     || local.address.port() != self.endpoint.address.port()
-                    || (!self.endpoint.address.ip().is_unspecified()
+                    || (!self.endpoint.address.is_unspecified()
                         && local.address != self.endpoint.address)
                 {
                     return Err(Error::MatchChanged);

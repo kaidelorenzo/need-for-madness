@@ -1,8 +1,8 @@
 use super::{Channel, Error, Frame, Kind, Member, Result, Settings, View};
-use nfm_runtime::TcpListener;
+use crate::link::{Listener as TcpListener, Network, Route};
 use nfm_sim::player::PlayerSelection;
+use std::time::Instant;
 use std::{io, time::Duration};
-use std::{net::SocketAddr, time::Instant};
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Delivery {
     Pending,
@@ -13,7 +13,7 @@ enum Delivery {
 }
 pub(super) struct Guest {
     pub(super) channel: Channel,
-    pub(super) source: SocketAddr,
+    pub(super) source: Route,
     pub(super) id: Option<u64>,
     pub(super) spectating: bool,
     pub(super) credential: Option<String>,
@@ -32,7 +32,7 @@ pub(super) struct Guest {
 pub(super) struct Host {
     pub(super) handoff: super::transfer::Handoff,
     pub(super) listener: TcpListener,
-    pub(super) bind: SocketAddr,
+    pub(super) bind: Route,
     pub(super) local: Option<u64>,
     pub transferred_content: Option<(nfm_sim::roster::PlayerCount, Vec<u8>)>,
     pub start_request: Option<Vec<u8>>,
@@ -52,18 +52,32 @@ pub(super) struct Host {
 }
 impl Host {
     pub fn new(
-        bind: SocketAddr,
+        bind: Route,
         kind: Kind,
         settings: Settings,
         local: u64,
         selection: PlayerSelection,
     ) -> Result<Self> {
-        let listener = TcpListener::bind(bind)?;
+        Self::new_on(Network::Ip, bind, kind, settings, local, selection)
+    }
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "Factory ownership agrees with the IP host constructor"
+    )]
+    pub fn new_on(
+        network: Network,
+        bind: Route,
+        kind: Kind,
+        settings: Settings,
+        local: u64,
+        selection: PlayerSelection,
+    ) -> Result<Self> {
+        let listener = network.listen(bind)?;
         Self::with_listener(listener, bind, kind, settings, local, selection)
     }
     pub(super) fn with_listener(
         listener: TcpListener,
-        bind: SocketAddr,
+        bind: Route,
         kind: Kind,
         settings: Settings,
         local: u64,
@@ -118,7 +132,7 @@ impl Host {
         })
     }
     pub fn dedicated(
-        bind: SocketAddr,
+        bind: Route,
         settings: Settings,
         owner: u64,
         key: String,
@@ -288,7 +302,7 @@ impl Host {
         if let Some(id) = self.local
             && let Some(member) = self.view.members.iter_mut().find(|m| m.id == id)
         {
-            member.address.set_port(endpoint.address.port());
+            member.address = member.address.with_port(endpoint.address.port());
         }
         for guest in &mut self.guests {
             guest.delivery = Delivery::Pending;
@@ -311,11 +325,11 @@ impl Host {
         if self.guests[index].id != Some(endpoint.nonce) {
             return Err(Error::MatchChanged);
         }
-        if endpoint.address.ip().is_unspecified() {
-            endpoint.address.set_ip(self.guests[index].source.ip());
+        if endpoint.address.is_unspecified() || endpoint.address.native() {
+            endpoint.address = endpoint.address.observed(self.guests[index].source)?;
         }
-        if !crate::config::reachable(endpoint.address)
-            || endpoint.address.is_ipv4() != self.bind.is_ipv4()
+        if !endpoint.address.reachable()
+            || !endpoint.address.same_family(self.bind)
             || self
                 .view
                 .members
@@ -355,17 +369,17 @@ impl Host {
                     {
                         continue;
                     }
-                    if self.bind.ip().is_unspecified() {
-                        self.bind.set_ip(stream.local_addr()?.ip());
+                    if self.bind.is_unspecified() {
+                        self.bind = self.bind.observed(stream.local_addr()?)?;
                     }
                     if let Some(member) = self
                         .view
                         .members
                         .iter_mut()
                         .find(|m| Some(m.id) == self.local)
-                        && member.address.ip().is_unspecified()
+                        && member.address.is_unspecified()
                     {
-                        member.address.set_ip(stream.local_addr()?.ip());
+                        member.address = member.address.observed(stream.local_addr()?)?;
                     }
                     self.guests.push(Guest {
                         channel: Channel::new(stream),
@@ -579,11 +593,11 @@ impl Host {
         spectating: bool,
     ) -> Result<()> {
         selection.validate().map_err(|_| Error::InvalidManifest)?;
-        if endpoint.address.ip().is_unspecified() {
-            endpoint.address.set_ip(self.guests[index].source.ip());
+        if endpoint.address.is_unspecified() || endpoint.address.native() {
+            endpoint.address = endpoint.address.observed(self.guests[index].source)?;
         }
-        if !crate::config::reachable(endpoint.address)
-            || endpoint.address.is_ipv4() != self.bind.is_ipv4()
+        if !endpoint.address.reachable()
+            || !endpoint.address.same_family(self.bind)
             || self.view.spectators.contains(&endpoint.nonce)
             || self
                 .view

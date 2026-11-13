@@ -7,7 +7,7 @@ mod wire;
 use super::{MeshConfig, Peer};
 use crate::{
     Error, Result,
-    config::{Casual, reachable, unspecified},
+    config::{Casual, unspecified},
 };
 use nfm_sim::{definition::RaceDefinition, roster::PlayerCount};
 use std::{net::SocketAddr, sync::Arc, time::Instant};
@@ -224,8 +224,8 @@ fn validate_roster(peers: &[Endpoint], players: PlayerCount) -> Result<()> {
         return Err(Error::Setup("invalid roster size"));
     }
     for (slot, peer) in peers.iter().enumerate() {
-        if !reachable(peer.address)
-            || peer.address.is_ipv4() != peers[0].address.is_ipv4()
+        if !peer.address.reachable()
+            || !peer.address.same_family(peers[0].address)
             || peers[..slot]
                 .iter()
                 .any(|old| old.address == peer.address || old.nonce == peer.nonce)
@@ -239,7 +239,7 @@ fn validate_roster(peers: &[Endpoint], players: PlayerCount) -> Result<()> {
 }
 fn mesh(bind: SocketAddr, player: u8, match_id: u64, peers: &[Endpoint]) -> MeshConfig {
     MeshConfig {
-        bind,
+        bind: bind.into(),
         player,
         match_id,
         peers: peers.to_vec(),

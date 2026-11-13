@@ -22,7 +22,7 @@ fn relay() -> (Server, UdpSocket, UdpSocket) {
     .unwrap();
     for (socket, nonce) in [(&source, 10), (&observer, 20)] {
         server.peers.push(Peer {
-            endpoint: crate::peer::Endpoint {
+            endpoint: crate::peer::IpEndpoint {
                 address: socket.local_addr().unwrap(),
                 nonce,
             },

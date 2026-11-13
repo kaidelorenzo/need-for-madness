@@ -6,9 +6,20 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+serde.workspace = true
+postcard.workspace = true
+futures.workspace = true
+async-channel.workspace = true
 mdns-sd = "=0.21.7"
 thiserror.workspace = true
 tracing.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+multipeerconnectivity = { package = "multipeerconnectivity-rs", version = "=0.5.2", features = ["async"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "=0.62.2", features = ["Devices_Enumeration", "Devices_WiFiDirect_Services", "Foundation", "Storage_Streams", "Networking"] }
+windows-future = "=0.3.2"
 
 [lints]
 workspace = true

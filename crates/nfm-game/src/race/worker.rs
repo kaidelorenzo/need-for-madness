@@ -2,7 +2,6 @@
 #[cfg(test)]
 mod tests;
 use bevy::log::tracing::instrument::WithSubscriber;
-use bevy::tasks::{AsyncComputeTaskPool, Task, TaskPool};
 use futures::{FutureExt, select};
 use nfm_net::{connection::Connection, diagnostics::Diagnostics, session::SessionView};
 use nfm_sim::{
@@ -57,7 +56,7 @@ struct Update {
 pub(crate) struct Worker {
     commands: async_channel::Sender<Command>,
     updates: async_channel::Receiver<Result<Update, String>>,
-    _task: Task<()>,
+    _task: Option<nfm_runtime::Task<()>>,
     view: Update,
     history: BTreeMap<u32, Arc<Snapshot>>,
     player: Option<usize>,
@@ -226,7 +225,7 @@ impl Backend {
             if output.force_send(update).is_err() || failed {
                 break;
             }
-            bevy::tasks::futures_lite::future::yield_now().await;
+            nfm_runtime::yield_now().await;
         }
     }
 }
@@ -254,7 +253,8 @@ impl Worker {
         let (commands, incoming) = async_channel::bounded(CAPACITY);
         let (output, updates) = async_channel::bounded(1);
         let errors = output.clone();
-        let task = AsyncComputeTaskPool::get_or_init(TaskPool::new).spawn(
+        let panic_errors = errors.clone();
+        let task = nfm_runtime::spawn(
             AssertUnwindSafe(backend.run(initial, confirmed, history.clone(), incoming, output))
                 .catch_unwind()
                 .map(move |result| {
@@ -264,12 +264,20 @@ impl Worker {
                             .map(String::as_str)
                             .or_else(|| panic.downcast_ref::<&str>().copied())
                             .unwrap_or("unknown panic");
-                        let _ =
-                            errors.force_send(Err(format!("Simulation worker panicked: {detail}")));
+                        let _ = panic_errors
+                            .force_send(Err(format!("Simulation worker panicked: {detail}")));
                     }
                 })
                 .with_current_subscriber(),
         );
+        let task = match task {
+            Ok(task) => Some(task),
+            Err(error) => {
+                let _ =
+                    errors.force_send(Err(format!("Could not start simulation worker: {error}")));
+                None
+            }
+        };
         Self {
             commands,
             updates,

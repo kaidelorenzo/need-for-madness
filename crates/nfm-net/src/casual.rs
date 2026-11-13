@@ -1,5 +1,6 @@
 //! Serverless full-mesh GGRS. Each peer owns one immutable input stream.
 //! Content agreement precedes GGRS synchronization; physics and replay stay shared.
+use crate::link::{Datagram as UdpSocket, Route};
 use crate::{
     Error, Result,
     config::prediction_window,
@@ -10,7 +11,6 @@ use crate::{
 use ggrs::{
     DesyncDetection, GgrsError, GgrsEvent, P2PSession, PlayerType, SessionBuilder, SessionState,
 };
-use nfm_runtime::UdpSocket;
 use nfm_sim::{
     definition::RaceDefinition,
     input::Input,
@@ -34,7 +34,7 @@ struct Remote {
 }
 
 pub(crate) struct MeshConfig {
-    pub(crate) bind: std::net::SocketAddr,
+    pub(crate) bind: Route,
     pub(crate) player: u8,
     pub(crate) peers: Vec<crate::peer::Endpoint>,
     pub(crate) match_id: u64,
@@ -68,8 +68,9 @@ impl Peer {
         config: MeshConfig,
         definition: &RaceDefinition,
         nonce: u64,
-        socket: UdpSocket,
+        socket: impl Into<UdpSocket>,
     ) -> Result<Self> {
+        let socket = socket.into();
         let players = definition.humans();
         if config.peers.len() != players.get() || socket.local_addr()? != config.bind {
             return Err(Error::InvalidCasual(
@@ -101,7 +102,7 @@ impl Peer {
 
     /// # Errors
     /// Reports failures reading the bound UDP address.
-    pub fn local_addr(&self) -> crate::Result<std::net::SocketAddr> {
+    pub fn local_addr(&self) -> crate::Result<Route> {
         Ok(self.socket.local_addr()?)
     }
     #[must_use]

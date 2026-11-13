@@ -5,15 +5,12 @@ use super::{
 };
 use nfm_sim::player::PlayerSelection;
 use serde::{Deserialize, Serialize};
-use std::{
-    net::SocketAddr,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 /// Private reconnect credentials. Keep this local, separate from shared room keys.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ticket {
-    pub host: SocketAddr,
+    pub host: crate::link::Route,
     pub local: u64,
     pub credential: String,
     pub key: Option<String>,

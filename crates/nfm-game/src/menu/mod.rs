@@ -171,6 +171,7 @@ pub(crate) enum Page {
     Connection,
     Nearby,
     NearbyDetails,
+    NearbyConnecting,
     Rooms,
     HostRoom,
     RoomDetails,
@@ -187,6 +188,13 @@ pub(crate) enum Page {
     Starting,
 }
 impl Page {
+    fn is_nearby(self) -> bool {
+        matches!(
+            self,
+            Self::Nearby | Self::NearbyDetails | Self::NearbyConnecting
+        )
+    }
+
     pub(crate) fn is_navigation(self) -> bool {
         matches!(
             self,
@@ -225,6 +233,10 @@ enum Action {
     SelectNearby(u64),
     JoinNearby(bool),
     HostNearby,
+    #[cfg(target_os = "macos")]
+    HostApple,
+    #[cfg(target_os = "windows")]
+    HostDirect,
     Connected,
     Back,
     Launch,
@@ -274,6 +286,14 @@ impl Action {
         }
     }
     fn is_nearby_action(self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self == Self::HostApple {
+            return true;
+        }
+        #[cfg(target_os = "windows")]
+        if self == Self::HostDirect {
+            return true;
+        }
         matches!(
             self,
             Self::Nearby
@@ -335,6 +355,7 @@ fn music(
         | Page::Multiplayer
         | Page::Connection
         | Page::Nearby
+        | Page::NearbyConnecting
         | Page::NearbyDetails
         | Page::Rooms
         | Page::HostRoom

@@ -5,7 +5,10 @@ fn replica() -> Replica {
     let members: Vec<_> = (1..=5)
         .map(|id| Member {
             id,
-            address: format!("127.0.0.1:{}", 10000 + id).parse().unwrap(),
+            address: format!("127.0.0.1:{}", 10000 + id)
+                .parse::<std::net::SocketAddr>()
+                .unwrap()
+                .into(),
             selection: nfm_sim::player::PlayerSelection::default(),
             ready: false,
         })
@@ -120,7 +123,7 @@ fn unknown_or_unauthenticated_candidates_cannot_vote() {
     assert!(!ballot.grant(&forged, &replica));
     assert!(!ballot.grant(&request(&replica, 1, 2), &replica));
     forged = request(&replica, 2, 2);
-    forged.candidate.address.set_port(9999);
+    forged.candidate.address = forged.candidate.address.with_port(9999);
     assert!(!ballot.grant(&forged, &replica));
     assert_eq!(ballot.term, 0);
 }

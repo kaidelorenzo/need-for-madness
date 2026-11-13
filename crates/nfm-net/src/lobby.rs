@@ -1,6 +1,6 @@
 //! Reliable pre-race coordination, independent of the gameplay network policy.
 //! A host shares the roster; casual sessions hand the bound UDP socket to GGRS.
-use nfm_runtime::UdpSocket;
+use crate::link::{Datagram as UdpSocket, Network, Route, Stream};
 mod guest;
 mod host;
 mod migration;
@@ -115,8 +115,7 @@ impl Settings {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Member {
     pub id: u64,
-    #[serde(with = "crate::protocol::socket_address")]
-    pub address: SocketAddr,
+    pub address: Route,
     pub selection: PlayerSelection,
     pub ready: bool,
 }
@@ -164,7 +163,7 @@ impl View {
                 .selection
                 .validate()
                 .map_err(|_| Error::InvalidManifest)?;
-            if !crate::config::reachable(member.address)
+            if !member.address.reachable()
                 || self.members[..i]
                     .iter()
                     .any(|old| old.id == member.id || old.address == member.address)
@@ -295,13 +294,13 @@ pub struct Lobby {
     reserved_socket: UdpSocket,
     role: Role,
     local: u64,
-    host: SocketAddr,
+    host: Route,
 }
 /// Frozen roster and portable content, consumed exactly once at race startup.
 pub struct Launch {
     pub view: View,
     pub manifest: Vec<u8>,
-    pub host: SocketAddr,
+    pub host: Route,
     pub local: u64,
     socket: UdpSocket,
 }
@@ -354,15 +353,34 @@ impl Lobby {
         settings: Settings,
         selection: PlayerSelection,
     ) -> Result<Self> {
+        Self::host_on(Network::Ip, bind.into(), kind, settings, selection)
+    }
+    /// # Errors
+    /// Reports invalid room settings or failure to bind the selected transport.
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "Own the supplied room choices while retrying an ephemeral TCP/UDP bind"
+    )]
+    pub fn host_on(
+        network: Network,
+        bind: Route,
+        kind: Kind,
+        settings: Settings,
+        selection: PlayerSelection,
+    ) -> Result<Self> {
+        if bind.native() && kind != Kind::Casual {
+            return Err(Error::Setup("Native nearby rooms use casual networking"));
+        }
         settings.validate(1)?;
         selection.validate().map_err(|_| Error::InvalidManifest)?;
         let local = crate::identity::new_nonce()?;
-        crate::control::bind_host(bind, move |socket| {
+        crate::control::bind_host_on(&network, bind, |socket| {
             let address = socket.local_addr()?;
             Ok(Self {
                 reserved_socket: socket.clone(),
                 socket: Some(socket),
-                role: Role::Host(Box::new(host::Host::new(
+                role: Role::Host(Box::new(host::Host::new_on(
+                    network.clone(),
                     address,
                     kind,
                     settings.clone(),
@@ -387,7 +405,8 @@ impl Lobby {
     ) -> Result<Self> {
         settings.validate(0)?;
         crate::control::bind_host(bind, move |socket| {
-            let host = socket.local_addr()?;
+            let host = socket.local_addr()?.into();
+            let socket: UdpSocket = socket.into();
             Ok(Self {
                 reserved_socket: socket.clone(),
                 socket: Some(socket),
@@ -406,28 +425,45 @@ impl Lobby {
     /// # Errors
     /// Reports invalid choices or unavailable setup endpoints.
     pub fn join_as(
-        host: SocketAddr,
+        host: impl Into<Route>,
         selection: PlayerSelection,
         local: u64,
         key: String,
     ) -> Result<Self> {
-        Self::join_inner(host, selection, local, false, Some(key), None)
+        Self::join_inner(
+            Network::Ip,
+            host.into(),
+            selection,
+            local,
+            false,
+            Some(key),
+            None,
+        )
     }
     /// # Errors
     /// Reports unavailable endpoints or invalid selections.
     pub fn spectate_as(
-        host: SocketAddr,
+        host: impl Into<Route>,
         selection: PlayerSelection,
         local: u64,
         key: String,
     ) -> Result<Self> {
-        Self::join_inner(host, selection, local, true, Some(key), None)
+        Self::join_inner(
+            Network::Ip,
+            host.into(),
+            selection,
+            local,
+            true,
+            Some(key),
+            None,
+        )
     }
     /// # Errors
     /// Reports invalid choices, endpoint or connection worker creation failures.
-    pub fn join(host: SocketAddr, selection: PlayerSelection) -> Result<Self> {
+    pub fn join(host: impl Into<Route>, selection: PlayerSelection) -> Result<Self> {
         Self::join_inner(
-            host,
+            Network::Ip,
+            host.into(),
             selection,
             crate::identity::new_nonce()?,
             false,
@@ -438,9 +474,10 @@ impl Lobby {
     /// Watch a casual host without joining its rollback roster.
     /// # Errors
     /// Reports invalid addresses or unavailable setup endpoints.
-    pub fn spectate(host: SocketAddr, selection: PlayerSelection) -> Result<Self> {
+    pub fn spectate(host: impl Into<Route>, selection: PlayerSelection) -> Result<Self> {
         Self::join_inner(
-            host,
+            Network::Ip,
+            host.into(),
             selection,
             crate::identity::new_nonce()?,
             true,
@@ -452,11 +489,13 @@ impl Lobby {
     /// # Errors
     /// Reports invalid selections or endpoint/socket failures.
     pub fn from_stream(
-        stream: nfm_runtime::TcpStream,
+        stream: impl Into<Stream>,
         selection: PlayerSelection,
         spectating: bool,
     ) -> Result<Self> {
+        let stream = stream.into();
         Self::join_inner(
+            stream.network(),
             stream.peer_addr()?,
             selection,
             crate::identity::new_nonce()?,
@@ -469,7 +508,13 @@ impl Lobby {
     /// # Errors
     /// Reports an invalid ticket or unavailable endpoints.
     pub fn rejoin(ticket: &Ticket) -> Result<Self> {
+        Self::rejoin_on(Network::Ip, ticket)
+    }
+    /// # Errors
+    /// Reports a stale ticket or failure to reconnect through the selected transport.
+    pub fn rejoin_on(network: Network, ticket: &Ticket) -> Result<Self> {
         let mut lobby = Self::join_inner(
+            network,
             ticket.host,
             ticket.selection.clone(),
             ticket.local,
@@ -509,18 +554,19 @@ impl Lobby {
     // Retain owned parameters across ephemeral TCP/UDP allocation retries.
     #[allow(clippy::needless_pass_by_value)]
     fn join_inner(
-        host: SocketAddr,
+        network: Network,
+        host: Route,
         selection: PlayerSelection,
         local: u64,
         spectating: bool,
         key: Option<String>,
-        mut stream: Option<nfm_runtime::TcpStream>,
+        mut stream: Option<Stream>,
     ) -> Result<Self> {
-        if !crate::config::reachable(host) {
+        if !host.reachable() {
             return Err(Error::Setup("invalid lobby address"));
         }
         selection.validate().map_err(|_| Error::InvalidManifest)?;
-        crate::control::bind_host(crate::config::unspecified(host), |socket| {
+        crate::control::bind_host_on(&network, network.unspecified(host)?, |socket| {
             let endpoint = Endpoint {
                 address: socket.local_addr()?,
                 nonce: local,
@@ -529,6 +575,7 @@ impl Lobby {
                 reserved_socket: socket.clone(),
                 socket: Some(socket),
                 role: Role::Guest(Box::new(guest::Guest::new(
+                    network.clone(),
                     host,
                     endpoint,
                     selection.clone(),
@@ -552,7 +599,11 @@ impl Lobby {
         }
     }
     #[must_use]
-    pub fn host_addr(&self) -> SocketAddr {
+    pub fn network(&self) -> Network {
+        self.reserved_socket.network()
+    }
+    #[must_use]
+    pub fn host_addr(&self) -> Route {
         self.host
     }
     #[must_use]
@@ -573,12 +624,12 @@ impl Lobby {
     /// The physical reliable listener, independent of the room-controls owner.
     /// This remains available when gameplay owns the UDP socket.
     #[must_use]
-    pub fn listener_addr(&self) -> Option<SocketAddr> {
+    pub fn listener_addr(&self) -> Option<Route> {
         matches!(self.role, Role::Host(_)).then_some(self.host)
     }
     /// # Errors
     /// Reports bound socket inspection failures.
-    pub fn local_addr(&self) -> Result<SocketAddr> {
+    pub fn local_addr(&self) -> Result<Route> {
         Ok(self
             .socket
             .as_ref()
@@ -794,8 +845,8 @@ impl Lobby {
     }
     /// # Errors
     /// Releases the dedicated room's reserved UDP socket to its authority.
-    pub fn take_authority_socket(&mut self) -> Result<UdpSocket> {
-        self.socket.take().ok_or(Error::MatchChanged)
+    pub fn take_authority_socket(&mut self) -> Result<nfm_runtime::UdpSocket> {
+        Ok(self.socket.take().ok_or(Error::MatchChanged)?.into_ip()?)
     }
     /// Mark a dedicated room committed after every client acknowledged its manifest.
     pub fn accept_dedicated_commit(&mut self) {

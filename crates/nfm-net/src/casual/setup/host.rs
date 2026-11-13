@@ -2,7 +2,7 @@ use super::{
     MeshConfig,
     wire::{Channel, Endpoint, Message},
 };
-use crate::{Error, Result, config::reachable};
+use crate::{Error, Result};
 use nfm_runtime::TcpListener;
 use nfm_sim::roster::PlayerCount;
 use std::{
@@ -46,7 +46,7 @@ impl Host {
             listener,
             bind,
             endpoint: Endpoint {
-                address: advertise.unwrap_or(bind),
+                address: advertise.unwrap_or(bind).into(),
                 nonce,
             },
             players,
@@ -129,8 +129,11 @@ impl Host {
                     if self.guests.len() + 1 >= self.players.get() {
                         continue;
                     }
-                    if self.endpoint.address.ip().is_unspecified() {
-                        self.endpoint.address.set_ip(stream.local_addr()?.ip());
+                    if self.endpoint.address.is_unspecified() {
+                        self.endpoint.address = self
+                            .endpoint
+                            .address
+                            .observed(stream.local_addr()?.into())?;
                     }
                     self.guests.push(Guest {
                         channel: Channel::new(stream),
@@ -156,10 +159,10 @@ impl Host {
                 ref selection,
             } if guest.endpoint.is_none() => {
                 selection.validate().map_err(|_| Error::InvalidManifest)?;
-                if endpoint.address.ip().is_unspecified() {
-                    endpoint.address.set_ip(guest.source.ip());
+                if endpoint.address.is_unspecified() {
+                    endpoint.address = endpoint.address.observed(guest.source.into())?;
                 }
-                if !reachable(endpoint.address) || endpoint.address.is_ipv4() != self.bind.is_ipv4()
+                if !endpoint.address.reachable() || !endpoint.address.same_family(self.bind.into())
                 {
                     return Err(Error::Setup("invalid peer UDP endpoint"));
                 }

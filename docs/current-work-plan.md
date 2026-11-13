@@ -17,13 +17,18 @@
   privacy, IPv4/IPv6 scopes, address fallback and in-game join/spectate navigation.
 - [ ] Bluetooth adapter: qualified peripheral+central roles, cancellation and
   permission errors; determine whether discovery-only or BLE-only racing is required.
-- [ ] Wi-Fi Direct/native network setup: temporary owned connections and cleanup,
-  first Windows/Linux, with Android/iOS integration tracked explicitly.
-- [ ] Apple Multipeer native session adapter with bounded messages and no changes
-  to deterministic physics; compile/check against the actual Apple target.
-- [ ] Shared nearby transport/lobby integration where a native session has no IP
-  socket; do not disguise native peers as fake network addresses.
+- [x] Windows Wi-Fi Direct Services host/discovery/session leases with in-game
+  joining, cancellation and I/O-owned teardown; Rust API target check.
+- [ ] Linux native radio setup, mobile adapters, mixed-device association and
+  physical Windows Wi-Fi Direct qualification.
+- [x] macOS Multipeer native adapter with bounded messages and a target Rust API
+  check. Native Swift linking, permissions, hardware and iOS remain unqualified.
+- [x] Native message transport/lobby integration using explicit node/service routes,
+  Yamux reliable streams and best-effort GGRS packets, including actual menu flow.
 - [ ] Physical Windows/Linux/Apple and mobile interoperability qualification.
+- [x] Validate 304 active game tests with four concurrent test workers, all 97
+  networking tests, seven nearby tests and the I/O readiness test. Check strict
+  Linux/game and Windows/game Clippy, plus macOS adapter Rust API Clippy.
 - [x] Spike follow-up: compare original captures with and without internal tracing,
   separate late batch readiness from computation, and preserve exact state replay.
 
@@ -44,12 +49,13 @@
   clients; qualify mobile builds, permissions and physical-device interoperability.
 - [ ] Qualify native Windows/Linux/Android network creation and all five client association
   paths, including cancellation and restoration of the previous connection.
-- [ ] Select discovery supporting both advertising and scanning before association.
-- [ ] Integrate native setup/discovery with the existing casual lobby and verify
-  physical-device interoperability; automatic Mac hosting remains unqualified.
+- [x] Integrate macOS Multipeer and Windows Wi-Fi Direct Services discovery/setup
+  with the casual lobby, including pre-association native discovery.
+- [ ] Qualify physical-device interoperability and complete the remaining mixed-platform
+  association adapters; native Mac execution still needs Apple hardware.
 
-See [nearby offline networking](local-casual-networking.md). This is research;
-no radio-management dependency or transport change has been added.
+See [nearby offline networking](local-casual-networking.md) for implemented
+platform boundaries, packaging requirements and outstanding hardware checks.
 
 ## Repair and power reliability
 
@@ -109,6 +115,18 @@ Eight fixed short controls establish zero below-80 exposure. Pace and damage
 remain measured separately; this is specific coverage, not a general race guarantee.
 
 ## Tick-spike follow-up
+
+- [x] Reproduce simulation starvation with a single occupied asset worker. Move
+  the simulation actor to the existing I/O runtime, preserving its deterministic
+  schedule. The regression passes and all 303 existing active game tests pass
+  concurrently, including the previous queue-overload cases.
+- [x] Add planning dispatch/source-preparation attribution to cover the gap
+  between measured control work and the complete tick.
+- [x] Capture a clean 21,600-tick inventory with dispatch timing. The Stage 26
+  dispatch gap is 4.50 ms of run-queue delay with 0.019 ms dispatch CPU.
+- [ ] Attribute the remaining 72.94 ms original outlier outside the measured
+  phases; its exact-state replay median is 0.25 ms. Do not call the tails solved.
+
 
 - [x] Capture paced original outliers and compare nine exact state replays,
   separating simulation-thread CPU from planning-application waits.

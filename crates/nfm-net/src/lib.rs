@@ -7,6 +7,7 @@ pub mod config;
 pub mod connection;
 pub mod diagnostics;
 pub mod identity;
+pub mod link;
 pub mod lobby;
 mod peer;
 pub mod protocol;
@@ -63,3 +64,7 @@ pub enum Error {
 }
 
 pub mod region;
+
+pub use peer::NativeAddress;
+#[cfg(feature = "nearby")]
+pub mod nearby;

@@ -137,7 +137,7 @@ impl Context<'_> {
             }
             return specs;
         }
-        if matches!(*page, Page::Nearby | Page::NearbyDetails) {
+        if page.is_nearby() {
             return nearby_specs(*page, &self.nearby, back);
         }
         if *page == Page::HostRoom {
@@ -672,18 +672,28 @@ fn nearby_specs(page: Page, nearby: &crate::menu::nearby::Nearby, back: Spec) ->
                 Spec::new(
                     format!(
                         "{}  {}/{}{}",
-                        game.title,
-                        game.players,
-                        game.capacity,
-                        if game.racing { " - racing" } else { "" }
+                        game.info.title,
+                        game.info.players,
+                        game.info.capacity,
+                        if game.info.racing { " - racing" } else { "" }
                     ),
-                    Intent::Menu(Action::SelectNearby(game.id)),
+                    Intent::Menu(Action::SelectNearby(game.info.id)),
                 )
             })
             .collect();
         specs.push(Spec::new(
             "Host public LAN game",
             Intent::Menu(Action::HostNearby),
+        ));
+        #[cfg(target_os = "macos")]
+        specs.push(Spec::new(
+            "Host public Apple game",
+            Intent::Menu(Action::HostApple),
+        ));
+        #[cfg(target_os = "windows")]
+        specs.push(Spec::new(
+            "Host public Wi-Fi Direct game",
+            Intent::Menu(Action::HostDirect),
         ));
         specs.push(Spec::new("Refresh", Intent::Menu(Action::RefreshNearby)));
         specs.push(back);
@@ -694,10 +704,13 @@ fn nearby_specs(page: Page, nearby: &crate::menu::nearby::Nearby, back: Spec) ->
         join.enabled = nearby
             .selected
             .as_ref()
-            .is_some_and(|g| !g.racing && g.players < g.capacity);
+            .is_some_and(|g| !g.info.racing && g.info.players < g.info.capacity);
         let mut spectate = Spec::new("Spectate", Intent::Menu(Action::JoinNearby(true)));
         spectate.enabled = nearby.selected.is_some();
         return vec![join, spectate, back];
+    }
+    if page == Page::NearbyConnecting {
+        return vec![back];
     }
     unreachable!("nearby page")
 }

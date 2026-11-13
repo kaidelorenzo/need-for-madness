@@ -60,16 +60,36 @@ impl Address {
     /// Reports runtime initialization failure.
     pub fn connect(self) -> Result<Connecting> {
         Ok(Connecting(nfm_runtime::spawn(async move {
-            match self {
+            let stream = match self {
                 Self::Socket(address) => nfm_runtime::connect(address, false).await,
                 Self::Host { name, port } => nfm_runtime::connect_host(name, port).await,
-            }
+            }?;
+            Ok(stream.into())
         })?))
     }
 }
 
-pub struct Connecting(nfm_runtime::Task<std::io::Result<nfm_runtime::TcpStream>>);
+pub struct Connecting(nfm_runtime::Task<std::io::Result<crate::link::Stream>>);
 impl Connecting {
+    /// Native invitations and reliable service opening have a bounded lifetime.
+    /// # Errors
+    /// Reports failure to start the I/O task.
+    pub fn on_network(network: crate::link::Network, address: crate::link::Route) -> Result<Self> {
+        Ok(Self(nfm_runtime::spawn(async move {
+            let opening = network.connect(address, false);
+            futures::pin_mut!(opening);
+            match futures::future::select(
+                opening,
+                Box::pin(nfm_runtime::sleep(std::time::Duration::from_secs(10))),
+            )
+            .await
+            {
+                futures::future::Either::Left((result, _)) => result,
+                futures::future::Either::Right(_) => Err(std::io::ErrorKind::TimedOut.into()),
+            }
+        })?))
+    }
+
     /// Connect discovered addresses in order; each attempt uses the ordinary
     /// bounded runtime connection policy. Preserve IPv6 interface scopes.
     /// # Errors
@@ -85,7 +105,7 @@ impl Connecting {
             let mut last = std::io::ErrorKind::NotFound.into();
             for address in addresses {
                 match nfm_runtime::connect(address, false).await {
-                    Ok(stream) => return Ok(stream),
+                    Ok(stream) => return Ok(stream.into()),
                     Err(error) => last = error,
                 }
             }
@@ -93,7 +113,7 @@ impl Connecting {
         })?))
     }
     /// Poll once without blocking the game loop. Consume the result only once.
-    pub fn poll(&mut self) -> Option<Result<nfm_runtime::TcpStream>> {
+    pub fn poll(&mut self) -> Option<Result<crate::link::Stream>> {
         (&mut self.0)
             .now_or_never()
             .map(|result| result.map_err(Error::from))
@@ -163,7 +183,7 @@ mod tests {
         loop {
             if let Some(result) = lookup.poll() {
                 let address = result.unwrap().peer_addr().unwrap();
-                assert!(address.ip().is_loopback());
+                assert!(address.socket().unwrap().ip().is_loopback());
                 assert_eq!(address.port(), port);
                 break;
             }

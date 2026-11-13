@@ -136,7 +136,10 @@ impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Work {
             "steering_feedback" if live => "live_steering_per_car",
             "ai_plan" => "background_plan_per_car",
             "planning_source" => "source_capture",
-            phase @ ("planning_snapshot" | "planning_digest" | "planning_observations") => phase,
+            phase @ ("planning_snapshot"
+            | "planning_digest"
+            | "planning_observations"
+            | "planning_dispatch") => phase,
             "physics_drive" => "physics_drive",
             "physics_collide" => "physics_collide",
             "planning_application" if started.ready == Some(true) => "application_collect",
@@ -186,6 +189,7 @@ fn subscriber(work: Work) -> impl tracing::Subscriber {
                     | "planning_snapshot"
                     | "planning_digest"
                     | "planning_observations"
+                    | "planning_dispatch"
                     | "physics_drive"
                     | "physics_collide"
                     | "planning_application"

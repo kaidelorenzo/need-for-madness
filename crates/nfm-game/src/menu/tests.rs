@@ -1703,7 +1703,8 @@ fn interactive_lobbies_share_content_and_return_in_both_modes() {
             assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
         }
         // Leaving releases the P2P socket.
-        let rebound = std::net::UdpSocket::bind(address).expect("leaving releases the game socket");
+        let rebound = std::net::UdpSocket::bind(address.socket().unwrap())
+            .expect("leaving releases the game socket");
         drop(rebound);
     }
 }
@@ -3085,7 +3086,9 @@ fn casual_lobby() -> (App, App, std::net::SocketAddr) {
         .lobby
         .as_ref()
         .unwrap()
-        .host_addr();
+        .host_addr()
+        .socket()
+        .unwrap();
     let mut guest = home_app();
     enter_casual(&mut guest, address, network::Choice::JoinCasual);
     pump_apps(&mut [&mut host, &mut guest], |a| {
@@ -3571,7 +3574,9 @@ fn owner_can_watch_a_race_rejoin_and_leave_without_closing_the_room() {
             .lobby
             .as_ref()
             .unwrap()
-            .host_addr();
+            .host_addr()
+            .socket()
+            .unwrap();
         activate(
             &mut host,
             navigation::Intent::Menu(Action::ToggleSpectating),
@@ -3637,7 +3642,9 @@ fn owner_can_watch_a_race_rejoin_and_leave_without_closing_the_room() {
                     .lobby
                     .as_ref()
                     .unwrap()
-                    .host_addr(),
+                    .host_addr()
+                    .socket()
+                    .unwrap(),
                 old_host_address
             );
         }
@@ -3728,7 +3735,9 @@ fn a_running_p2p_race_survives_listener_loss_and_returns_to_its_room() {
             .lobby
             .as_ref()
             .unwrap()
-            .host_addr();
+            .host_addr()
+            .socket()
+            .unwrap();
         let mut watcher = home_app();
         enter_casual(&mut watcher, address, network::Choice::SpectateCasual);
         pump_apps(&mut [&mut host, &mut a, &mut b, &mut watcher], |apps| {

@@ -38,7 +38,7 @@ pub(super) fn remember(
                     l,
                     n.choice,
                     (n.choice == Choice::Server)
-                        .then(|| n.join_address().ok())
+                        .then(|| n.join_address().ok().and_then(|a| a.socket().ok()))
                         .flatten(),
                 )
             })

@@ -11,3 +11,6 @@ pub trait Ready {
 pub async fn ready(source: &mut (impl Ready + ?Sized)) {
     futures::future::poll_fn(|cx| source.poll_ready(cx)).await;
 }
+
+mod polled;
+pub use polled::Polled;

@@ -96,6 +96,7 @@ impl Choice {
 #[derive(Resource, Default)]
 pub(super) struct NetworkMenu {
     pub choice: Choice,
+    pub native_host: Option<nfm_net::nearby::Hub>,
     pub address: String,
     connection: connection::Connection,
     pub listed: bool,
@@ -122,7 +123,10 @@ impl NetworkMenu {
     ) -> nfm_net::Result<Self> {
         Ok(Self {
             choice: target.choice,
-            address: target.server.unwrap_or(target.ticket.host).to_string(),
+            address: target
+                .server
+                .map_or(target.ticket.host, nfm_net::link::Route::Ip)
+                .to_string(),
             directory: target
                 .server
                 .map(nfm_net::rooms::Client::connect)
@@ -136,9 +140,9 @@ impl NetworkMenu {
 impl NetworkMenu {
     pub fn browse_server(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         self.directory = Some(if let Some(stream) = self.take_connection() {
-            nfm_net::rooms::Client::from_stream(stream)?
+            nfm_net::rooms::Client::from_stream(stream.into_ip()?)?
         } else {
-            nfm_net::rooms::Client::connect(self.join_address()?)?
+            nfm_net::rooms::Client::connect(self.join_address()?.socket()?)?
         });
         Ok(())
     }
@@ -235,7 +239,21 @@ impl NetworkMenu {
                         .map(|ip| SocketAddr::new(ip, nfm_net::lobby::DEFAULT_PORT))
                 })?
             };
-            Lobby::host(
+            let transport = self
+                .native_host
+                .take()
+                .map(nfm_net::link::Network::Nearby)
+                .unwrap_or_default();
+            let bind = match &transport {
+                nfm_net::link::Network::Ip => bind.into(),
+                nfm_net::link::Network::Nearby(hub) => nfm_net::NativeAddress {
+                    node: hub.id(),
+                    port: nfm_net::lobby::DEFAULT_PORT,
+                }
+                .into(),
+            };
+            Lobby::host_on(
+                transport,
                 bind,
                 self.choice.kind(),
                 Settings {
@@ -735,23 +753,17 @@ pub(super) fn launch(
     launch: Launch,
     commands: &mut Commands,
     plugin: &mut crate::race::RacePlugin,
-) {
-    if launch.is_spectator() {
-        commands.insert_resource(PreparedLobby(Some(launch)));
-        return;
-    }
-    if launch.view.kind == Kind::Authoritative {
+) -> nfm_net::Result<()> {
+    if !launch.is_spectator() && launch.view.kind == Kind::Authoritative {
         plugin.launch = nfm_config::LaunchMode::AuthoritativeJoin {
-            server: launch.host,
+            server: launch.host.socket()?,
         };
-        return;
+    } else {
+        // A committed lobby is a complete launch source. Keep the explicit-file
+        // launch defaults separate; native peers do not need a dummy IP config.
+        commands.insert_resource(PreparedLobby(Some(launch)));
     }
-    plugin.launch = nfm_config::LaunchMode::CasualJoin {
-        host: launch.host,
-        bind: None,
-        advertise: None,
-    };
-    commands.insert_resource(PreparedLobby(Some(launch)));
+    Ok(())
 }
 
 /// Drop any unconsumed peer launch socket before another menu session.

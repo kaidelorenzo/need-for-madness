@@ -110,10 +110,14 @@ impl Connection {
     }
     /// # Errors
     /// Reports failures reading the bound UDP address.
-    pub fn local_addr(&self) -> Result<SocketAddr> {
+    pub fn local_addr(&self) -> Result<crate::link::Route> {
         match &self.state {
-            State::JoiningAuthority(client) | State::Authority(client) => client.local_addr(),
-            State::JoiningCasual(setup) | State::PreparingCasual(setup) => setup.local_addr(),
+            State::JoiningAuthority(client) | State::Authority(client) => {
+                client.local_addr().map(Into::into)
+            }
+            State::JoiningCasual(setup) | State::PreparingCasual(setup) => {
+                setup.local_addr().map(Into::into)
+            }
             State::Casual(peer) => peer.local_addr(),
         }
     }

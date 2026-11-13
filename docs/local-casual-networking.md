@@ -1,10 +1,11 @@
 # Nearby multiplayer without internet
 
-Research updated: 2026-11-13. LAN DNS-SD discovery is implemented; native radio
-creation and non-IP wireless sessions remain research/integration work. The goal is nearby Windows, Linux,
-macOS, Android and iOS devices playing a casual P2P race without internet or an
-existing router. The current client remains a desktop implementation; adding
-mobile build/input/platform adapters is separate from qualifying radio APIs.
+Updated: 2026-11-13. LAN discovery, a macOS Multipeer Connectivity adapter and a
+Windows Wi-Fi Direct Services adapter are implemented. They share the existing
+casual lobby and deterministic race simulation. Native radio behavior still
+requires physical-device qualification; Rust API checks do not establish that.
+The game remains a desktop application. Android/iOS game builds, Linux native
+radio setup and mixed-platform Wi-Fi association are outstanding.
 
 ## Implemented LAN discovery
 
@@ -23,38 +24,96 @@ connected network; it does not associate disconnected radios. Physical cross-OS,
 multihomed and IPv6 race-mesh qualification remains separate from DNS-SD parsing
 and localhost integration tests.
 
-## Native adapter audit
+## Implemented native adapters
 
-The native backends are **not implemented**. Their required ownership/lifetime
-work should not be hidden behind an unavailable-platform stub:
+**macOS:** Nearby Games browses Apple Multipeer Connectivity and offers
+“Host public Apple game.” The safe `multipeerconnectivity-rs` 0.5.2 wrapper owns
+advertising, browsing, encrypted native sessions and invitations on one native
+I/O thread per application (the SDK handles are not Send). All participants
+advertise presence so the race mesh can invite other participants; only a public
+room's metadata appears in the browser. Private rooms withdraw their listing
+without closing established links. The framework chooses its supported nearby
+mediums; our game does not access SSIDs/passwords for these Apple-only sessions.
 
-- `btleplug` 0.13.5 supplies BLE central scanning/connections, not advertising.
-  `ble-peripheral-rust` 0.2.0 supplies desktop peripheral adapters, but its Android
-  source selection points at BlueZ while its dependency declaration is Linux-only.
-  It is not a qualified Android peripheral implementation. A BLE race backend
-  additionally needs bounded packet framing, MTU handling and actual link tests;
-  discovery alone does not implement Bluetooth racing. `xlink` 0.1.0 was also
-  inspected and rejected as a native backend: its Bluetooth dependency is disabled
-  and its discovery code generates simulated devices. `netmod-wd` 0.1.0 is a JNI
-  queue bridge to an external Android implementation, not Wi-Fi Direct setup.
-- Windows' native Wi-Fi Direct sample owns a publisher, a connection listener and
-  connected `WiFiDirectDevice` objects. Legacy mode can expose an SSID/password
-  to ordinary Wi-Fi clients. Merely calling `Start` and dropping those objects
-  would not implement a session lifetime or native client association.
-- NetworkManager exposes real Wi-Fi P2P discovery through `Device.WifiP2P`.
-  `nmrs` 3.5.12 provides a Wi-Fi AP builder, but AP mode is not Wi-Fi Direct.
-  Native connection ownership must use `AddAndActivateConnection2` with
-  `persist=volatile` and `bind-activation=dbus-client`, plus explicit cleanup and
-  previous-network restoration. A permanently saved profile or an unowned
-  hotspot is not the intended result.
-- `objc2-multipeer-connectivity` 0.3.2 provides Apple bindings. The newer safe
-  `multipeerconnectivity-rs` 0.5.2 wrapper is another candidate, but is experimental,
-  declares macOS targets and requires building its Swift bridge; it is not a
-  ready-made five-platform or qualified iOS backend. An implementation
-  needs native advertising/browsing delegates, session invitation/consent and
-  reliable/unreliable message delivery, kept outside the deterministic simulation.
-  The present lobby is TCP and race mesh is UDP, so native session integration
-  needs an explicit transport boundary; synthetic IP addresses are not a substitute.
+Native peers have explicit node/service addresses, never synthetic IP addresses.
+Yamux 0.14.1 supplies reliable, ordered, flow-controlled control streams over
+Multipeer's reliable messages. Race input datagrams use its unreliable messages.
+The existing framing, lobby membership, settings/content exchange, role changes,
+majority recovery and GGRS simulation use this transport boundary. Native
+callbacks have bounded queues; reliable overflow terminates the transport
+visibly instead of silently corrupting the control stream. Service opening has
+a 10-second timeout. The framework's eight-device session limit includes spectators.
+
+Build macOS with Xcode command-line tools/Swift installed. The wrapper requires
+macOS 13 or newer. `packaging/macos/Info.plist` supplies the local-network usage
+message and Bonjour declarations for `_nfm-casual._tcp`, `_nfm-casual._udp` and
+LAN `_nfm._tcp`. Package the executable in an application bundle using that plist;
+if sandboxing/signing the app, also enable network client/server entitlements.
+For a development bundle, run from the repository root after building:
+
+```sh
+mkdir -p target/NeedForMadness.app/Contents/MacOS
+cp packaging/macos/Info.plist target/NeedForMadness.app/Contents/Info.plist
+cp target/release/nfm-game target/NeedForMadness.app/Contents/MacOS/nfm-game
+target/NeedForMadness.app/Contents/MacOS/nfm-game
+```
+
+The selected wrapper is macOS-only. iOS needs its own supported native adapter
+and game build; do not infer iOS support from the framework's name.
+
+**Windows:** Nearby Games additionally scans Windows Wi-Fi Direct Services and
+offers “Host public Wi-Fi Direct game.” The host owns the native service advertiser and
+accepted sessions for the room/race lifetime. A joining player establishes the
+native group, retains its session lease, then connects to the actual IP endpoints
+reported by Windows, preserving IPv6 scope and address fallback. Discovery,
+association, updates and native teardown run on I/O tasks; the menu polls bounded
+snapshots. Pairing/association has a 20-second timeout. The shared lobby and race
+continue using ordinary TCP/UDP. A room-controls transfer does not close the
+physical group. Leaving the physical group owner can still destroy that link;
+logical game-host migration cannot replace a missing radio network.
+
+This is Windows' native **Services** mode, not a legacy SSID/password hotspot.
+Do not promise Linux/Android/Apple interoperability with that service protocol.
+It requires compatible Wi-Fi Direct hardware/drivers and native authorization.
+Packaged Windows applications need the `proximity` device capability and network
+capabilities; see Microsoft's WiFiDirectServices sample manifest. Native permission
+and desktop packaging behavior must be checked on actual Windows installations.
+
+Verification in the Linux workspace covers real game-menu/lobby/GGRS traffic
+through the native message interface, multi-megabyte reliable flow control,
+best-effort packet identity, service rejection/reuse, and normal IP regressions.
+The Windows adapter is checked against `x86_64-pc-windows-gnu`. The macOS Rust API
+check uses `DOCS_RS=1` to skip the vendor Swift build on Linux; it is explicitly
+**not** a native macOS build/link or hardware test.
+
+## Remaining radio adapters
+
+- Bluetooth bootstrap is not implemented. `btleplug` 0.13.5 provides central
+  scanning but not the peripheral/advertising half. Do not substitute simulated
+  discovery or claim that a discovery-only adapter implements Bluetooth races.
+- Linux NetworkManager exposes true Wi-Fi P2P discovery, while the `nmrs` AP
+  builder creates an ordinary hotspot. These are different modes. A future owned
+  connection should use `AddAndActivateConnection2`, `persist=volatile` and
+  `bind-activation=dbus-client`, with explicit cancellation/cleanup and previous
+  network restoration rather than saving permanent profiles.
+- A cross-platform hotspot/bootstrap mode would need Windows legacy Wi-Fi Direct
+  SSID/password advertisement and native station association on each target.
+- Mobile game builds and Android/iOS native adapters remain separate work.
+
+## How Bluetooth would establish Wi-Fi
+
+Bluetooth supplies a small discovery and setup channel, not the Wi-Fi radio
+itself. The host first creates an owned Wi-Fi group through a native Wi-Fi API,
+then advertises a game service over Bluetooth. After the player selects Join,
+the setup channel exchanges the chosen network's identity/credentials and game
+endpoint. The client asks its OS to associate, waits for usable IP connectivity,
+and switches lobby, content and input traffic to Wi-Fi. Cancellation tears down
+only connections owned by that attempt; normal exit releases the temporary group.
+Credentials should be exchanged after joining, not placed in public advertisements.
+
+Apple Multipeer Connectivity already owns nearby discovery/medium negotiation
+internally. Its transport does not expose a generic Wi-Fi network or credentials
+that Windows/Android clients can use.
 
 There are no Bluetooth/Wi-Fi interfaces or system NetworkManager bus in the
 cloud workspace. Linux radio interoperability and Apple/Windows/mobile native
@@ -84,7 +143,7 @@ A simpler first UI can use **in-game Wi-Fi scanning and an entered join code**:
 advertise a recognizable game network, show it in Nearby games, request its
 credential in the game and invoke native association. This avoids making
 Bluetooth a prerequisite. Wi-Fi scanning/association permissions and platform
-capabilities still need qualification; it is not implemented yet. BLE discovery
+capabilities still need qualification; that cross-platform mode is not implemented yet. BLE discovery
 and credential exchange can be added later for a more automatic flow.
 
 An existing Wi-Fi/Ethernet LAN is also useful and needs no internet. Existing

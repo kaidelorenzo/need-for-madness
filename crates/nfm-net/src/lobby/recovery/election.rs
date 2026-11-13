@@ -61,7 +61,11 @@ impl Recovery {
                     continue;
                 }
                 self.outgoing.push(Outbound {
-                    worker: Some(Channel::connect(member.address)?),
+                    worker: Some(Channel::connect_on(
+                        self.network.clone(),
+                        member.address,
+                        false,
+                    )?),
                     channel: None,
                     sent: false,
                 });
@@ -200,7 +204,11 @@ impl Recovery {
             self.outgoing.clear();
             for member in &candidates {
                 self.outgoing.push(Outbound {
-                    worker: Some(Channel::connect(member.address)?),
+                    worker: Some(Channel::connect_on(
+                        self.network.clone(),
+                        member.address,
+                        false,
+                    )?),
                     channel: None,
                     sent: false,
                 });
@@ -226,7 +234,11 @@ impl Recovery {
                 continue;
             }
             self.outgoing.push(Outbound {
-                worker: Some(Channel::connect(member.address)?),
+                worker: Some(Channel::connect_on(
+                    self.network.clone(),
+                    member.address,
+                    false,
+                )?),
                 channel: None,
                 sent: false,
             });

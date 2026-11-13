@@ -77,7 +77,10 @@ impl Control<'_> {
     }
     fn rejoin(&mut self, page: &mut Page, selection: &mut Selection) -> Result<()> {
         let saved = self.last_lobby.target.as_ref().ok_or("no previous lobby")?;
-        let lobby = nfm_net::lobby::Lobby::rejoin(&saved.ticket)?;
+        let lobby = nfm_net::lobby::Lobby::rejoin_on(
+            self.nearby.network(saved.ticket.host)?,
+            &saved.ticket,
+        )?;
         self.player.0 = saved.ticket.selection.clone();
         selection.car = self
             .library
@@ -238,12 +241,51 @@ impl Control<'_> {
                     .as_ref()
                     .ok_or("no nearby game selected")?
                     .clone();
-                if !spectating && (game.racing || game.players >= game.capacity) {
+                if !spectating && (game.info.racing || game.info.players >= game.info.capacity) {
                     return Err("this game is available for spectators only".into());
                 }
-                self.network
-                    .connect_discovered(game.addresses, spectating)?;
-                *page = Page::Address;
+                match game.target {
+                    super::nearby::Target::Lan(addresses) => {
+                        self.network.connect_discovered(addresses, spectating)?;
+                    }
+                    super::nearby::Target::Apple(address) => {
+                        let hub = self
+                            .nearby
+                            .hub
+                            .clone()
+                            .ok_or("Nearby session is unavailable")?;
+                        self.network.connect_native(hub, address, spectating)?;
+                    }
+                    #[cfg(target_os = "windows")]
+                    super::nearby::Target::Direct { device } => {
+                        self.nearby.direct.connect(
+                            nfm_nearby::direct::Peer {
+                                device,
+                                advertisement: game.info,
+                            },
+                            spectating,
+                        )?;
+                    }
+                }
+                *page = Page::NearbyConnecting;
+            }
+            #[cfg(target_os = "macos")]
+            Action::HostApple if *page == Page::Nearby => {
+                self.network.native_host = Some(self.nearby.apple()?);
+                self.network.choice = network::Choice::HostCasual;
+                self.network.address.clear();
+                self.network.listed = true;
+                self.open_lobby(selection)?;
+                *page = Page::Lobby;
+            }
+            #[cfg(target_os = "windows")]
+            Action::HostDirect if *page == Page::Nearby => {
+                self.network.choice = network::Choice::HostCasual;
+                self.network.address.clear();
+                self.network.listed = true;
+                self.open_lobby(selection)?;
+                self.nearby.direct.host();
+                *page = Page::Lobby;
             }
             Action::HostNearby if *page == Page::Nearby => {
                 self.network.choice = network::Choice::HostCasual;
@@ -277,6 +319,13 @@ impl Control<'_> {
             Page::NearbyDetails => {
                 self.nearby.selected = None;
                 Page::Nearby
+            }
+            Page::NearbyConnecting => {
+                self.network.cancel_connection();
+                #[cfg(target_os = "windows")]
+                self.nearby.direct.cancel_connect();
+                self.network.error = None;
+                Page::NearbyDetails
             }
             Page::Address => {
                 self.network.cancel_connection();
@@ -363,7 +412,9 @@ impl Control<'_> {
                     *page = Page::Address;
                 }
             }
-            Page::Address if self.network.can_join() => {
+            Page::Address | Page::NearbyConnecting
+                if self.network.can_join() || self.network.connected_address().is_some() =>
+            {
                 if self.network.prepare_connection()? {
                     if self.network.choice == network::Choice::Server {
                         self.network.browse_server()?;
@@ -643,7 +694,7 @@ impl Control<'_> {
         }
         commands.insert_resource(crate::content::SelectionPaths::from_manifest(&options));
         if let Some(launch) = self.network.launch.take() {
-            network::launch(launch, commands, &mut self.launch);
+            network::launch(launch, commands, &mut self.launch)?;
             self.network
                 .retain_session(commands, &self.library, *selection);
         } else {
@@ -653,6 +704,10 @@ impl Control<'_> {
         Ok(())
     }
 }
+#[allow(
+    clippy::too_many_lines,
+    reason = "Keep menu action dispatch in one explicit transition table"
+)]
 pub(super) fn apply(
     mut actions: MessageReader<Action>,
     mut selection: ResMut<Selection>,
@@ -707,7 +762,8 @@ pub(super) fn apply(
                     control.nearby_action(action, &mut page, &selection)?;
                 }
                 Action::Connected
-                    if *page == Page::Address && control.network.connected_address().is_some() =>
+                    if matches!(*page, Page::Address | Page::NearbyConnecting)
+                        && control.network.connected_address().is_some() =>
                 {
                     control.confirm(&mut page, &mut selection, preview_ready, &mut commands)?;
                 }

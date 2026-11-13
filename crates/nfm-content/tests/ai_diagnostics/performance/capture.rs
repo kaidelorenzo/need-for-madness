@@ -52,7 +52,7 @@ impl tracing::field::Visit for Readiness {
     }
     fn record_debug(&mut self, _: &tracing::field::Field, _: &dyn std::fmt::Debug) {}
 }
-const PHASES: [&str; 10] = [
+const PHASES: [&str; 11] = [
     "ai_control",
     "planning_application",
     "planning_source",
@@ -63,6 +63,7 @@ const PHASES: [&str; 10] = [
     "planning_snapshot",
     "planning_digest",
     "planning_observations",
+    "planning_dispatch",
 ];
 struct StageStarted {
     wall: Instant,

@@ -1,4 +1,5 @@
 use super::{Channel, Endpoint, Error, Frame, Kind, Result, View};
+use crate::link::{Network, Route, Stream};
 use futures::FutureExt;
 use nfm_sim::player::PlayerSelection;
 use std::time::Duration;
@@ -15,8 +16,9 @@ impl Identity {
     }
 }
 pub(super) struct Guest {
+    pub(super) network: Network,
     pub(super) directory: Option<SocketAddr>,
-    pub(super) relocated: Option<SocketAddr>,
+    pub(super) relocated: Option<Route>,
     pub(super) route: Option<super::transfer::Destination>,
     pub(super) relocation: Option<super::relocation::Relocation>,
     pub(super) spectating: bool,
@@ -47,19 +49,20 @@ pub(super) struct Guest {
 }
 impl Guest {
     pub fn new(
-        host: SocketAddr,
+        network: Network,
+        host: Route,
         endpoint: Endpoint,
         selection: PlayerSelection,
         spectating: bool,
         key: Option<String>,
-        stream: &mut Option<nfm_runtime::TcpStream>,
+        stream: &mut Option<Stream>,
     ) -> Result<Self> {
         let mut guest = Self {
             directory: None,
             relocated: None,
             relocation: None,
             route: None,
-            recovery: super::recovery::Recovery::new(endpoint.address)?,
+            recovery: super::recovery::Recovery::new_on(network.clone(), endpoint.address)?,
             spectating,
             key,
             identity: Identity::Fresh(format!(
@@ -74,7 +77,7 @@ impl Guest {
             connecting: if stream.is_some() {
                 None
             } else {
-                Some(Channel::connect(host)?)
+                Some(Channel::connect_on(network.clone(), host, false)?)
             },
             channel: None,
             endpoint,
@@ -88,6 +91,7 @@ impl Guest {
             sent: Instant::now(),
             consumed: false,
             returning: false,
+            network,
             assets: std::collections::BTreeMap::default(),
             shared: std::collections::BTreeSet::default(),
             received_assets: std::collections::BTreeMap::default(),
@@ -98,8 +102,9 @@ impl Guest {
         }
         Ok(guest)
     }
-    pub(super) fn redirect(&mut self, address: SocketAddr) -> Result<()> {
-        self.connecting = Some(Channel::connect_retry(address)?);
+    pub(super) fn redirect(&mut self, address: impl Into<Route>) -> Result<()> {
+        let address = address.into();
+        self.connecting = Some(Channel::connect_on(self.network.clone(), address, true)?);
         self.channel = None;
         self.identity = Identity::Rejoin(self.identity.credential().to_owned());
         self.view = None;

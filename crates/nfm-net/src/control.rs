@@ -21,11 +21,26 @@ pub(crate) fn bind_host<T>(
     }
     unreachable!("last allocation attempt returns its result")
 }
+pub(crate) fn bind_host_on<T>(
+    network: &crate::link::Network,
+    bind: crate::link::Route,
+    mut create: impl FnMut(crate::link::Datagram) -> Result<T>,
+) -> Result<T> {
+    for attempt in 0..16 {
+        match create(network.bind(bind)?) {
+            Err(Error::Io(ref error))
+                if bind.port() == 0 && error.kind() == io::ErrorKind::AddrInUse && attempt < 15 => {
+            }
+            result => return result,
+        }
+    }
+    unreachable!("last bind attempt returns")
+}
 const MAX_FRAME: usize = MAX_MANIFEST_BYTES + 256 * 1024;
 const IO_BUDGET: usize = 64 * 1024;
 pub(crate) struct Channel<M, const TAG: u8, const LIMIT: usize = MAX_FRAME> {
     message: std::marker::PhantomData<fn() -> M>,
-    stream: nfm_runtime::TcpStream,
+    stream: crate::link::Stream,
     header: Vec<u8>,
     body: Vec<u8>,
     expected: Option<usize>,
@@ -42,27 +57,29 @@ impl<
 > Channel<M, TAG, LIMIT>
 {
     const MAGIC: [u8; 5] = [b'N', b'F', b'M', TAG, crate::protocol::VERSION];
-    pub(crate) fn connect(host: std::net::SocketAddr) -> Result<nfm_runtime::Task<Result<Self>>> {
-        Self::connect_worker(host, false)
+    pub(crate) fn connect(
+        host: impl Into<crate::link::Route>,
+    ) -> Result<nfm_runtime::Task<Result<Self>>> {
+        Self::connect_on(crate::link::Network::Ip, host.into(), false)
     }
     pub(crate) fn connect_retry(
-        host: std::net::SocketAddr,
+        host: impl Into<crate::link::Route>,
     ) -> Result<nfm_runtime::Task<Result<Self>>> {
-        Self::connect_worker(host, true)
+        Self::connect_on(crate::link::Network::Ip, host.into(), true)
     }
-    fn connect_worker(
-        host: std::net::SocketAddr,
+    pub(crate) fn connect_on(
+        network: crate::link::Network,
+        host: crate::link::Route,
         retry: bool,
     ) -> Result<nfm_runtime::Task<Result<Self>>> {
         Ok(nfm_runtime::spawn(async move {
-            let stream = nfm_runtime::connect(host, retry).await?;
-            Ok(Self::new(stream))
+            Ok(Self::new(network.connect(host, retry).await?))
         })?)
     }
 
-    pub fn new(stream: nfm_runtime::TcpStream) -> Self {
+    pub fn new(stream: impl Into<crate::link::Stream>) -> Self {
         Self {
-            stream,
+            stream: stream.into(),
             message: std::marker::PhantomData,
             header: Vec::new(),
             body: Vec::new(),
