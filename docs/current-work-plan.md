@@ -1,5 +1,14 @@
 # Linux Wi-Fi Direct — NetworkManager first
 
+- [x] Consolidate Windows Direct/Linux hotspot setup into one IP connection
+  lifecycle: timeout, per-attempt progress, lobby handoff and owned native lease.
+- [x] Separate native host/discovery state from connection/session ownership;
+  isolate retries and cancel before lobby handoff when leaving setup.
+- [x] Make negotiate/join-existing intent explicit in the Linux adapter/probe.
+  Reject unsupported joining before system service access, without fallback.
+- [x] Add focused cancellation, unclaimed-result cleanup, retained-lease, timeout,
+  stale-progress and Bevy Back/handoff regression tests.
+
 - [x] Narrow the first radio-group version to lobby-time enrollment and a fixed
   participant list through the race; group re-creation after loss is acceptable.
 - [x] Boot an isolated software-emulated guest with three virtual radios; exercise
@@ -57,11 +66,13 @@ behavior, normal-user permissions or the still-missing in-game Linux Direct UI.
 - [ ] Integrate complete hosting/joining/spectating into Nearby and qualify
   multi-client groups and Windows discovery-protocol interoperability.
 
-Verification: all 24 active nearby tests and all seven tool tests pass, including
-private D-Bus lifecycle and real Unix-socket ASP command/cleanup tests. One optional
-multicast test remains ignored. Strict Linux game/adapter/tools tests Clippy and
-Windows game/tools tests Clippy pass. macOS adapter Rust API Clippy passes with
-the vendor Swift build skipped; native Apple linking remains unqualified.
+Verification: all 311 active game tests, 25 active nearby tests and seven tool
+tests pass, including six shared-connection lifecycle tests, private D-Bus
+lifecycle and real Unix-socket ASP command/cleanup tests. Thirteen game tests and
+one optional multicast test remain ignored. Strict Linux game/adapter/tools tests
+Clippy and Windows game/tools tests Clippy pass. Earlier macOS adapter Rust API
+Clippy passed with the vendor Swift build skipped; native Apple linking remains
+unqualified.
 The ASP probe was run outside the sandbox and reports an absent supplicant
 interface socket. This environment also lacks the system NM bus and radios,
 so Windows–Linux service visibility and third-device admission are not verified.

@@ -2,11 +2,36 @@
 //! This is physical peer discovery, not discovery of game lobbies. `NetworkManager`
 //! owns negotiation, addressing and DHCP on either side of the resulting group.
 use super::{Lease, Settings, Target, failure, profile, proxy, section};
+use serde::{Deserialize, Serialize};
 use std::io;
 use zbus::{Connection, OwnedObjectPath, Variant};
 const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
 const P2P: &str = "org.freedesktop.NetworkManager.Device.WifiP2P";
 const PEER: &str = "org.freedesktop.NetworkManager.WifiP2PPeer";
+
+/// Connection intent is independent of logical lobby ownership. Negotiation may
+/// make either peer the radio owner; joining must retain an existing group.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectMode {
+    #[default]
+    Negotiate,
+    JoinExisting,
+}
+impl ConnectMode {
+    /// Capabilities of this adapter, not a guess based on the peer's name or IP.
+    /// # Errors
+    /// The current NM profile API cannot request native existing-group joining.
+    pub fn require_supported(self) -> io::Result<()> {
+        match self {
+            Self::Negotiate => Ok(()),
+            Self::JoinExisting => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "NetworkManager does not expose existing Wi-Fi Direct group joining",
+            )),
+        }
+    }
+}
 
 /// Native device identity; constructing a peer requires observing it through NM.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,11 +54,13 @@ impl Peer {
     /// independent of game hosting. Existing-group enrollment is separate.
     /// # Errors
     /// Reports stale discovery, denied activation or failed group formation.
-    pub async fn connect(&self) -> io::Result<Lease> {
-        self.connect_on(Connection::system().await.map_err(failure)?)
+    pub async fn connect(&self, mode: ConnectMode) -> io::Result<Lease> {
+        mode.require_supported()?;
+        self.connect_on(Connection::system().await.map_err(failure)?, mode)
             .await
     }
-    pub(super) async fn connect_on(&self, bus: Connection) -> io::Result<Lease> {
+    pub(super) async fn connect_on(&self, bus: Connection, mode: ConnectMode) -> io::Result<Lease> {
+        mode.require_supported()?;
         let peer = proxy(&bus, self.path.as_str(), PEER).await?;
         let current: String = peer.get_property("HwAddress").await.map_err(failure)?;
         if mac(&current)?.ne(&self.address) {
@@ -200,6 +227,17 @@ fn settings(peer: &str) -> io::Result<Settings> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn joining_is_rejected_before_accessing_any_system_service() {
+        let peer = Peer {
+            device: OwnedObjectPath::try_from("/nfm/test_missing_device").unwrap(),
+            path: OwnedObjectPath::try_from("/nfm/test_missing_peer").unwrap(),
+            name: "Test".into(),
+            address: "02:00:00:00:00:01".into(),
+        };
+        let result = nfm_runtime::block_on(peer.connect(ConnectMode::JoinExisting)).unwrap();
+        assert!(matches!(result, Err(error) if error.kind() == io::ErrorKind::Unsupported));
+    }
     #[test]
     fn negotiation_delegates_radio_role_and_ip_to_networkmanager() {
         let profile = settings("02:ab:00:01:02:03").unwrap();

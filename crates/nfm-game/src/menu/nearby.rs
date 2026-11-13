@@ -75,25 +75,36 @@ pub(super) struct Nearby {
     native_room: bool,
     #[cfg(target_os = "windows")]
     pub direct: direct::Controller,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    connection: connection::Connection,
     failed: bool,
     pub error: Option<String>,
     pub games: Vec<Game>,
     pub selected: Option<Game>,
 }
 impl Nearby {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn cancel_connect(&mut self) {
+        self.connection.cancel();
+    }
     pub fn connection_status(&self) -> &'static str {
         match self.selected.as_ref().map(|game| &game.target) {
             #[cfg(target_os = "linux")]
             Some(Target::Hotspot(_)) => self
-                .hotspot
-                .progress()
-                .unwrap_or("Connecting to game over Wi-Fi..."),
+                .connection
+                .stage()
+                .unwrap_or(connection::Stage::ConnectingGame)
+                .label(),
             #[cfg(target_os = "linux")]
             Some(Target::Native(_)) => "Connecting over Bluetooth...",
             #[cfg(not(target_os = "linux"))]
             Some(Target::Native(_)) => "Connecting through Apple nearby...",
             #[cfg(target_os = "windows")]
-            Some(Target::Direct { .. }) => "Establishing Wi-Fi Direct connection...",
+            Some(Target::Direct { .. }) => self
+                .connection
+                .stage()
+                .unwrap_or(connection::Stage::ConnectingDirect)
+                .label(),
             _ => "Connecting over the local network...",
         }
     }
@@ -170,6 +181,33 @@ impl Nearby {
     pub fn game(&self, id: u64) -> Option<&Game> {
         self.games.iter().find(|g| g.info.id == id)
     }
+    #[cfg(target_os = "linux")]
+    pub fn connect_hotspot(
+        &mut self,
+        address: nfm_net::NativeAddress,
+        spectating: bool,
+    ) -> std::io::Result<()> {
+        let hub = self.bluetooth()?;
+        self.connection.begin(
+            spectating,
+            connection::Stage::RequestingWifiDetails,
+            std::time::Duration::from_secs(30),
+            move |progress| hotspot::connect(hub, address, progress),
+        )
+    }
+    #[cfg(target_os = "windows")]
+    pub fn connect_direct(
+        &mut self,
+        peer: nfm_nearby::direct::Peer,
+        spectating: bool,
+    ) -> std::io::Result<()> {
+        self.connection.begin(
+            spectating,
+            connection::Stage::ConnectingDirect,
+            std::time::Duration::from_secs(20),
+            move |_| direct::connect(peer),
+        )
+    }
 }
 
 pub(super) fn host_help(action: super::Action) -> Option<&'static str> {
@@ -199,10 +237,8 @@ pub(super) fn host_help(action: super::Action) -> Option<&'static str> {
 }
 
 pub(super) fn install(app: &mut App) {
-    #[cfg(target_os = "windows")]
-    app.add_systems(Update, direct::poll.before(super::network::poll));
-    #[cfg(target_os = "linux")]
-    app.add_systems(Update, hotspot::poll.before(super::network::poll));
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    app.add_systems(Update, poll_ip.before(super::network::poll));
     app.init_resource::<Nearby>().add_systems(
         Update,
         update
@@ -210,6 +246,50 @@ pub(super) fn install(app: &mut App) {
             .after(super::network::poll_session)
             .after(super::actions::apply),
     );
+}
+
+/// A physical lease follows the lobby into the race and back, independently of
+/// which player owns the room. Leaving setup/session ownership cancels first,
+/// before delivering any ready connection result to the lobby.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn poll_ip(
+    mut nearby: ResMut<Nearby>,
+    mut network: Option<ResMut<NetworkMenu>>,
+    page: Option<Res<Page>>,
+    session: Option<Res<super::LobbySession>>,
+) {
+    let in_room = page.as_deref() == Some(&Page::Lobby)
+        || network.as_ref().is_some_and(|n| n.lobby.is_some())
+        || session
+            .as_ref()
+            .is_some_and(|s| s.rejoin_context().is_some());
+    if page.as_deref() != Some(&Page::NearbyConnecting) && !in_room {
+        nearby.connection.cancel();
+        #[cfg(target_os = "linux")]
+        nearby.hotspot.stop_host();
+        #[cfg(target_os = "windows")]
+        nearby.direct.stop_host();
+    } else if let Some(network) = network.as_mut()
+        && let Some(result) = nearby.connection.poll()
+    {
+        match result {
+            Ok(joined) => {
+                if let Err(error) = network.connect_discovered(joined.addresses, joined.spectating)
+                {
+                    network.error = Some(error.to_string());
+                    nearby.connection.cancel();
+                }
+            }
+            Err(error) => network.error = Some(format!("Cannot establish nearby Wi-Fi: {error}")),
+        }
+    }
+    #[cfg(target_os = "linux")]
+    let error = nearby.hotspot.error();
+    #[cfg(target_os = "windows")]
+    let error = nearby.direct.error();
+    if let Some(error) = error {
+        nearby.error = Some(error);
+    }
 }
 pub(super) fn announcement(lobby: &nfm_net::lobby::Lobby, racing: bool) -> Option<Announcement> {
     let view = lobby.view()?;
@@ -469,5 +549,7 @@ fn hotspot_target(address: nfm_net::NativeAddress) -> Target {
         Target::Native(address)
     }
 }
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod connection;
 #[cfg(target_os = "linux")]
 mod hotspot;

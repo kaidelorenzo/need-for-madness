@@ -266,11 +266,16 @@ async fn start(
         if case == Case::StalePeer {
             state.changed_peer.store(true, Ordering::Release);
             assert!(
-                matches!(peer.connect_on(bus).await, Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+                matches!(peer.connect_on(bus, p2p::ConnectMode::Negotiate).await, Err(e) if e.kind() == std::io::ErrorKind::NotFound)
             );
             return None;
         }
-        Some(nfm_runtime::spawn(async move { peer.connect_on(bus).await }).unwrap())
+        Some(
+            nfm_runtime::spawn(
+                async move { peer.connect_on(bus, p2p::ConnectMode::Negotiate).await },
+            )
+            .unwrap(),
+        )
     } else {
         Some(
             nfm_runtime::spawn(async move { Lease::activate_on(bus, &credentials, true).await })

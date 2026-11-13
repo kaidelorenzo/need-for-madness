@@ -11,6 +11,8 @@ mod services;
 #[serde(deny_unknown_fields)]
 struct Config {
     peer: Option<String>,
+    #[serde(default)]
+    mode: p2p::ConnectMode,
     #[serde(default = "scan_default")]
     scan_seconds: u32,
     #[serde(default = "hold_default")]
@@ -32,6 +34,9 @@ impl Config {
         }
         if config.asp.is_some() && config.peer.is_some() {
             return Err("ASP discovery cannot be combined with legacy PBC peer activation".into());
+        }
+        if config.mode == p2p::ConnectMode::JoinExisting && config.peer.is_none() {
+            return Err("join_existing requires a peer".into());
         }
         if let Some(asp) = &config.asp {
             asp.validate()?;
@@ -58,6 +63,7 @@ pub(super) fn run(path: &Path) -> crate::Result<()> {
     nfm_runtime::block_on(observe(config))?
 }
 async fn observe(config: Config) -> crate::Result<()> {
+    config.mode.require_supported()?;
     let discovery = p2p::Discovery::new()
         .await
         .map_err(|error| format!("NetworkManager Wi-Fi Direct discovery failed: {error}"))?;
@@ -79,7 +85,7 @@ async fn observe(config: Config) -> crate::Result<()> {
     let lease = if let Some(address) = config.peer {
         let peer = peers.iter().find(|peer| peer.address().eq_ignore_ascii_case(&address))
             .ok_or("Requested peer was not discovered; check its P2P device address and that discovery is running on both devices")?;
-        Some(peer.connect().await?)
+        Some(peer.connect(config.mode).await?)
     } else {
         None
     };
@@ -111,6 +117,8 @@ mod tests {
             "hold_seconds = 0",
             "hold_seconds = 301",
             "change_network_manager = true",
+            "mode = 'join_existing'",
+            "mode = 'guess_from_ip'",
             "[asp]\ncontrol_socket = 'relative'\nprotocol = 144",
             "peer = '02:00:00:00:00:01'\n[asp]\ncontrol_socket = '/run/wpa_supplicant/p2p0'\nprotocol = 144",
         ] {

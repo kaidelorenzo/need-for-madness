@@ -1,7 +1,5 @@
 //! Native objects live on the I/O executor, including teardown. The menu polls snapshots.
-use super::Nearby;
-use crate::menu::{Page, network::NetworkMenu};
-use bevy::prelude::*;
+use super::connection::Established;
 use futures::FutureExt;
 use nfm_nearby::direct::{self, Advertisement, Peer};
 use std::{
@@ -13,13 +11,12 @@ use std::{
 struct Snapshot {
     games: Vec<Peer>,
     error: Option<String>,
-    host_error: Option<String>,
 }
-type Pending = nfm_runtime::Task<io::Result<(Vec<std::net::SocketAddr>, nfm_runtime::Task<()>)>>;
 #[derive(Default)]
 pub(in crate::menu) struct Controller {
     pub games: Vec<Peer>,
     snapshot: Arc<Mutex<Snapshot>>,
+    host_error: Arc<Mutex<Option<String>>>,
     scan: Option<nfm_runtime::Task<()>>,
     host: Option<(
         async_channel::Sender<Option<Advertisement>>,
@@ -27,58 +24,42 @@ pub(in crate::menu) struct Controller {
     )>,
     last_host: Option<Advertisement>,
     enabled: bool,
-    pending: Option<(Pending, bool)>,
-    lease: Option<nfm_runtime::Task<()>>,
 }
 impl Controller {
     pub fn host(&mut self) {
+        self.stop_host();
         self.enabled = true;
-        self.snapshot.lock().unwrap().host_error = None;
     }
     pub fn refresh(&mut self) {
         self.scan = None;
         self.games.clear();
-        let mut snapshot = self.snapshot.lock().unwrap();
-        snapshot.error = None;
-        snapshot.games.clear();
-        if snapshot.host_error.take().is_some() {
+        self.snapshot = Arc::default();
+        let failed = self.host_error.lock().unwrap().is_some();
+        if failed {
             self.host = None;
             self.last_host = None;
+            self.host_error = Arc::default();
         }
     }
-    pub fn connect(&mut self, peer: Peer, spectating: bool) -> io::Result<()> {
-        self.cancel_connect();
-        self.pending = Some((
-            nfm_runtime::spawn(async move {
-                let opening = direct::connect(&peer);
-                futures::pin_mut!(opening);
-                let lease = match futures::future::select(
-                    opening,
-                    Box::pin(nfm_runtime::sleep(Duration::from_secs(20))),
-                )
-                .await
-                {
-                    futures::future::Either::Left((result, _)) => result?,
-                    futures::future::Either::Right(_) => return Err(io::ErrorKind::TimedOut.into()),
-                };
-                let addresses = lease.addresses.clone();
-                // Cancellation drops the physical group on the I/O executor.
-                let keep = nfm_runtime::spawn(async move {
-                    let _lease = lease;
-                    futures::future::pending::<()>().await;
-                })?;
-                Ok((addresses, keep))
-            })?,
-            spectating,
-        ));
-        Ok(())
+    pub fn stop_host(&mut self) {
+        if !self.enabled && self.host.is_none() && self.last_host.is_none() {
+            return;
+        }
+        self.host = None;
+        self.enabled = false;
+        self.last_host = None;
+        self.host_error = Arc::default();
     }
-    pub fn cancel_connect(&mut self) {
-        self.pending = None;
-        self.lease = None;
+    pub fn error(&self) -> Option<String> {
+        self.host_error
+            .lock()
+            .unwrap()
+            .clone()
+            .or_else(|| self.snapshot.lock().unwrap().error.clone())
     }
     pub fn update(&mut self, browsing: bool, advertisement: Option<Advertisement>) {
         if browsing && self.scan.is_none() {
+            self.snapshot = Arc::default();
             let state = self.snapshot.clone();
             match nfm_runtime::spawn(async move {
                 loop {
@@ -110,7 +91,7 @@ impl Controller {
             && let Some(info) = advertisement.clone()
         {
             let (tx, rx) = async_channel::bounded::<Option<Advertisement>>(1);
-            let state = self.snapshot.clone();
+            let state = self.host_error.clone();
             match nfm_runtime::spawn(async move {
                 let result = async {
                     let host = direct::Host::start(&info)?;
@@ -130,7 +111,7 @@ impl Controller {
                     Ok::<_, io::Error>(())
                 }.await;
                 if let Err(error) = result {
-                    state.lock().unwrap().host_error =
+                    *state.lock().unwrap() =
                         Some(format!("Wi-Fi Direct hosting unavailable: {error}"));
                 }
             }) {
@@ -149,52 +130,10 @@ impl Controller {
         }
     }
 }
-pub(super) fn poll(
-    mut nearby: ResMut<Nearby>,
-    mut network: Option<ResMut<NetworkMenu>>,
-    page: Option<Res<Page>>,
-    session: Option<Res<crate::menu::LobbySession>>,
-) {
-    let controller = &mut nearby.direct;
-    if let Some(network) = network.as_mut()
-        && let Some((task, spectating)) = &mut controller.pending
-        && let Some(result) = task.now_or_never()
-    {
-        let spectating = *spectating;
-        controller.pending = None;
-        match result {
-            Ok((addresses, keep)) => {
-                controller.lease = Some(keep);
-                if let Err(error) = network.connect_discovered(addresses, spectating) {
-                    network.error = Some(error.to_string());
-                    controller.cancel_connect();
-                }
-            }
-            Err(error) => network.error = Some(format!("Cannot establish Wi-Fi Direct: {error}")),
-        }
-    }
-    let connecting = page.as_deref() == Some(&Page::NearbyConnecting);
-    let in_room = page.as_deref() == Some(&Page::Lobby)
-        || network.as_ref().is_some_and(|n| n.lobby.is_some())
-        || session
-            .as_ref()
-            .is_some_and(|s| s.rejoin_context().is_some());
-    if !connecting && !in_room {
-        controller.cancel_connect();
-        controller.host = None;
-        controller.enabled = false;
-        controller.last_host = None;
-    }
-    let error = {
-        let snapshot = controller.snapshot.lock().unwrap();
-        snapshot
-            .host_error
-            .clone()
-            .or_else(|| snapshot.error.clone())
-    };
-    if let Some(error) = error {
-        nearby.error = Some(error);
-    }
+pub(super) async fn connect(peer: Peer) -> io::Result<Established> {
+    let lease = direct::connect(&peer).await?;
+    let addresses = lease.addresses.clone();
+    Established::new(lease, addresses)
 }
 
 async fn discover() -> io::Result<Vec<Peer>> {

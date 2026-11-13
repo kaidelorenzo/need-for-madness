@@ -41,6 +41,42 @@ details; Back from the host picker returns to the browser. Re-entering the picke
 restores its first choice. Setup snapshots belong to individual attempts so a
 canceled task cannot overwrite a newer attempt's progress.
 
+## Connection ownership and adapter boundaries
+
+The existing Windows Direct and Linux hotspot paths share one connection
+controller in `menu::nearby::connection`. Its state is idle, connecting, or
+connected. A new attempt cancels the previous one. Progress uses a bounded,
+attempt-local channel, so a late callback cannot update a subsequent attempt.
+Back cancels setup before a completed native result can start a lobby connection.
+
+Platform adapters implement the native setup future and return game endpoints
+with an owned physical lease. The existing lobby connector validates and bounds
+those endpoints before socket I/O. The common controller applies the
+operation timeout, hands endpoints to the existing TCP lobby once, and retains
+the lease on the I/O executor across lobby/race transitions. The lobby owns
+player identity, admission, content and race settings; physical group ownership
+does not transfer when lobby controls change. Releasing the session cancels the
+lease owner; platform-specific deactivation/restoration stays in the adapter.
+
+Host creation and discovery remain platform-specific. Linux hotspot host status
+is a single starting/ready/failed state. Windows discovery and host setup use
+independent snapshots, replaced on retry so old workers cannot publish into the
+new setup. There is no backend-inheritance framework or replacement networking
+runtime; futures orchestrate I/O and Bevy polls the resulting state.
+
+Linux's P2P adapter requires an explicit `ConnectMode`: `Negotiate` or
+`JoinExisting`. The latter returns `Unsupported` before contacting system
+services; it does not silently negotiate a replacement group or inject unknown
+NM profile properties. The developer probe defaults to `mode = "negotiate"` and
+performs the same preflight before scanning. The native investigation lab
+deliberately exercises negotiation against an existing GO to retain the original
+OS-level failure/control comparison. A supported NM join API is still needed.
+
+This refactor does not enable Linux Direct in the menu, replace Windows ASP with
+the basic API, or introduce the proposed fixed-membership group screens. Those
+remain separate implementation work. Existing lobby joining/spectating behavior
+is preserved while physical connection ownership is shared.
+
 ## Linux Bluetooth and hotspot paths
 
 Nearby Games scans Bluetooth alongside LAN discovery. Choose **Host a public

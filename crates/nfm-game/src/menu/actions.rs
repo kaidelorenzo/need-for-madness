@@ -259,12 +259,11 @@ impl Control<'_> {
                     }
                     #[cfg(target_os = "linux")]
                     super::nearby::Target::Hotspot(address) => {
-                        let hub = self.nearby.bluetooth()?;
-                        self.nearby.hotspot.connect(hub, address, spectating)?;
+                        self.nearby.connect_hotspot(address, spectating)?;
                     }
                     #[cfg(target_os = "windows")]
                     super::nearby::Target::Direct { device } => {
-                        self.nearby.direct.connect(
+                        self.nearby.connect_direct(
                             nfm_nearby::direct::Peer {
                                 device,
                                 advertisement: game.info,
@@ -346,10 +345,8 @@ impl Control<'_> {
             }
             Page::NearbyConnecting => {
                 self.network.cancel_connection();
-                #[cfg(target_os = "linux")]
-                self.nearby.hotspot.cancel();
-                #[cfg(target_os = "windows")]
-                self.nearby.direct.cancel_connect();
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                self.nearby.cancel_connect();
                 self.network.error = None;
                 Page::NearbyDetails
             }
