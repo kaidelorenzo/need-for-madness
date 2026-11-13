@@ -404,3 +404,32 @@ fn controls(frame: u32, player: u8) -> nfm_sim::input::Input {
     };
     Input::from_bits(Input::UP | turn).unwrap()
 }
+
+#[test]
+fn hotspot_credentials_use_a_separate_versioned_service_and_never_the_race_stream() {
+    use nfm_nearby::bootstrap::{Credentials, Details, PORT};
+    let pair = pair();
+    let details = Details {
+        protocol: 42,
+        credentials: Credentials {
+            ssid: "NFM example".into(),
+            password: "temporary-passphrase".into(),
+        },
+        endpoint: "10.42.0.1:7000".parse().unwrap(),
+    };
+    let service = super::bootstrap::serve(&pair.a, &details).unwrap();
+    let target = NativeAddress {
+        node: pair.a.id(),
+        port: PORT,
+    };
+    let actual = run(super::bootstrap::request(&pair.b, target, 42)).unwrap();
+    assert_eq!(actual.endpoint, details.endpoint);
+    assert_eq!(actual.credentials.password, details.credentials.password);
+    assert!(run(super::bootstrap::request(&pair.b, target, 43)).is_err());
+    assert!(
+        pair.a.listen(7000).is_ok(),
+        "setup does not occupy the race lobby port"
+    );
+    drop(service);
+    assert!(run(super::bootstrap::request(&pair.b, target, 42)).is_err());
+}

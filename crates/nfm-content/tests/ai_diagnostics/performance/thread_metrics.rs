@@ -4,6 +4,7 @@
 pub(super) struct Counters {
     tid: u64,
     values: [u64; 9],
+    cgroup: Option<[u64; 2]>,
 }
 const NAMES: [&str; 9] = [
     "minor_faults",
@@ -20,11 +21,15 @@ impl Counters {
     pub fn read() -> Option<Self> {
         #[cfg(target_os = "linux")]
         {
-            Self::parse(
+            let mut counters = Self::parse(
                 &std::fs::read_to_string("/proc/thread-self/stat").ok()?,
                 &std::fs::read_to_string("/proc/thread-self/schedstat").ok()?,
                 &std::fs::read_to_string("/proc/thread-self/status").ok()?,
-            )
+            )?;
+            counters.cgroup = std::fs::read_to_string("/sys/fs/cgroup/cpu.stat")
+                .ok()
+                .and_then(|s| parse_cgroup(&s));
+            Some(counters)
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -54,6 +59,7 @@ impl Counters {
         };
         Some(Self {
             tid,
+            cgroup: None,
             values: [
                 number(7)?,
                 number(9)?,
@@ -70,17 +76,36 @@ impl Counters {
     pub fn since(&self, before: &Self) -> Option<Self> {
         (self.tid == before.tid).then(|| Self {
             tid: self.tid,
+            cgroup: self
+                .cgroup
+                .zip(before.cgroup)
+                .map(|(a, b)| [a[0].saturating_sub(b[0]), a[1].saturating_sub(b[1])]),
             values: std::array::from_fn(|i| self.values[i].saturating_sub(before.values[i])),
         })
     }
     pub fn fields(&self) -> String {
-        NAMES
+        let fields = NAMES
             .into_iter()
             .zip(self.values)
             .map(|(name, value)| format!("{name}={value}"))
             .collect::<Vec<_>>()
-            .join(" ")
+            .join(" ");
+        self.cgroup.map_or_else(
+            || fields.clone(),
+            |[periods, micros]| {
+                format!("{fields} cgroup_nr_throttled={periods} cgroup_throttled_usec={micros}")
+            },
+        )
     }
+}
+fn parse_cgroup(value: &str) -> Option<[u64; 2]> {
+    let field = |name| {
+        value
+            .lines()
+            .find_map(|line| line.strip_prefix(name))
+            .and_then(|v| v.trim().parse().ok())
+    };
+    Some([field("nr_throttled ")?, field("throttled_usec ")?])
 }
 
 #[test]
@@ -102,4 +127,13 @@ fn linux_task_counters_handle_names_with_spaces_and_nested_parentheses() {
     );
     later.tid = 124;
     assert!(later.since(&counters).is_none());
+}
+
+#[test]
+fn quota_throttling_is_reported_as_group_wide_not_thread_cpu() {
+    assert_eq!(
+        parse_cgroup("nr_periods 100\nnr_throttled 3\nthrottled_usec 2500\n"),
+        Some([3, 2500])
+    );
+    assert_eq!(parse_cgroup("usage_usec 42\n"), None);
 }

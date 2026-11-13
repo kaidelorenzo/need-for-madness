@@ -120,14 +120,20 @@ fn native_nearby_menu_connects_and_back_cancels_without_address_entry() {
     let (a, b, _tasks) = native_message_hubs();
     let mut host = home_app();
     host.world_mut().resource_mut::<nearby::Nearby>().hub = Some(a.clone());
+    #[cfg(target_os = "linux")]
+    {
+        *host.world_mut().resource_mut::<Page>() = Page::Nearby;
+        host.update();
+        activate(&mut host, navigation::Intent::Menu(Action::HostBluetooth));
+    }
+    #[cfg(not(target_os = "linux"))]
     {
         let mut network = host.world_mut().resource_mut::<network::NetworkMenu>();
         network.choice = network::Choice::HostCasual;
         network.native_host = Some(a);
-        network.listed = true;
+        open_mode(&mut host);
+        action(&mut host, Action::Visibility);
     }
-    open_mode(&mut host);
-    action(&mut host, Action::Visibility);
     let id = room_view(&host).unwrap().members[0].id;
     let mut browser = home_app();
     browser.world_mut().resource_mut::<nearby::Nearby>().hub = Some(b);

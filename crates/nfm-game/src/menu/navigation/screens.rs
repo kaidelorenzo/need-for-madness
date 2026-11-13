@@ -671,8 +671,9 @@ fn nearby_specs(page: Page, nearby: &crate::menu::nearby::Nearby, back: Spec) ->
             .map(|game| {
                 Spec::new(
                     format!(
-                        "{}  {}/{}{}",
+                        "{} [{}]  {}/{}{}",
                         game.info.title,
+                        game.transport_label(),
                         game.info.players,
                         game.info.capacity,
                         if game.info.racing { " - racing" } else { "" }
@@ -695,6 +696,17 @@ fn nearby_specs(page: Page, nearby: &crate::menu::nearby::Nearby, back: Spec) ->
             "Host public Wi-Fi Direct game",
             Intent::Menu(Action::HostDirect),
         ));
+        #[cfg(target_os = "linux")]
+        {
+            specs.push(Spec::new(
+                "Host public Bluetooth game",
+                Intent::Menu(Action::HostBluetooth),
+            ));
+            specs.push(Spec::new(
+                "Host public hotspot (Bluetooth)",
+                Intent::Menu(Action::HostHotspot),
+            ));
+        }
         specs.push(Spec::new("Refresh", Intent::Menu(Action::RefreshNearby)));
         specs.push(back);
         return specs;

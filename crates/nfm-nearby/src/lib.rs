@@ -4,3 +4,7 @@ pub mod lan;
 pub mod radio;
 
 pub mod direct;
+
+pub mod bootstrap;
+#[cfg(target_os = "linux")]
+pub mod wifi;

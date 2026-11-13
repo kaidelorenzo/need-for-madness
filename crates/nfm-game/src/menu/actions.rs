@@ -248,13 +248,18 @@ impl Control<'_> {
                     super::nearby::Target::Lan(addresses) => {
                         self.network.connect_discovered(addresses, spectating)?;
                     }
-                    super::nearby::Target::Apple(address) => {
+                    super::nearby::Target::Native(address) => {
                         let hub = self
                             .nearby
                             .hub
                             .clone()
                             .ok_or("Nearby session is unavailable")?;
                         self.network.connect_native(hub, address, spectating)?;
+                    }
+                    #[cfg(target_os = "linux")]
+                    super::nearby::Target::Hotspot(address) => {
+                        let hub = self.nearby.bluetooth()?;
+                        self.nearby.hotspot.connect(hub, address, spectating)?;
                     }
                     #[cfg(target_os = "windows")]
                     super::nearby::Target::Direct { device } => {
@@ -272,31 +277,48 @@ impl Control<'_> {
             #[cfg(target_os = "macos")]
             Action::HostApple if *page == Page::Nearby => {
                 self.network.native_host = Some(self.nearby.apple()?);
-                self.network.choice = network::Choice::HostCasual;
-                self.network.address.clear();
-                self.network.listed = true;
-                self.open_lobby(selection)?;
+                self.host_public_nearby(selection)?;
                 *page = Page::Lobby;
             }
             #[cfg(target_os = "windows")]
             Action::HostDirect if *page == Page::Nearby => {
-                self.network.choice = network::Choice::HostCasual;
-                self.network.address.clear();
-                self.network.listed = true;
-                self.open_lobby(selection)?;
+                self.host_public_nearby(selection)?;
                 self.nearby.direct.host();
                 *page = Page::Lobby;
             }
+            #[cfg(target_os = "linux")]
+            Action::HostBluetooth if *page == Page::Nearby => {
+                self.network.native_host = Some(self.nearby.bluetooth()?);
+                self.host_public_nearby(selection)?;
+                *page = Page::Lobby;
+            }
+            #[cfg(target_os = "linux")]
+            Action::HostHotspot if *page == Page::Nearby => {
+                let hub = self.nearby.bluetooth()?;
+                self.host_public_nearby(selection)?;
+                let port = self
+                    .network
+                    .lobby
+                    .as_ref()
+                    .ok_or("Missing hotspot lobby")?
+                    .host_addr()
+                    .port();
+                self.nearby.hotspot.host(hub, port)?;
+                *page = Page::Lobby;
+            }
             Action::HostNearby if *page == Page::Nearby => {
-                self.network.choice = network::Choice::HostCasual;
-                self.network.address.clear();
-                self.network.listed = true;
-                self.open_lobby(selection)?;
+                self.host_public_nearby(selection)?;
                 *page = Page::Lobby;
             }
             _ => {}
         }
         Ok(())
+    }
+    fn host_public_nearby(&mut self, selection: &Selection) -> Result<()> {
+        self.network.choice = network::Choice::HostCasual;
+        self.network.address.clear();
+        self.network.listed = true;
+        self.open_lobby(selection)
     }
     fn car_parent(&self) -> Page {
         if self.network.lobby.is_some() {
@@ -322,6 +344,8 @@ impl Control<'_> {
             }
             Page::NearbyConnecting => {
                 self.network.cancel_connection();
+                #[cfg(target_os = "linux")]
+                self.nearby.hotspot.cancel();
                 #[cfg(target_os = "windows")]
                 self.nearby.direct.cancel_connect();
                 self.network.error = None;

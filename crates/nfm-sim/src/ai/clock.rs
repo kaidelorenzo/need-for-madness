@@ -176,6 +176,12 @@ fn start(world: &mut World, source: Arc<Source>) {
 }
 
 /// Only a designated application tick can wait for a planning batch.
+#[tracing::instrument(
+    target = "nfm_sim::tick",
+    name = "planning_complete",
+    skip_all,
+    level = "trace"
+)]
 pub(crate) fn complete(world: &mut World) {
     // Establish an initial plan before driving; later batches have a full interval of lead time.
     if world.resource::<PlanningClock>().last_applied.is_none()
@@ -222,6 +228,12 @@ pub(crate) fn complete(world: &mut World) {
 }
 
 /// Every car uses the same cadence and the same frozen source tick.
+#[tracing::instrument(
+    target = "nfm_sim::tick",
+    name = "planning_launch",
+    skip_all,
+    level = "trace"
+)]
 pub(crate) fn launch(world: &mut World) {
     launch_at(world, false);
 }

@@ -1,11 +1,82 @@
 # Nearby multiplayer without internet
 
-Updated: 2026-11-13. LAN discovery, a macOS Multipeer Connectivity adapter and a
-Windows Wi-Fi Direct Services adapter are implemented. They share the existing
-casual lobby and deterministic race simulation. Native radio behavior still
-requires physical-device qualification; Rust API checks do not establish that.
-The game remains a desktop application. Android/iOS game builds, Linux native
-radio setup and mixed-platform Wi-Fi association are outstanding.
+Updated: 2026-11-13. The game has implementations of all five paths below,
+with different native platform coverage. This is **not** a claim that every mode
+works on every operating system, or that radio latency has been qualified.
+
+| Path | Native implementation | Current platform coverage |
+| --- | --- | --- |
+| LAN with discovery | `mdns-sd`, TCP/UDP | Desktop LAN path; physical cross-OS qualification remains |
+| Bluetooth-only | BlueR/BlueZ BLE discovery and encrypted LE L2CAP streams | Linux; compatible controller/kernel and BlueZ required |
+| Bluetooth discovery for hotspot | Bluetooth setup service, NetworkManager-owned WPA2 group and association, then TCP/UDP | Linux; AP-capable hardware, NetworkManager and its shared-network dependencies required |
+| Wi-Fi Direct | Windows Wi-Fi Direct Services | Windows native Rust APIs checked; hardware qualification remains |
+| Apple Multipeer | `multipeerconnectivity-rs`, native reliable/unreliable messages | macOS adapter; native Swift linking/hardware qualification remains |
+
+Windows/macOS Bluetooth adapters and hotspot association adapters are still
+missing. Windows' public Bluetooth APIs do not expose the same LE L2CAP channel
+API, so its Bluetooth-only adapter may need a GATT transport. Mobile game builds
+and mobile adapters remain future work. No unavailable backend is represented
+as a working button or simulated radio.
+
+## Linux Bluetooth and hotspot paths
+
+Nearby Games scans Bluetooth alongside LAN discovery and offers **Host public
+Bluetooth game** and **Host public hotspot (Bluetooth)**. Permission, adapter
+and daemon failures are displayed without blocking LAN discovery. The game uses
+BlueR (`bluer` 0.17.4), the official BlueZ Rust interface, for native scanning,
+advertising and encrypted LE credit-based L2CAP channels. BlueR handles negotiated
+MTUs and partial writes; `tokio-util::codec::LengthDelimitedCodec` handles bounded
+16 KiB message framing. The existing Yamux/lobby/GGRS stack handles the game.
+There is no custom radio fragmentation, DHCP server or replacement race protocol.
+
+A 128-bit Service Data UUID carries a ten-byte beacon (48-bit process identity,
+LE PSM, protocol and room flags/counts), fitting a 31-byte legacy advertisement
+with its flags. One UUID covers both Bluetooth modes; changing modes cannot
+leave conflicting cached service UUIDs. BlueZ places the short public name in
+scan response data. Beacons contain no SSID, Wi-Fi password or private room key.
+Known advertisements expire; connected links retain their addressing. Duplicate
+physical connections use a stable identity ordering and generation checks, so
+bytes from an old connection cannot enter a replacement reliable stream.
+
+Bluetooth-only race packets share a reliable L2CAP link. This can introduce head
+of line delay, and controller airtime/connection limits may constrain player
+count and tick rate. Those are hardware latency/bandwidth questions for the next
+qualification pass, not evidence from localhost transport tests.
+
+For hotspot play, the host creates an ordinary local WPA2 Wi-Fi network through
+NetworkManager and opens a separate reliable Bluetooth setup service. After Join,
+the client requests connection details through the existing bounded/versioned
+control codec over the encrypted
+Bluetooth connection, asks NetworkManager to associate, then opens the ordinary
+TCP lobby. Bluetooth disconnects after association or cancellation; race and
+custom-content traffic use Wi-Fi. This is an ordinary hotspot, **not** Linux
+Wi-Fi Direct or a multi-hop mesh.
+
+The NetworkManager boundary uses zbus 6 rather than a higher-level hotspot
+builder that saves profiles: these operations explicitly require
+`AddAndActivateConnection2`, `persist=volatile` and `bind-activation=dbus-client`.
+A dedicated bus owner and lease control each activation. Setup and cleanup are
+serialized within the app, so a new operation cannot snapshot another game's
+temporary network while its teardown is still running. Profiles disable
+autoconnect, use WPA2/RSN, and never enter a save file. Native calls allow OS
+interactive authorization. The activation RPC is allowed to finish on cancellation
+so cleanup knows the exact connection to deactivate. Dropping the lease restores
+the previous connection when the game still owns the active connection; it leaves
+an externally changed connection alone. Restoration is best effort if the daemon,
+permissions or previous profile are no longer available.
+
+BlueZ and NetworkManager must be installed/running. Bluetooth pairing may use
+the desktop's native agent. No system-settings navigation is part of joining.
+The app may enable the Bluetooth adapter for nearby discovery; it does not power
+it off on exit and disrupt unrelated applications. Physical group ownership is
+separate from room-controls ownership: leaving the hotspot-owning device can
+still remove connectivity even after logical host migration.
+
+Tests exercise compact beacons, the library codec, native setup request/reply,
+protocol rejection, service teardown, and real menu/lobby/GGRS traffic through the
+message adapter. A private D-Bus test service verifies NetworkManager method
+signatures/options and cleanup after cancellation inside the activation RPC.
+That test emulates the OS service boundary; it does not qualify Wi-Fi hardware.
 
 ## Implemented LAN discovery
 
@@ -86,21 +157,15 @@ The Windows adapter is checked against `x86_64-pc-windows-gnu`. The macOS Rust A
 check uses `DOCS_RS=1` to skip the vendor Swift build on Linux; it is explicitly
 **not** a native macOS build/link or hardware test.
 
-## Remaining radio adapters
+## Remaining platform adapters
 
-- Bluetooth bootstrap is not implemented. `btleplug` 0.13.5 provides central
-  scanning but not the peripheral/advertising half. Do not substitute simulated
-  discovery or claim that a discovery-only adapter implements Bluetooth races.
-- Linux NetworkManager exposes true Wi-Fi P2P discovery, while the `nmrs` AP
-  builder creates an ordinary hotspot. These are different modes. A future owned
-  connection should use `AddAndActivateConnection2`, `persist=volatile` and
-  `bind-activation=dbus-client`, with explicit cancellation/cleanup and previous
-  network restoration rather than saving permanent profiles.
-- A cross-platform hotspot/bootstrap mode would need Windows legacy Wi-Fi Direct
-  SSID/password advertisement and native station association on each target.
-- Mobile game builds and Android/iOS native adapters remain separate work.
+- Windows/macOS Bluetooth discovery/data adapters and native hotspot association.
+- Linux Wi-Fi Direct and mixed-vendor service discovery (the Linux hotspot above
+  is a separate mode, not a Wi-Fi Direct implementation).
+- Mobile game builds and Android/iOS native adapters.
+- Actual radio interoperability, connection-capacity and latency qualification.
 
-## How Bluetooth would establish Wi-Fi
+## How Bluetooth establishes Wi-Fi in the hotspot path
 
 Bluetooth supplies a small discovery and setup channel, not the Wi-Fi radio
 itself. The host first creates an owned Wi-Fi group through a native Wi-Fi API,
@@ -143,8 +208,8 @@ A simpler first UI can use **in-game Wi-Fi scanning and an entered join code**:
 advertise a recognizable game network, show it in Nearby games, request its
 credential in the game and invoke native association. This avoids making
 Bluetooth a prerequisite. Wi-Fi scanning/association permissions and platform
-capabilities still need qualification; that cross-platform mode is not implemented yet. BLE discovery
-and credential exchange can be added later for a more automatic flow.
+capabilities still need qualification; mixed-platform adapters for that mode remain outstanding. The Linux Bluetooth
+bootstrap path above already automates discovery and credential exchange.
 
 An existing Wi-Fi/Ethernet LAN is also useful and needs no internet. Existing
 casual address-based joining works over ordinary IP; automatic LAN discovery is

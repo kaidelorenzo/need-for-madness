@@ -593,6 +593,12 @@ impl Simulation {
     pub fn step_legacy_reference(&mut self, inputs: impl AsRef<[Input]>) {
         self.step_with_timing(inputs.as_ref(), crate::legacy_physics::Step::SOURCE);
     }
+    #[tracing::instrument(
+        target = "nfm_sim::tick",
+        name = "simulation_step",
+        skip_all,
+        level = "trace"
+    )]
     fn step_with_timing(&mut self, inputs: &[Input], timing: crate::legacy_physics::Step) {
         assert_eq!(
             inputs.len(),
@@ -777,6 +783,12 @@ impl Simulation {
     }
 }
 
+#[tracing::instrument(
+    target = "nfm_sim::tick",
+    name = "race_neutralize",
+    skip_all,
+    level = "trace"
+)]
 fn neutralize_controls_after_finish(state: Res<RaceState>, mut controls: ResMut<Controls>) {
     if state.outcome.is_finished() {
         controls.0.fill(Input::NEUTRAL);
@@ -817,6 +829,12 @@ fn drive(
         );
     }
 }
+#[tracing::instrument(
+    target = "nfm_sim::tick",
+    name = "race_progress",
+    skip_all,
+    level = "trace"
+)]
 fn advance_race(
     frame: Res<Frame>,
     race: Res<RaceState>,
@@ -831,6 +849,12 @@ fn advance_race(
     }
 }
 
+#[tracing::instrument(
+    target = "nfm_sim::tick",
+    name = "race_frame",
+    skip_all,
+    level = "trace"
+)]
 fn advance_frame(mut frame: ResMut<Frame>) {
     frame.0 += 1;
 }

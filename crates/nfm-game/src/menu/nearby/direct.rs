@@ -174,7 +174,8 @@ pub(super) fn poll(
         }
     }
     let connecting = page.as_deref() == Some(&Page::NearbyConnecting);
-    let in_room = network.as_ref().is_some_and(|n| n.lobby.is_some())
+    let in_room = page.as_deref() == Some(&Page::Lobby)
+        || network.as_ref().is_some_and(|n| n.lobby.is_some())
         || session
             .as_ref()
             .is_some_and(|s| s.rejoin_context().is_some());

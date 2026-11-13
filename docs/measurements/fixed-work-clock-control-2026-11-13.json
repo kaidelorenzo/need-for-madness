@@ -1,0 +1,126 @@
+{
+  "date": "2026-11-13",
+  "base_commit": "c122b6b",
+  "description": "fixed 100000-iteration integer instruction path, seed 42, no simulation/tasks/tracing; 7200 samples paced at 120 Hz",
+  "cpu_quota": "400000 100000",
+  "summary": {
+    "fixed_work_wall": {
+      "stage": "0",
+      "model": "Planar",
+      "samples": "7200",
+      "p50_ms": "0.1673",
+      "p95_ms": "0.2486",
+      "p99_ms": "0.5121",
+      "max_ms": "2.1375",
+      "over_1ms": "0.0015"
+    },
+    "fixed_work_cpu": {
+      "stage": "0",
+      "model": "Planar",
+      "samples": "7200",
+      "p50_ms": "0.1681",
+      "p95_ms": "0.2495",
+      "p99_ms": "0.5131",
+      "max_ms": "2.5976",
+      "over_1ms": "0.0017"
+    }
+  },
+  "retained_wall_outliers": [
+    {
+      "tick": "1836",
+      "wall_ms": "2.1375",
+      "cpu_ms": "Some(2.140122)",
+      "counters": {
+        "minor_faults": 0,
+        "major_faults": 0,
+        "user_ticks": 0,
+        "kernel_ticks": 0,
+        "runtime_ns": 2677330,
+        "runqueue_ns": 0,
+        "timeslices": 0,
+        "voluntary_switches": 0,
+        "involuntary_switches": 0,
+        "cgroup_nr_throttled": 0,
+        "cgroup_throttled_usec": 0
+      }
+    },
+    {
+      "tick": "6758",
+      "wall_ms": "1.9559",
+      "cpu_ms": "Some(1.959368)",
+      "counters": {
+        "minor_faults": 0,
+        "major_faults": 0,
+        "user_ticks": 0,
+        "kernel_ticks": 0,
+        "runtime_ns": 2030792,
+        "runqueue_ns": 0,
+        "timeslices": 0,
+        "voluntary_switches": 0,
+        "involuntary_switches": 0,
+        "cgroup_nr_throttled": 0,
+        "cgroup_throttled_usec": 0
+      }
+    },
+    {
+      "tick": "6655",
+      "wall_ms": "1.8300",
+      "cpu_ms": "Some(1.832191)",
+      "counters": {
+        "minor_faults": 0,
+        "major_faults": 0,
+        "user_ticks": 0,
+        "kernel_ticks": 0,
+        "runtime_ns": 1869727,
+        "runqueue_ns": 0,
+        "timeslices": 0,
+        "voluntary_switches": 0,
+        "involuntary_switches": 0,
+        "cgroup_nr_throttled": 0,
+        "cgroup_throttled_usec": 0
+      }
+    },
+    {
+      "tick": "4330",
+      "wall_ms": "1.8117",
+      "cpu_ms": "Some(1.8140299999999998)",
+      "counters": {
+        "minor_faults": 0,
+        "major_faults": 0,
+        "user_ticks": 0,
+        "kernel_ticks": 0,
+        "runtime_ns": 1888759,
+        "runqueue_ns": 0,
+        "timeslices": 0,
+        "voluntary_switches": 0,
+        "involuntary_switches": 0,
+        "cgroup_nr_throttled": 0,
+        "cgroup_throttled_usec": 0
+      }
+    },
+    {
+      "tick": "4106",
+      "wall_ms": "1.7436",
+      "cpu_ms": "Some(1.745349)",
+      "counters": {
+        "minor_faults": 0,
+        "major_faults": 0,
+        "user_ticks": 0,
+        "kernel_ticks": 0,
+        "runtime_ns": 1795192,
+        "runqueue_ns": 0,
+        "timeslices": 0,
+        "voluntary_switches": 0,
+        "involuntary_switches": 0,
+        "cgroup_nr_throttled": 0,
+        "cgroup_throttled_usec": 0
+      }
+    }
+  ],
+  "limits": [
+    "Diagnostic cloud environment, not target-device performance",
+    "Thread CPU measurement encloses the wall window and includes its clock-call overhead",
+    "Fixed-work variation does not identify the cause of the historical 72.94 ms game tick",
+    "Hardware instruction counters unavailable: gprofng reports HW counter profiling is not supported on this system"
+  ]
+}

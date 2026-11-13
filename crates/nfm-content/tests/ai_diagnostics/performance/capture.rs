@@ -52,7 +52,7 @@ impl tracing::field::Visit for Readiness {
     }
     fn record_debug(&mut self, _: &tracing::field::Field, _: &dyn std::fmt::Debug) {}
 }
-const PHASES: [&str; 11] = [
+const PHASES: [&str; 21] = [
     "ai_control",
     "planning_application",
     "planning_source",
@@ -64,6 +64,16 @@ const PHASES: [&str; 11] = [
     "planning_digest",
     "planning_observations",
     "planning_dispatch",
+    "race_neutralize",
+    "race_progress",
+    "race_frame",
+    "race_repair",
+    "race_stunts",
+    "race_results",
+    "ai_act",
+    "simulation_step",
+    "planning_complete",
+    "planning_launch",
 ];
 struct StageStarted {
     wall: Instant,
@@ -432,4 +442,65 @@ pub(super) fn replay_tick(def: &RaceDefinition, before: &Snapshot, expected: &Sn
     assert_eq!(samples.live_physics_forks, 0);
     assert_eq!(samples.live_route_searches, 0);
     samples
+}
+
+/// Same instruction path without ECS, AI, physics, worker tasks or tracing.
+#[test]
+#[ignore = "one-minute paced fixed-work CPU/scheduler control; run without other workloads"]
+fn report_fixed_work_clock_control() {
+    #[inline(never)]
+    fn work(mut value: u64) -> u64 {
+        for _ in 0..100_000 {
+            value = std::hint::black_box(
+                value.wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(13) ^ 0x53c7_da29,
+            );
+        }
+        value
+    }
+    let mut wall_samples = Vec::new();
+    let mut cpu_samples = Vec::new();
+    let mut worst = Vec::new();
+    let expected = work(std::hint::black_box(42));
+    let began = Instant::now();
+    for tick in 0..7200 {
+        let before = Counters::read();
+        let cpu = thread_cpu();
+        let start = Instant::now();
+        let actual = work(std::hint::black_box(42));
+        let wall = start.elapsed();
+        let cpu = thread_cpu().zip(cpu).map(|(a, b)| a.saturating_sub(b));
+        let counters = Counters::read().zip(before).and_then(|(a, b)| a.since(&b));
+        assert_eq!(actual, expected);
+        wall_samples.push(wall);
+        if let Some(cpu) = cpu {
+            cpu_samples.push(cpu);
+        }
+        worst.push((wall, tick, cpu, counters));
+        worst.sort_by_key(|r| std::cmp::Reverse(r.0));
+        worst.truncate(5);
+        std::thread::sleep(
+            (began + Duration::from_secs_f64(f64::from(tick + 1) / 120.0))
+                .saturating_duration_since(Instant::now()),
+        );
+    }
+    report(
+        0,
+        nfm_sim::ai::config::GroundModel::Planar,
+        "fixed_work_wall",
+        &mut wall_samples,
+    );
+    report(
+        0,
+        nfm_sim::ai::config::GroundModel::Planar,
+        "fixed_work_cpu",
+        &mut cpu_samples,
+    );
+    for (wall, tick, cpu, counters) in worst {
+        println!(
+            "FIXED_WORK tick={tick} wall_ms={:.4} cpu_ms={:?} counters={:?}",
+            wall.as_secs_f64() * 1000.0,
+            cpu.map(|v| v.as_secs_f64() * 1000.0),
+            counters.map(|c| c.fields())
+        );
+    }
 }

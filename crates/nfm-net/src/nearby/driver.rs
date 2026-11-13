@@ -120,16 +120,25 @@ pub(super) async fn run(
                     if state.discovered.contains_key(&peer)
                         || state.discovered.len() < radio::MAX_DISCOVERED
                     {
+                        if properties.get("bootstrap").is_some_and(|v| v == "1") {
+                            state.hotspots.insert(peer);
+                        } else {
+                            state.hotspots.remove(&peer);
+                        }
                         state.discovered.insert(peer, info);
                     }
                 } else {
                     // Empty presence metadata withdraws a room without severing its mesh.
-                    state.lock().unwrap().discovered.remove(&peer);
+                    let mut shared = state.lock().unwrap();
+                    shared.discovered.remove(&peer);
+                    shared.hotspots.remove(&peer);
                 }
                 None
             }
             Input::Event(Event::Lost(peer)) => {
-                state.lock().unwrap().discovered.remove(&peer);
+                let mut shared = state.lock().unwrap();
+                shared.discovered.remove(&peer);
+                shared.hotspots.remove(&peer);
                 None
             }
             Input::Event(Event::Connected(peer)) => {

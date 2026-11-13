@@ -2236,3 +2236,58 @@ substitute for original-run attribution. The next diagnostic step for the large
 unassigned cases is finer timing of the remaining race-rule/schedule work and
 an instruction profile on target hardware. No AI/physics tuning follows from
 these noisy tails, and the approximately 1 ms p99 target remains open.
+
+## Complete synchronous phases and fixed-work control, 2026-11-13
+
+The next capture adds the remaining race-rule phases and the inclusive
+`simulation_step`, `planning_complete` and `planning_launch` spans. This covers
+planning collection/launch outside their narrower preparation/application spans.
+The optional Linux probe also records cgroup-wide `nr_throttled` and
+`throttled_usec`; these counters describe the whole group, not this thread.
+Instrumentation changes no simulation decisions, inputs or snapshots. Parent
+and child intervals overlap and must not be added together.
+
+A separate [fixed-work control](measurements/fixed-work-clock-control-2026-11-13.json)
+runs exactly the same 100,000 integer iterations from seed 42 on each of 7,200
+paced samples. It has no simulation, ECS, AI, background tasks or internal tracing.
+Wall times are 0.167 ms median, 0.512 ms p99 and 2.138 ms maximum. Its five retained
+wall outliers show no task run-queue delay, page faults or cgroup throttling.
+This establishes substantial timing variation outside game algorithms; it does
+not identify its hardware/host cause or explain the historical 72.94 ms game tick.
+Thread CPU measurements enclose the wall window and include clock-call overhead.
+
+Hardware instruction profiling was attempted with `gprofng collect app -h cycles`;
+this environment reports that hardware counter profiling is unsupported. Target
+hardware instruction sampling is still needed to distinguish instruction count,
+CPU frequency/cache behavior and host scheduling effects. Avoid inventing AI or
+physics changes from a noisy duration alone.
+
+Run these probes alone, without compilation or other tests:
+
+```sh
+cargo test --release -p nfm-content --test ai_diagnostics performance::scheduling::capture::report_fixed_work_clock_control -- --ignored --exact --nocapture --test-threads=1
+cargo test --release -p nfm-content --test ai_diagnostics performance::scheduling::capture::report_tail_inventory -- --ignored --exact --nocapture --test-threads=1
+```
+
+The clean [21-phase three-stage capture](measurements/ai-complete-phases-tail-2026-11-13.csv)
+and [context](measurements/ai-complete-phases-tail-2026-11-13.json) retain the
+three worst wall and thread-CPU cases per stage, with nine exact-state replays
+of each. All replays pass; final state digests match the preceding captures.
+
+- Stage 17, frame 7200: 20.36 ms wall / 0.61 ms CPU, including a 19.77 ms
+  application wait with `ready=false`. This is a real late planning batch.
+- Stage 7, frame 712: 17.03 ms wall/CPU, including 16.86 ms in steering control.
+  Exact-state replay median is 0.30 ms for the complete tick, maximum 2.61 ms.
+- Stage 26, frame 5310: 27.58 ms wall / 27.55 ms CPU; preparing the next planning
+  source includes 14.95 ms in hashing, while the snapshot copy is 0.013 ms.
+  Whole-tick replay median is 3.38 ms. This does not establish that hashing that
+  state normally costs 15 ms.
+- Stage 26, frame 6261: 10.24 ms wall/CPU, mostly between the measured system
+  intervals. Covering rule and launch phases has not eliminated every gap.
+- All 18 retained rows show zero cgroup throttling. Some cases show scheduler
+  delays, but neither those nor the fixed-work control explain every spike.
+
+The historical 72.94 ms case was not reproduced or fixed. The current evidence
+supports separate investigation of late batches, control/hash computation and
+schedule/instrumentation gaps on target hardware, rather than one speculative
+runtime adjustment. The approximate 1 ms p99 goal remains unqualified here.

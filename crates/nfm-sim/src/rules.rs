@@ -160,6 +160,12 @@ pub(crate) fn inside_repair_at(body: [f32; 3], station: &crate::stage::RepairSta
         (body[2] - z as f32).abs() < 200.0 && (body_x - x / 100).pow(2) + dy.pow(2) < 30
     }
 }
+#[tracing::instrument(
+    target = "nfm_sim::tick",
+    name = "race_repair",
+    skip_all,
+    level = "trace"
+)]
 pub(crate) fn repair_cars(
     track: Res<Track>,
     roster: Res<CarRoster>,
@@ -198,6 +204,12 @@ pub(crate) fn repair_cars(
         }
     }
 }
+#[tracing::instrument(
+    target = "nfm_sim::tick",
+    name = "race_stunts",
+    skip_all,
+    level = "trace"
+)]
 pub(crate) fn finish_stunts(
     step: Res<FixedStep>,
     roster: Res<CarRoster>,
@@ -218,6 +230,12 @@ pub(crate) fn finish_stunts(
         );
     }
 }
+#[tracing::instrument(
+    target = "nfm_sim::tick",
+    name = "race_results",
+    skip_all,
+    level = "trace"
+)]
 pub(crate) fn update_results(
     frame: Res<Frame>,
     hz: Res<crate::race::TickRate>,

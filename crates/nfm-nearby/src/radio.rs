@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 pub const MAX_MESSAGE: usize = 16 * 1024;
 pub const MAX_PEERS: usize = 8;
 pub const MAX_DISCOVERED: usize = 64;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 // Seven remote connections, each capped at 1 MiB by the reliable mux, fit
 // inside this callback queue even before its background consumer is scheduled.
 const QUEUE: usize = 1024;
@@ -43,13 +43,13 @@ pub struct Node {
     pub commands: Sender<Command>,
     pub events: Receiver<Event>,
 }
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 pub(super) struct Driver {
     id: u64,
     commands: Receiver<Command>,
     events: Sender<Event>,
 }
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 fn channels(id: u64) -> (Node, Driver) {
     let (commands, input) = async_channel::bounded(QUEUE);
     let (events, output) = async_channel::bounded(QUEUE);
@@ -66,7 +66,7 @@ fn channels(id: u64) -> (Node, Driver) {
         },
     )
 }
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 impl Driver {
     fn publish(&self, event: Event) -> bool {
         match self.events.try_send(event) {
@@ -130,4 +130,24 @@ mod tests {
         drop(node);
         assert!(driver.commands.is_closed());
     }
+}
+
+#[cfg(target_os = "linux")]
+mod bluetooth;
+/// Start native BLE discovery and credit-based L2CAP message links.
+/// # Errors
+/// Reports invalid identity or failure to start the I/O executor.
+#[cfg(target_os = "linux")]
+pub fn bluetooth(id: u64, protocol: u8) -> std::io::Result<Node> {
+    if id == 0 || id >= (1 << 48) {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    let (node, driver) = channels(id);
+    nfm_runtime::spawn(async move {
+        if let Err(error) = bluetooth::run(&driver, protocol).await {
+            driver.publish(Event::Failed(format!("Bluetooth unavailable: {error}")));
+        }
+    })?
+    .forget();
+    Ok(node)
 }

@@ -1,0 +1,26 @@
+{
+  "date": "2026-11-13",
+  "base_commit": "c122b6b",
+  "runtime": "cloud Linux, x86_64",
+  "cpu_quota": "400000 100000",
+  "sampling": "one 60-second paced 120 Hz run per stage, six active AI plus one human, no concurrent builds/tests",
+  "new_attribution": "all synchronous phases including planning complete/launch; cgroup throttle counters",
+  "ticks_per_stage": 7200,
+  "replays_per_case": 9,
+  "case_rows": 18,
+  "replay_state_assertions": "all passed; each replay equals captured complete after-state",
+  "final_digests": {
+    "7": "4e13abddf331ca2e",
+    "17": "f898fb9bc0cfdee9",
+    "26": "f5045100c96039a6"
+  },
+  "limits": [
+    "Not a hardware-normalized performance target",
+    "Snapshots and task-counter probes add diagnostic overhead",
+    "A cold replay can recreate pending planning work that was already ready in the paced original",
+    "The 72.94 ms original CPU outlier remains unattributed; no assertion that all spikes are fixed",
+    "Inclusive parent/child timings overlap and must not be summed",
+    "The fixed-work control also varies substantially; this does not identify the original game outlier"
+  ],
+  "phases": 21
+}

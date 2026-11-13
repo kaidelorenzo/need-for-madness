@@ -103,10 +103,12 @@ firewalls must allow multicast UDP 5353 as well as the game's TCP/UDP ports.
 LANs, routed networks and VPNs also support direct address-based joining.
 Nearby Games also offers Apple nearby rooms on macOS and native Wi-Fi Direct
 rooms on Windows. These use different platform discovery protocols; physical-device
-qualification, Linux radio setup and mobile adapters remain outstanding. See
+qualification and mobile adapters remain outstanding. See
 [offline wireless implementation status](docs/local-casual-networking.md) for
-native build/permission requirements and transport limits. Bluetooth bootstrap
-is still future work.
+native build/permission requirements and transport limits. Linux Nearby Games
+also offers Bluetooth-only games and Bluetooth-assisted Wi-Fi hotspots. BlueR
+and NetworkManager own native radio/network setup; race protocols are shared.
+Windows/macOS Bluetooth/hotspot adapters and mobile support remain outstanding.
 Config-based launches remain available; existing configured headless servers use
 their direct race-joining path rather than the interactive lobby protocol.
 

@@ -1,3 +1,44 @@
+# Five networking paths and CPU tails — implementation plan
+
+- [x] Preserve LAN discovery and existing direct-IP joining.
+- [x] Implement Bluetooth-only racing using an owned native Bluetooth link,
+  sharing the message transport/lobby/rollback stack rather than another protocol.
+- [x] Implement Bluetooth hotspot bootstrap: discover, establish an owned Wi-Fi
+  group, exchange join details after connection, associate and switch to TCP/UDP.
+- [x] Integrate all available modes into Nearby Games with explicit platform
+  support, cancellation, private listing withdrawal and native resource cleanup.
+- [x] Retain Windows Wi-Fi Direct and macOS Multipeer implementations; target-check
+  changes and document missing platform adapters instead of presenting stubs.
+- [x] Cover transport framing/teardown, setup state transitions, menu flow,
+  actual simulation/rollback and malformed discovery data.
+- [x] Attribute all remaining synchronous simulation phases and inspect CPU
+  quota/scheduler counters alongside exact-state replay of large outliers.
+- [x] Collect clean samples, verify unchanged simulation states, run appropriate
+  suites and strict Clippy, then save to the existing branch.
+
+Platform scope: native BlueZ/NetworkManager implementation first for the missing
+Bluetooth and hotspot paths; Windows Wi-Fi Direct and macOS Multipeer already
+exist. Radio hardware, permissions and cross-device qualification remain separate
+from protocol and API validation. No mobile game build is assumed.
+
+
+Validation: 70 network unit tests and 28 integration tests pass; 14 nearby tests
+pass, including private D-Bus lifecycle/cancellation cases. The game suite passed
+303 cases; its one failure was a test clicking the new host button before building
+the screen. After correcting the fixture, that case passes separately (304 active
+cases covered). The explicit real-LAN discovery/join smoke test also passes.
+Strict Linux tests Clippy and Windows game/tests Clippy pass. The macOS adapter
+passes its Rust API Clippy check with the vendor Swift build skipped; native
+linking/hardware are unqualified. Formatting and diff checks pass.
+
+Clean fixed-work and 21-phase simulation captures are recorded in
+[AI testing](ai-testing.md#complete-synchronous-phases-and-fixed-work-control-2026-11-13).
+Exact-state replay and prior final hashes match. Retained cases show no cgroup
+throttling; late planner application and separate control/hash/schedule gaps
+remain. The historical 72.94 ms tick is not reproduced or claimed fixed.
+
+---
+
 # Current implementation plan
 
 ## Navigation direction and wreck appearance
@@ -15,12 +56,14 @@
 
 - [x] LAN DNS-SD browser/advertiser integrated with public casual lobby lifecycle,
   privacy, IPv4/IPv6 scopes, address fallback and in-game join/spectate navigation.
-- [ ] Bluetooth adapter: qualified peripheral+central roles, cancellation and
-  permission errors; determine whether discovery-only or BLE-only racing is required.
+- [x] Linux Bluetooth-only adapter and Bluetooth hotspot setup with in-game
+  discovery/joining, bounded library framing and cancellation-safe native ownership.
+  Physical peripheral/central roles, permissions and latency remain unqualified.
 - [x] Windows Wi-Fi Direct Services host/discovery/session leases with in-game
   joining, cancellation and I/O-owned teardown; Rust API target check.
-- [ ] Linux native radio setup, mobile adapters, mixed-device association and
-  physical Windows Wi-Fi Direct qualification.
+- [x] Linux native BlueZ/NetworkManager radio setup.
+- [ ] Mobile adapters, mixed-device association and physical Windows Wi-Fi Direct
+  qualification.
 - [x] macOS Multipeer native adapter with bounded messages and a target Rust API
   check. Native Swift linking, permissions, hardware and iOS remain unqualified.
 - [x] Native message transport/lobby integration using explicit node/service routes,

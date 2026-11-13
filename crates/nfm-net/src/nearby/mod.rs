@@ -1,5 +1,6 @@
 //! Reliable control streams and best-effort packets on one native session.
 //! Yamux owns reliable multiplexing/flow control. Simulation never sees this I/O.
+pub mod bootstrap;
 mod datagram;
 mod driver;
 mod mux;
@@ -10,7 +11,7 @@ use datagram::DatagramState;
 use futures::channel::oneshot;
 use nfm_nearby::{direct::Advertisement, radio};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io,
     sync::{Arc, Mutex, Weak},
 };
@@ -44,6 +45,7 @@ struct State {
     listeners: BTreeMap<u16, Weak<ListenerState>>,
     datagrams: BTreeMap<u16, Weak<DatagramState>>,
     discovered: BTreeMap<u64, Advertisement>,
+    hotspots: BTreeSet<u64>,
     next_port: u16,
 }
 struct Context {
@@ -115,6 +117,13 @@ impl Hub {
                 )
             })
             .collect()
+    }
+    /// Whether discovery identifies this peer as an IP-network bootstrap service.
+    /// # Panics
+    /// Panics if an I/O worker poisoned shared transport state.
+    #[must_use]
+    pub fn is_hotspot(&self, peer: u64) -> bool {
+        self.0.state.lock().unwrap().hotspots.contains(&peer)
     }
     /// # Errors
     /// Reports backpressure or a closed native owner.
