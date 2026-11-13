@@ -88,6 +88,7 @@ fn static_slope_overlap_applies_the_affine_controller_without_a_rate_dependent_k
                 ..Default::default()
             };
             let tracker = Tracker {
+                source_object: None,
                 y: -1000,
                 xy: if longitudinal { 0 } else { 30 },
                 zy: if longitudinal { -30 } else { 0 },

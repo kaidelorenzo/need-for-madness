@@ -82,6 +82,7 @@ fn first_impacts_and_mixed_support_planes_keep_the_impact_response() {
         let course = if mixed {
             Track {
                 trackers: vec![crate::legacy_physics::Tracker {
+                    source_object: None,
                     x: 0,
                     y: 200,
                     z: 55,

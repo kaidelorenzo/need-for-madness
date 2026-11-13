@@ -2,6 +2,7 @@ use super::*;
 use crate::legacy_physics::Tracker;
 fn slope(x: i32, y: i32, z: i32, angle: i32) -> Tracker {
     Tracker {
+        source_object: None,
         x,
         y,
         z,
@@ -149,6 +150,7 @@ fn overlapping_different_slopes_join_where_their_support_planes_meet() {
     let track = Track {
         trackers: vec![
             Tracker {
+                source_object: None,
                 x: 0,
                 y: 170,
                 z: 186_418,
@@ -162,6 +164,7 @@ fn overlapping_different_slopes_join_where_their_support_planes_meet() {
                 notwall: false,
             },
             Tracker {
+                source_object: None,
                 x: 0,
                 y: -151,
                 z: 187_174,
@@ -225,6 +228,7 @@ fn a_blocked_alignment_point_uses_another_part_of_the_run_up_lane() {
     };
     let mut track = Track {
         trackers: vec![Tracker {
+            source_object: None,
             x: 0,
             y: -327,
             z: 5000,
@@ -250,6 +254,7 @@ fn a_blocked_alignment_point_uses_another_part_of_the_run_up_lane() {
     let entry = initial[0].entry;
     for (xy, zy) in [(90, 0), (-90, 0), (0, 90), (0, -90)] {
         track.trackers.push(Tracker {
+            source_object: None,
             x: entry[0] as i32,
             y: 0,
             z: -entry[2] as i32,
@@ -281,6 +286,7 @@ fn static_wall_occupancy_distinguishes_preferred_space_from_the_footprint() {
     let track = Track {
         trackers: [-300, 300]
             .map(|x| crate::legacy_physics::Tracker {
+                source_object: None,
                 x,
                 y: 0,
                 z: 0,

@@ -68,6 +68,7 @@ pub(crate) fn generate(
             surface: SurfaceSemantics::default(),
         });
         let mut tracker = Tracker {
+            source_object: None,
             x: 0,
             y: y[b] / 2,
             z: 0,
@@ -119,6 +120,7 @@ pub(crate) fn generate(
         surface: SurfaceSemantics::default(),
     });
     trackers.push(Tracker {
+        source_object: None,
         x: (bounds_x[0] + bounds_x[1]) / 2 + position[0],
         z: (bounds_z[0] + bounds_z[1]) / 2 + position[2],
         y: y.iter().sum::<i32>() / 8 + position[1],

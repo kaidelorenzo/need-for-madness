@@ -10,6 +10,7 @@ fn separating_wheel_impact(
     experimental: bool,
 ) -> Simulation {
     let wall = Tracker {
+        source_object: None,
         x: if z_axis { 0 } else { sign * radius },
         y: -5000,
         z: if z_axis { sign * radius } else { 0 },

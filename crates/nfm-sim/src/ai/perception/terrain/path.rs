@@ -345,6 +345,7 @@ mod tests {
     fn visibility_track() -> Track {
         Track {
             trackers: vec![crate::legacy_physics::Tracker {
+                source_object: None,
                 x: 0,
                 y: 0,
                 z: 2000,
@@ -506,6 +507,7 @@ mod tests {
     fn shared_routes_preserve_direction_height_and_clearance_without_stale_edges() {
         let mut track = visibility_track();
         track.trackers.push(crate::legacy_physics::Tracker {
+            source_object: None,
             x: 600,
             y: -2250,
             z: 2000,
@@ -686,6 +688,7 @@ mod region_contracts {
         Track {
             trackers: [(90, 0), (-90, 0), (0, 90), (0, -90)]
                 .map(|(xy, zy)| crate::legacy_physics::Tracker {
+                    source_object: None,
                     x: 0,
                     y: 0,
                     z: 2000,

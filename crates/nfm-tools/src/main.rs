@@ -248,6 +248,7 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
         ("StuntRunner", None, "stunts"),
         ("WallRunner", None, "wall_contacts"),
         ("WallMotionRunner", None, "wall_motion"),
+        ("HalfpipeSeamRunner", None, "halfpipe_seam"),
         ("Runner", Some("rough:3:0"), "rough3_tornado"),
         ("Runner", Some("rough:4:0"), "rough4_tornado"),
         ("Runner", Some("rough:3:8"), "rough3_slot8"),
@@ -582,6 +583,10 @@ fn write_runners(temp: &Path) -> Result<()> {
         (
             "WallMotionRunner",
             include_str!("../oracle/WallMotionRunner.java"),
+        ),
+        (
+            "HalfpipeSeamRunner",
+            include_str!("../oracle/HalfpipeSeamRunner.java"),
         ),
         ("DamageRunner", include_str!("../oracle/DamageRunner.java")),
         (

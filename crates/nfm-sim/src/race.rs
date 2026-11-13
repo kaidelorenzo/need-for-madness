@@ -190,6 +190,7 @@ impl Default for Track {
     fn default() -> Self {
         Self {
             trackers: vec![Tracker {
+                source_object: None,
                 x: 0,
                 y: -200,
                 z: 8000,
@@ -940,6 +941,8 @@ fn grid_position(track: &Track, id: usize) -> crate::stage::GridPosition {
 mod ai_repair_tests;
 #[cfg(test)]
 mod continuous_tests;
+#[cfg(all(test, feature = "legacy-oracle"))]
+mod halfpipe_seam_tests;
 #[cfg(test)]
 mod jump_tests;
 #[cfg(test)]

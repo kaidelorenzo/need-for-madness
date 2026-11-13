@@ -10,6 +10,7 @@ fn tilted_rest() -> Simulation {
     // surface 1 and its 0.75 grip multiplier, obscuring the controller budget.
     let track = Track {
         trackers: vec![crate::legacy_physics::Tracker {
+            source_object: None,
             x: 0,
             y: 250,
             z: 0,

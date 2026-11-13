@@ -499,6 +499,7 @@ impl Decoder {
                     return Err(ModelError::new(number, "nested or excessive trackers"));
                 }
                 self.tracker = Some(Tracker {
+                    source_object: None,
                     x: 0,
                     y: 0,
                     z: 0,

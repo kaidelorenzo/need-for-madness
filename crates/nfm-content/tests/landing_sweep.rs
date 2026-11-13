@@ -458,6 +458,7 @@ fn report_corner_rebound_motion() {
             for corner in 0..4 {
                 let mut track = flat_track();
                 track.trackers.push(nfm_sim::legacy_physics::Tracker {
+                    source_object: None,
                     x: geometry.keyx[corner],
                     y: -250,
                     z: geometry.keyz[corner],
@@ -574,6 +575,7 @@ fn experimental_partial_raised_support_does_not_become_an_infinite_floor() {
     for hz in RATES {
         let mut track = flat_track();
         track.trackers.push(nfm_sim::legacy_physics::Tracker {
+            source_object: None,
             x: 80,
             y: -250,
             z: 0,

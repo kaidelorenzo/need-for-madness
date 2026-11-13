@@ -14,6 +14,7 @@ fn forecasts_match_actual_vehicle_ticks_including_contacts_and_stunts() {
                     laps: 15,
                     trackers: vec![
                         crate::legacy_physics::Tracker {
+                            source_object: None,
                             x: 0,
                             y: 250,
                             z: 1000,
@@ -27,6 +28,7 @@ fn forecasts_match_actual_vehicle_ticks_including_contacts_and_stunts() {
                             notwall: false,
                         },
                         crate::legacy_physics::Tracker {
+                            source_object: None,
                             x: 0,
                             y: -327,
                             z: 3000,
@@ -40,6 +42,7 @@ fn forecasts_match_actual_vehicle_ticks_including_contacts_and_stunts() {
                             notwall: false,
                         },
                         crate::legacy_physics::Tracker {
+                            source_object: None,
                             x: 0,
                             y: 0,
                             z: 6000,

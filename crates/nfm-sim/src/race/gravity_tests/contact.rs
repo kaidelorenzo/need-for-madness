@@ -87,6 +87,7 @@ fn horizontal_impacts_preserve_restitution_and_predict_departure() {
                 let mut c = airborne([start_rate; 4]);
                 c.body.y = surface as f32 - c.body.geometry.grat as f32;
                 let tracker = Tracker {
+                    source_object: None,
                     x: 0,
                     y: surface,
                     z: 0,
@@ -203,6 +204,7 @@ fn upward_flight_is_not_attracted_back_to_horizontal_support() {
                     .with_experimental_scaling(true)
                     .with_java_bug_fixes(true);
                 let tracker = Tracker {
+                    source_object: None,
                     x: 0,
                     y: surface,
                     z: 0,

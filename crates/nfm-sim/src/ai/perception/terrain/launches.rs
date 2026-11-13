@@ -283,6 +283,7 @@ mod tests {
         car.power = 98.0;
         let track = Track {
             trackers: vec![Tracker {
+                source_object: None,
                 x: 0,
                 y: -327,
                 z: 5000,
@@ -317,6 +318,7 @@ mod tests {
         // its nominal center is blocked; it must not become an invalid polygon.
         let mut blocked = track.clone();
         blocked.trackers.push(Tracker {
+            source_object: None,
             x: opposed.entry[0] as i32,
             y: 200,
             z: -opposed.entry[2] as i32,
@@ -354,6 +356,7 @@ mod tests {
         car.radius = 100.0;
         let mut track = Track {
             trackers: vec![Tracker {
+                source_object: None,
                 x: 0,
                 y: -327,
                 z: 5000,
@@ -412,6 +415,7 @@ mod landing_safety_tests {
         car.radius = 100.0;
         let mut track = Track {
             trackers: vec![Tracker {
+                source_object: None,
                 x: 0,
                 y: -327,
                 z: 5000,
@@ -436,6 +440,7 @@ mod landing_safety_tests {
         )
         .at(launch.landing.seconds * 0.8);
         track.trackers.push(Tracker {
+            source_object: None,
             x: hit[0] as i32,
             y: 250 - hit[1] as i32,
             z: -hit[2] as i32,

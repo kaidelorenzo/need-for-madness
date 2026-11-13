@@ -18,6 +18,7 @@ enum Intervention {
 }
 fn tracker(skid: u8) -> Tracker {
     Tracker {
+        source_object: None,
         x: 0,
         y: 250,
         z: 0,

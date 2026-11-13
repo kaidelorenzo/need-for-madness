@@ -757,6 +757,7 @@ mod tests {
             let track = Track {
                 trackers: [-90, 90]
                     .map(|zy| Tracker {
+                        source_object: None,
                         x: 0,
                         y: 0,
                         z: 600,
@@ -855,6 +856,7 @@ mod tests {
         let track = Track {
             trackers: [-500, 500]
                 .map(|x| Tracker {
+                    source_object: None,
                     x,
                     y: 130,
                     z: 4125,
@@ -1212,6 +1214,7 @@ mod tests {
         let corridor = Track {
             trackers: vec![
                 Tracker {
+                    source_object: None,
                     x: 0,
                     y: 0,
                     z: 5000,
@@ -1225,6 +1228,7 @@ mod tests {
                     notwall: false,
                 },
                 Tracker {
+                    source_object: None,
                     x: -700,
                     y: 0,
                     z: 0,
@@ -1238,6 +1242,7 @@ mod tests {
                     notwall: false,
                 },
                 Tracker {
+                    source_object: None,
                     x: 700,
                     y: 0,
                     z: 0,

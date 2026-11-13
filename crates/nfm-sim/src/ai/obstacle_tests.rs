@@ -10,6 +10,7 @@ use crate::{
 
 fn wall(z: i32, top: i32) -> Tracker {
     Tracker {
+        source_object: None,
         x: 0,
         y: 250 - top / 2,
         z,
@@ -102,6 +103,7 @@ fn advanced_presets_detour_before_wall_contact_and_pass_at_speed() {
 fn natural_ramp_jump_is_preferred_when_it_clears_the_wall() {
     for hz in [20, 21, 59, 120, 144, 240] {
         let ramp = Tracker {
+            source_object: None,
             x: 0,
             y: -114,
             z: 2000,
@@ -197,6 +199,7 @@ fn airborne_wall_clearance_uses_balanced_lift_and_replays() {
 #[test]
 fn jump_queries_reject_unreachable_launches_and_unclearable_walls() {
     let ramp = Tracker {
+        source_object: None,
         x: 0,
         y: -114,
         z: 2000,
@@ -246,6 +249,7 @@ fn jump_queries_reject_unreachable_launches_and_unclearable_walls() {
 #[test]
 fn a_clear_flight_arc_is_not_enough_when_the_ramp_approach_is_blocked() {
     let ramp = Tracker {
+        source_object: None,
         x: 0,
         y: -114,
         z: 2000,
@@ -259,6 +263,7 @@ fn a_clear_flight_arc_is_not_enough_when_the_ramp_approach_is_blocked() {
         notwall: false,
     };
     let overhead = Tracker {
+        source_object: None,
         x: 0,
         y: -300,
         z: 2500,

@@ -345,6 +345,7 @@ impl Case {
         }
         if self.surface != 0 {
             track.trackers.push(nfm_sim::legacy_physics::Tracker {
+                source_object: None,
                 x: 0,
                 y: if self.surface >= 3 { -300 } else { 250 },
                 z: 0,

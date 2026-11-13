@@ -21,6 +21,7 @@ fn fixture(
     body.polygons = Vec::new().into();
     let random = PhysicsRandom::default();
     let mut tracker = Tracker {
+        source_object: None,
         x: 0,
         y: -5000,
         z: 0,

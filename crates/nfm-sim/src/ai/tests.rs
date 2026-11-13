@@ -437,6 +437,9 @@ fn a_failed_repair_attempt_yields_until_power_or_progress_improves() {
         );
         let mut state = expected.snapshot();
         state.cars[1].physics.power = 98.0;
+        // This edits the scenario, rather than replaying the frozen planning
+        // source. Replan from the new power before asserting its new goal.
+        state.planning.reset();
         expected.restore(&state);
         let mut replay_sim = Simulation::from_definition(&definition);
         replay_sim.restore(&state);

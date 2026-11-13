@@ -6,6 +6,7 @@ fn batched_wheel_sweeps_preserve_full_wall_obstruction() {
         .into_iter()
         .flat_map(|(xy, zy)| {
             [0, 800].map(move |x| crate::legacy_physics::Tracker {
+                source_object: None,
                 x,
                 y: 250,
                 z: 0,
@@ -84,6 +85,7 @@ fn batched_wheel_sweeps_preserve_full_wall_obstruction() {
 #[test]
 fn indexed_material_queries_preserve_source_order_height_independence_and_boundaries() {
     let make = |radius, y, skid| crate::legacy_physics::Tracker {
+        source_object: None,
         x: 0,
         y,
         z: 0,
@@ -219,6 +221,7 @@ fn route_queries_are_gate_bounded_preserve_hints_and_measure_lateral_error() {
 fn terrain_queries_distinguish_physical_bridge_levels() {
     let mut track = track();
     track.trackers.push(crate::legacy_physics::Tracker {
+        source_object: None,
         x: 0,
         y: -750,
         z: 0,
@@ -259,6 +262,7 @@ fn terrain_queries_distinguish_physical_bridge_levels() {
 fn ground_level_authored_support_retains_roughness_metadata() {
     let mut track = track();
     track.trackers.push(crate::legacy_physics::Tracker {
+        source_object: None,
         x: 0,
         y: 250,
         z: 0,
@@ -281,6 +285,7 @@ fn ground_level_authored_support_retains_roughness_metadata() {
 fn ramp_forecast_uses_future_horizontal_position_and_slope_normal() {
     let mut track = track();
     track.trackers.push(crate::legacy_physics::Tracker {
+        source_object: None,
         x: 3000,
         y: -750,
         z: 0,
@@ -333,6 +338,7 @@ fn observations_expose_actual_contacts_and_power_dependent_handling() {
 fn wall_queries_share_the_driver_clearance_model_and_ignore_other_levels() {
     let mut track = track();
     track.trackers.push(crate::legacy_physics::Tracker {
+        source_object: None,
         x: 0,
         y: 0,
         z: 2000,
@@ -362,6 +368,7 @@ fn wall_queries_share_the_driver_clearance_model_and_ignore_other_levels() {
 fn swept_wall_queries_use_the_height_at_the_crossing() {
     let mut track = track();
     track.trackers.push(crate::legacy_physics::Tracker {
+        source_object: None,
         x: 0,
         y: 0,
         z: 4000,
@@ -391,6 +398,7 @@ fn wall_visibility_is_directed_and_empty_trackers_do_not_become_obstacles() {
     for z_axis in [false, true] {
         for sign in [-1, 1] {
             let barrier = crate::legacy_physics::Tracker {
+                source_object: None,
                 x: if z_axis { 0 } else { sign * 600 },
                 y: -5000,
                 z: if z_axis { sign * 600 } else { 0 },

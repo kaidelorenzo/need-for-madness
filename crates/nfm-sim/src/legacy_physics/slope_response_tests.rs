@@ -30,6 +30,7 @@ impl FixedPlane {
             integration: Integration::default(),
             random: PhysicsRandom::new(0),
             tracker: Tracker {
+                source_object: None,
                 x: 0,
                 y: -1000,
                 z: 0,

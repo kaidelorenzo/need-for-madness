@@ -268,6 +268,7 @@ fn stalled_pursuits_expire_before_their_lease_and_replay_exactly() {
         );
         let mut track = definition.track().clone();
         track.trackers.push(crate::legacy_physics::Tracker {
+            source_object: None,
             x: 0,
             y: 0,
             z: 1000,
@@ -454,6 +455,7 @@ fn authored_ambushes_reject_unsupported_levels_and_obstructed_approaches() {
         let mut track = base.track().clone();
         if blocked {
             track.trackers.push(crate::legacy_physics::Tracker {
+                source_object: None,
                 x: 0,
                 y: 0,
                 z: 1500,
@@ -593,6 +595,7 @@ fn default_racer_routes_around_a_solid_blocker_and_replays() {
     for hz in [21, 120] {
         let mut track = definition(Profile::advanced_racer(), 1, hz).track().clone();
         track.trackers.push(crate::legacy_physics::Tracker {
+            source_object: None,
             x: 0,
             y: 0,
             z: 6000,

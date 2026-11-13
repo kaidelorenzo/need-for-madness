@@ -10,6 +10,7 @@ use crate::{
 #[test]
 fn material_feedback_keeps_the_last_authored_overlap_and_open_boundaries() {
     let make = |radius, y, skid| crate::legacy_physics::Tracker {
+        source_object: None,
         x: 0,
         y,
         z: 0,
@@ -74,6 +75,7 @@ fn observed_surface_grip_matches_real_lateral_correction() {
         let track = Track {
             trackers: skid
                 .map(|skid| crate::legacy_physics::Tracker {
+                    source_object: None,
                     x: 0,
                     y: 250,
                     z: 0,
@@ -99,6 +101,7 @@ fn observed_surface_grip_matches_real_lateral_correction() {
 fn local_prediction_updates_grip_when_crossing_a_material_boundary() {
     let track = Track {
         trackers: vec![crate::legacy_physics::Tracker {
+            source_object: None,
             x: 0,
             y: 250,
             z: 0,

@@ -227,6 +227,7 @@ fn rough_road_motion_and_random_stream_replay_at_every_rate() {
         for skid in [3, 4] {
             let mut track = Track {
                 trackers: vec![Tracker {
+                    source_object: None,
                     x: 0,
                     y: 250,
                     z: 0,
@@ -377,6 +378,7 @@ fn report_rough_road_rate_ensemble() {
             for seed in 0..8 {
                 let mut track = Track {
                     trackers: vec![Tracker {
+                        source_object: None,
                         x: 0,
                         y: 250,
                         z: 0,
@@ -425,6 +427,7 @@ pub(super) fn wall_impacts() -> Vec<(u32, i32, f32)> {
     for hz in [20, 21, 30, 59, 60, 120, 144, 240] {
         let track = Track {
             trackers: vec![Tracker {
+                source_object: None,
                 x: 0,
                 y: 0,
                 z: 8_000,
@@ -494,6 +497,103 @@ fn new_car_contact_applies_the_full_impulse_at_every_tick_rate() {
         assert_eq!(outcome(hz), low_rate, "{hz} Hz collision impulse/damage");
     }
     assert!(low_rate.1 > 0);
+}
+
+/// Keep the impact and the later ground response visible separately. A correct
+/// instantaneous push does not establish that the victim has the same launch.
+#[test]
+#[ignore = "descriptive contact/launch comparison; not an equality contract across rates"]
+fn report_car_contact_launch_at_authored_and_high_rates() {
+    for (attacker_name, attacker_slot, source) in [
+        (
+            "Tornado",
+            0,
+            include_str!("../../../../assets/models/2000tornados.rad"),
+        ),
+        (
+            "MightyEight",
+            12,
+            include_str!("../../../../assets/models/audir8.rad"),
+        ),
+        (
+            "Masheen",
+            13,
+            include_str!("../../../../assets/models/masheen.rad"),
+        ),
+        (
+            "RadicalOne",
+            14,
+            include_str!("../../../../assets/models/radicalone.rad"),
+        ),
+    ] {
+        let attacker = std::sync::Arc::new(
+            CarDefinition::from_rad(source, crate::car::BUILTIN_SPECS[attacker_slot]).unwrap(),
+        );
+        for (label, offset, target_speed) in [
+            ("rear", 0.0, 0.0),
+            ("head_on", 0.0, -45.0),
+            ("offset", 80.0, 0.0),
+        ] {
+            for experimental in [false, true] {
+                for hz in [21, 120] {
+                    let definition = RaceDefinition::new(
+                        Track {
+                            trackers: vec![],
+                            ..Track::default()
+                        },
+                        vec![attacker.clone(), CarDefinition::tornado()],
+                        0,
+                    )
+                    .unwrap()
+                    .with_tick_hz(hz)
+                    .unwrap()
+                    .with_experimental_scaling(experimental);
+                    let mut sim = Simulation::from_definition(&definition);
+                    for (slot, entity) in sim.entities.iter().copied().enumerate() {
+                        {
+                            let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
+                            body.x = if slot == 0 { 0.0 } else { offset };
+                            body.z = if slot == 0 { 0.0 } else { 100.0 };
+                            body.y = 250.0
+                                - if slot == 0 {
+                                    attacker.geometry().grat
+                                } else {
+                                    CarDefinition::tornado().geometry().grat
+                                } as f32;
+                            body.xz = 0.0;
+                            body.xy = 0.0;
+                            body.zy = 0.0;
+                        }
+                        let mut physics = sim.world.get_mut::<VehiclePhysics>(entity).unwrap();
+                        physics.power = 98.0;
+                        physics.speed = if slot == 0 { 120.0 } else { target_speed };
+                        physics.scz = [physics.speed; 4];
+                    }
+                    let initial = sim.snapshot();
+                    let mut peak = 0.0_f32;
+                    let mut upward = 0.0_f32;
+                    let mut first = None;
+                    for _ in 0..hz {
+                        sim.step([Input::NEUTRAL; 2]);
+                        let state = sim.snapshot();
+                        first.get_or_insert_with(|| state.cars[1].physics.clone());
+                        peak = peak.max(initial.cars[1].body.y - state.cars[1].body.y);
+                        upward =
+                            upward.max(-state.cars[1].physics.scy.into_iter().sum::<f32>() / 4.0);
+                    }
+                    let first = first.unwrap();
+                    let end = sim.snapshot();
+                    println!(
+                        "CONTACT attacker={attacker_name} case={label} experimental={experimental} hz={hz} first_vy={:.3} first_vz={:.3} first_damage={} peak_cm={peak:.3} peak_upward={upward:.3} final_damage={}",
+                        first.scy.into_iter().sum::<f32>() / 4.0,
+                        first.scz.into_iter().sum::<f32>() / 4.0,
+                        first.hitmag,
+                        end.cars[1].physics.hitmag
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -568,6 +668,7 @@ fn steering_away_from_a_wall_works_across_tick_rates() {
             for steering in [Input::LEFT, Input::RIGHT] {
                 let track = Track {
                     trackers: vec![Tracker {
+                        source_object: None,
                         x: wall_x,
                         y: -5_000,
                         z: wall_z,

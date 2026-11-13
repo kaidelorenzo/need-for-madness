@@ -141,15 +141,21 @@ fn prepare_layers(
             .into_iter()
             .position(|surface| surface.includes(polygon))
             .expect("polygon has one surface material");
-        groups
-            .entry((
-                surface,
-                layers[index],
-                is_top_road_art(polygon),
-                early(polygon),
-            ))
-            .or_default()
-            .push(polygon.clone());
+        let top_art = is_top_road_art(polygon);
+        // A warped source quad can contain both a raised triangle and a
+        // triangle exactly on its support plane. Classify the rendered
+        // primitives: routing that flat triangle through relief loses its
+        // coplanar depth ordering against ordinary road faces.
+        for indices in super::triangulate_polygon(polygon) {
+            let triangle = nfm_sim::model::Polygon {
+                vertices: indices.into_iter().map(|i| polygon.vertices[i]).collect(),
+                ..polygon.clone()
+            };
+            groups
+                .entry((surface, layers[index], top_art, early(&triangle)))
+                .or_default()
+                .push(triangle);
+        }
     }
     groups
         .into_iter()
@@ -571,6 +577,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn warped_rough_road_faces_route_their_flat_triangles_as_ground() {
+        let model = nfm_sim::model::Model::parse_object(include_str!(
+            "../../../../assets/models/bumproad.rad"
+        ))
+        .unwrap();
+        let face = &model.polygons()[41];
+        assert!(face.vertices.iter().any(|v| v[1] < 0));
+        let mut meshes = Vec::new();
+        let surfaces = prepare_layers(
+            std::slice::from_ref(face),
+            &[2],
+            [0; 3],
+            |_| true,
+            &mut |mesh| {
+                let index = meshes.len();
+                meshes.push(mesh);
+                index
+            },
+            false,
+            |polygon| polygon.vertices.iter().all(|v| v[1] == 0),
+        );
+        assert_eq!(surfaces.len(), 2);
+        for surface in &surfaces {
+            assert_eq!(surface.layer, 2);
+            assert_eq!(meshes[surface.mesh].count_vertices(), 3);
+        }
+        assert!(surfaces.iter().any(|surface| surface.early));
+        assert!(surfaces.iter().any(|surface| !surface.early));
+    }
+
+    #[test]
     fn tall_ramp_paint_faces_up_consistently_and_culls_its_underside() {
         use bevy::mesh::VertexAttributeValues;
         for source in [
@@ -680,6 +717,72 @@ mod tests {
             assert!(
                 (height - expected_height).abs() < 0.0001,
                 "source height is retained, not flattened or capped"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "descriptive asset-overlap report for the Majestic Duty playtest"]
+    fn report_majestic_duty_rough_road_overlaps() {
+        use super::super::model_mesh::{ground_footprints_overlap, stage_polygon_footprint};
+        let track = nfm_content::Catalog::embedded().stage("19").unwrap();
+        let artwork = track
+            .objects
+            .iter()
+            .map(|object| super::super::ground_art::GroundArt::new(&object.model))
+            .collect::<Vec<_>>();
+        let layers = stage_ground_art_layers(&track, &artwork);
+        let mut ordinary = Vec::new();
+        for (index, object) in track.objects.iter().enumerate() {
+            if artwork[index].plane.is_some() {
+                continue;
+            }
+            for (polygon, face) in object.model.polygons().iter().enumerate() {
+                if is_stage_ground_polygon(face) {
+                    let footprint = stage_polygon_footprint(
+                        face,
+                        world_position(object.position),
+                        Quat::from_rotation_y((object.yaw as f32).to_radians()),
+                        layers[index][polygon],
+                    );
+                    ordinary.push((index, polygon, footprint));
+                }
+            }
+        }
+        let mut pairs = std::collections::BTreeMap::new();
+        for (index, object) in track.objects.iter().enumerate() {
+            if artwork[index].plane.is_none() {
+                continue;
+            }
+            for (polygon, face) in artwork[index].polygons.iter().enumerate() {
+                {
+                    let footprint = stage_polygon_footprint(
+                        face,
+                        world_position(object.position),
+                        Quat::from_rotation_y((object.yaw as f32).to_radians()),
+                        layers[index][polygon],
+                    );
+                    for (other, other_polygon, other_footprint) in &ordinary {
+                        if ground_footprints_overlap(&footprint, other_footprint) {
+                            pairs
+                                .entry((index, *other))
+                                .or_insert((polygon, *other_polygon));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            !pairs.is_empty(),
+            "the original stage must exercise actual rough/ordinary road overlap"
+        );
+        for ((rough, road), (rough_polygon, road_polygon)) in pairs.into_iter().take(24) {
+            println!(
+                "MAJESTIC rough={rough}/{rough_polygon} at={:?} layer={} road={road}/{road_polygon} at={:?} layer={}",
+                track.objects[rough].position,
+                layers[rough][rough_polygon],
+                track.objects[road].position,
+                layers[road][road_polygon]
             );
         }
     }

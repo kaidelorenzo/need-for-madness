@@ -49,6 +49,7 @@ fn wall_scraping_emits_without_damage_and_particle_geometry_stays_small() {
             yaw: -5,
         }],
         trackers: vec![nfm_sim::legacy_physics::Tracker {
+            source_object: None,
             x: 600,
             y: -5000,
             z: 0,

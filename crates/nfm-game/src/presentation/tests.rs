@@ -186,6 +186,7 @@ fn collapsed_damage_surfaces_hide_without_uploading_empty_meshes_and_repair_rest
     use crate::race::{Mode, Race, StartSequence};
     use bevy::{ecs::system::RunSystemOnce, prelude::*};
     use nfm_sim::{definition::RaceDefinition, race::Simulation, roster::PlayerCount};
+    bevy::tasks::AsyncComputeTaskPool::get_or_init(bevy::tasks::TaskPool::new);
     let definition = RaceDefinition::practice(PlayerCount::default());
     let simulation = Simulation::from_definition(&definition);
     let snapshot = simulation.snapshot();

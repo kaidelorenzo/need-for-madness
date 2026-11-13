@@ -4,6 +4,7 @@ use crate::legacy_physics::Tracker;
 fn track() -> Track {
     let mut trackers: Vec<_> = (-500..500)
         .map(|i| Tracker {
+            source_object: None,
             x: i * 5000,
             y: if i % 3 == 0 { -1000 } else { 200 },
             z: (i % 7) * 300,

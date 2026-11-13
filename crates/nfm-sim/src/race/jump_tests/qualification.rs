@@ -34,6 +34,7 @@ fn scenarios() -> Vec<Scenario> {
     for angle in [15, 30, 45] {
         let track = Track {
             trackers: vec![crate::legacy_physics::Tracker {
+                source_object: None,
                 x: 0,
                 y: -200,
                 z: 8_000,

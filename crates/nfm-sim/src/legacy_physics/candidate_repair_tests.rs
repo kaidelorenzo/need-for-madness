@@ -126,6 +126,7 @@ fn seed(name: &str) -> (Body, VehicleDynamics, Vec<Tracker>, Input) {
     }
     let trackers = if name == "stale" || name == "rest_follow" {
         vec![Tracker {
+            source_object: None,
             x: 0,
             y: if name == "stale" { 240 } else { -1000 },
             z: 0,

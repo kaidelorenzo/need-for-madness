@@ -17,6 +17,7 @@ fn scheduled_rough_surfaces_keep_motion_continuous_across_rates() {
             for seed in 0..3 {
                 let mut track = Track {
                     trackers: vec![Tracker {
+                        source_object: None,
                         x: 0,
                         y: 250,
                         z: 0,

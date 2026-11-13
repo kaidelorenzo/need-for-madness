@@ -103,6 +103,7 @@ fn forecast_continues_past_a_path_corner_instead_of_inventing_a_u_turn() {
             .into_iter()
             .flat_map(|x| {
                 [-90, 90].map(move |xy| crate::legacy_physics::Tracker {
+                    source_object: None,
                     x,
                     y: 0,
                     z: 0,
@@ -166,6 +167,7 @@ fn finite_side_wall() -> Fixture {
     let mut fixture = Fixture::new(21);
     let mut track = fixture.definition.track().clone();
     track.trackers = vec![crate::legacy_physics::Tracker {
+        source_object: None,
         x: 0,
         y: 0,
         z: -200,

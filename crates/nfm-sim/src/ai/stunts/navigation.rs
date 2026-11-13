@@ -326,6 +326,7 @@ mod clearance_tests {
         let height = 500.0 + strength * crossing - 3.5 * crossing * crossing;
         let track = Track {
             trackers: vec![Tracker {
+                source_object: None,
                 x: 0,
                 y: 250 - height as i32,
                 z: 800,

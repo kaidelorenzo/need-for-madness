@@ -17,8 +17,22 @@
 
 ## New playtest reports
 
-- [ ] Reproduce road/rough-ground flicker on Majestic Duty (stage 19, Mighty
+- [ ] Keep delayed/ghost rebounds open: current isolated tests have not resolved
+  the remaining playtest reports. Trace complete landing/contact/rebuild episodes.
+- [ ] Reproduce early pack destruction on the Masheen stages (21/22), separating
+  AI opening decisions from high-rate repeated collision damage.
+- [x] Move position/lap/wasted counters to the top row, secondary HUD below.
+- [x] Match Java look-behind acceleration, turn-speed cap and release behavior;
+  verify the same timing at different display refresh rates.
+
+- [x] Reproduce and fix the collision in the middle of the paired half-pipes on Ghosts
+  and Magic (stage 20, Mighty Eight's second track); compare the shared model
+  seam and original Java tracker behavior before changing collision logic.
+
+- [x] Reproduce road/rough-ground flicker on Majestic Duty (stage 19, Mighty
   Eight's first NFM 2 race), using the actual track and original artwork.
+- [x] Resolve the Majestic Duty coplanar flicker; keep the production capture as
+  a regression rather than changing authored road heights.
 - [ ] Compare car-to-car launch response with Java at the authored rate and
   120 Hz; distinguish discrete impulses, sustained lift and subsequent ground grip.
 

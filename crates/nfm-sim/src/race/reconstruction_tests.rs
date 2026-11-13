@@ -420,6 +420,7 @@ fn an_outgoing_rebound_is_not_pinned_inside_the_speculative_ground_reach() {
         track.trackers.clear();
         if surface != 250 {
             track.trackers.push(crate::legacy_physics::Tracker {
+                source_object: None,
                 x: 0,
                 y: surface,
                 z: 0,

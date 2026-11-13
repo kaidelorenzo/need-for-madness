@@ -225,6 +225,9 @@ pub struct Tracker {
     pub skid: u8,
     pub damage: i32,
     pub notwall: bool,
+    /// Stable placed-model identity; absent for standalone tracker fixtures and
+    /// global stage boundaries. This is load-time metadata, not mutable contact state.
+    pub source_object: Option<usize>,
 }
 
 /// Mad.drive's ordered material lookup. Height is deliberately absent: a
@@ -644,6 +647,8 @@ impl Mad {
             [x, y, z] = points;
         }
         let free_start_points = [x, y, z];
+        // Lazily queried only when a later wall tries to override a surface.
+        let mut prior_surface: [Option<Option<&Tracker>>; 4] = [None; 4];
         let mut wall_step = wall_previous.map(super::walls::WallStep::new);
         let free_start_y = y;
         #[cfg(test)]
@@ -938,16 +943,27 @@ impl Mad {
         // Original slope transforms. Tracker order is part of the simulation contract.
         let mut slope_count = 0;
         let mut handled = [false; 4];
+        let mut handled_surface: [Option<&Tracker>; 4] = [None; 4];
         let mut wall_hit = false;
         let mut wall_contact = false;
         for (tracker_index, t) in trackers.iter().enumerate() {
             let mut n54 = 0;
             let mut n55 = 0;
             for k in 0..4 {
-                // An earlier slope contact must not suppress a solid wall face
-                // reached later in the same ordered tracker pass. The geometric
-                // wall solver still checks finite bounds and front-side entry.
-                let solid_wall = step.java_bug_fixes() && (t.xy.abs() == 90 || t.zy.abs() == 90);
+                // Repair a model's slope hiding its own solid side wall. Keep
+                // Java's earlier-model ownership between overlapping objects:
+                // resolving the next model's hidden end cap creates a barrier
+                // at an otherwise traversable half-pipe join.
+                let same_object = handled_surface[k]
+                    .and_then(|surface| surface.source_object)
+                    .zip(t.source_object)
+                    .is_none_or(|(earlier, current)| earlier == current);
+                // Retain the source's approach-direction condition for this
+                // override. Rotation/reconstruction alone must not reintroduce
+                // a back-facing cap after the slope has already handled it.
+                let approaching_wall = (t.xy.abs() == 90 && self.scx[k] * t.xy as f32 > 0.0)
+                    || (t.zy.abs() == 90 && self.scz[k] * t.zy as f32 > 0.0);
+                let solid_wall = step.java_bug_fixes() && same_object && approaching_wall;
                 if (!handled[k] || solid_wall)
                     && x[k] > (t.x - t.radx) as f32
                     && x[k] < (t.x + t.radx) as f32
@@ -956,12 +972,26 @@ impl Mad {
                     && y[k] > (t.y - t.rady) as f32
                     && y[k] < (t.y + t.rady) as f32
                 {
+                    if handled[k]
+                        && solid_wall
+                        // Global boundaries have no model seam to hand off.
+                        && t.source_object.is_some()
+                        && handled_surface[k].is_some_and(|surface| {
+                            let previous = prior_surface[k].get_or_insert_with(|| {
+                                first_containing_surface(&free_start_points, k, trackers)
+                            });
+                            continues_support(*previous, surface)
+                        })
+                    {
+                        continue;
+                    }
                     if t.xy == 0
                         && t.zy == 0
                         && t.y != 250
                         && step.horizontal_contact(y[k], free_start_y[k], t.y as f32)
                     {
                         handled[k] = true;
+                        handled_surface[k] = Some(t);
                         n55 += 1;
                         self.wtouch = true;
                         self.gtouch = true;
@@ -1002,6 +1032,7 @@ impl Mad {
                         wall_step.as_mut().map(|wall| (tracker_index, wall)),
                     ) {
                         handled[k] = true;
+                        handled_surface[k] = Some(t);
                         wall_hit = true;
                         wall_contact |= !t.notwall;
                     }
@@ -1017,11 +1048,13 @@ impl Mad {
                         wall_step.as_mut().map(|wall| (tracker_index, wall)),
                     ) {
                         handled[k] = true;
+                        handled_surface[k] = Some(t);
                         wall_hit = true;
                         wall_contact |= !t.notwall;
                     }
                     if t.zy != 0 && t.zy.abs() != 90 {
                         handled[k] = true;
+                        handled_surface[k] = Some(t);
                         let angle = (90 + t.zy) as f32;
                         let divisor = (1.0 + (50 - t.zy.abs()) as f32 / 30.0).max(1.0);
                         let n92 = t.y as f32
@@ -1085,6 +1118,7 @@ impl Mad {
                     }
                     if t.xy != 0 && t.xy.abs() != 90 {
                         handled[k] = true;
+                        handled_surface[k] = Some(t);
                         let angle = (90 + t.xy) as f32;
                         let divisor = (1.0 + (50 - t.xy.abs()) as f32 / 30.0).max(1.0);
                         let n97 = t.y as f32
@@ -1549,4 +1583,37 @@ impl Mad {
         self.skid = 2;
         n67
     }
+}
+
+// Authored trackers translated across the direction tangent to their slope
+// describe the same support plane. Integer source coordinates make this exact.
+fn same_support_plane(a: &Tracker, b: &Tracker) -> bool {
+    a.xy == b.xy
+        && a.zy == b.zy
+        && a.y == b.y
+        && (a.xy == 0 || a.x == b.x)
+        && (a.zy == 0 || a.z == b.z)
+}
+
+fn continues_support(previous: Option<&Tracker>, current: &Tracker) -> bool {
+    previous.is_some_and(|previous| {
+        previous
+            .source_object
+            .zip(current.source_object)
+            .is_some_and(|(a, b)| a != b)
+            && same_support_plane(previous, current)
+    })
+}
+
+fn first_containing_surface<'a>(
+    points: &[[f32; 4]; 3],
+    wheel: usize,
+    trackers: &'a [Tracker],
+) -> Option<&'a Tracker> {
+    trackers.iter().find(|t| {
+        t.xy.abs() != 90
+            && t.zy.abs() != 90
+            && (t.xy != 0 || t.zy != 0 || t.y != 250)
+            && chassis::within_tracker(points, wheel, t)
+    })
 }

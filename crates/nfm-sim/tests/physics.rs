@@ -67,6 +67,7 @@ fn four_wheel_movement_matches_java_reference() {
     ] {
         let trackers = match scenario {
             "ramp" => vec![nfm_sim::legacy_physics::Tracker {
+                source_object: None,
                 x: 0,
                 y: -200,
                 z: 8000,
@@ -80,6 +81,7 @@ fn four_wheel_movement_matches_java_reference() {
                 notwall: false,
             }],
             "wall" => vec![nfm_sim::legacy_physics::Tracker {
+                source_object: None,
                 x: 0,
                 y: 0,
                 z: 4000,
@@ -93,6 +95,7 @@ fn four_wheel_movement_matches_java_reference() {
                 notwall: false,
             }],
             _ if scenario.starts_with("rough:") => vec![nfm_sim::legacy_physics::Tracker {
+                source_object: None,
                 x: 0,
                 y: 250,
                 z: 0,
@@ -297,6 +300,7 @@ fn isolated_movement_branches_match_java_including_random_consumption() {
                 dynamics.scy = [80.0; 4];
                 dynamics.scz = [200.0; 4];
                 trackers.push(Tracker {
+                    source_object: None,
                     x: 0,
                     y: 100,
                     z: 0,

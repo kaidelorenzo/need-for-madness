@@ -337,7 +337,7 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v93");
+        hash.bytes(b"NFM race content v94");
         hash.bytes(b"collision credit v1");
         hash.bytes(b"physical navigation surfaces v1");
         self.hash_drivers(&mut hash);
@@ -477,6 +477,10 @@ impl ContentHash {
         }
     }
     fn tracker(&mut self, tracker: &crate::legacy_physics::Tracker) {
+        self.int(i64::from(tracker.source_object.is_some()));
+        if let Some(object) = tracker.source_object {
+            self.count(object);
+        }
         self.ints([
             tracker.x,
             tracker.y,

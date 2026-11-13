@@ -28,6 +28,13 @@ to occlude other solid geometry normally. Only models with rough-road tags,
 opaque artwork with no authored light faces, and one consistent flat, zero-thickness collision
 plane qualify. Solid ramps and volumetric scenery cannot enter the relief group.
 
+Classification happens after triangulation. A warped rough-road quad can contain
+one triangle exactly on the flat support plane and another above it. Its flat
+triangle belongs to the first group, with the ordinary authored coplanar layer
+offset. Treating the whole quad as raised artwork instead causes depth fighting
+against a crossing road. Triangles retain their original positions, colors and
+lighting normals; this requires no new shader or physical-height change.
+
 Intersecting patches need a consistent painter order within the relief group.
 At track preparation, Servo/WebRender's `plane-split` library splits intersecting
 triangles into a static BSP tree. Spatial median partitions limit splitting

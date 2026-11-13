@@ -121,6 +121,7 @@ mod tests {
     fn track(z: i32, center_y: i32, height: i32) -> Track {
         Track {
             trackers: vec![Tracker {
+                source_object: None,
                 x: 0,
                 y: 250 - center_y,
                 z,

@@ -103,7 +103,7 @@ pub(super) fn setup(mut commands: Commands) {
         TextColor(Color::WHITE),
         Node {
             position_type: PositionType::Absolute,
-            top: px(12),
+            top: px(48),
             right: px(12),
             padding: UiRect::all(px(6)),
             ..default()

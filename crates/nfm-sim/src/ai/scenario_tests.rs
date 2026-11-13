@@ -44,6 +44,7 @@ fn wall_avoidance_reduces_real_collision_damage() {
     for hz in [30, 120] {
         let track = Track {
             trackers: vec![crate::legacy_physics::Tracker {
+                source_object: None,
                 x: 0,
                 y: 0,
                 z: 4_000,

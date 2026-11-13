@@ -101,6 +101,7 @@ fn wall_impulse_deformation_projection_and_rng_match_java_at_every_rate() {
                 ..Mad::default()
             };
             let tracker = Tracker {
+                source_object: None,
                 x: 0,
                 y: 0,
                 z: 0,
@@ -190,6 +191,7 @@ fn wall_impulses_are_not_reclassified_using_the_source_of_incoming_velocity() {
             };
             let mut positions = [-90.0, -80.0, -130.0, -150.0];
             let tracker = Tracker {
+                source_object: None,
                 x: 0,
                 y: 0,
                 z: 0,

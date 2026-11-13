@@ -12,6 +12,7 @@ use crate::{
 
 fn track(ramp: bool, tall_wall: bool) -> Track {
     let mut trackers = vec![Tracker {
+        source_object: None,
         x: 0,
         y: if tall_wall { -1000 } else { 100 },
         z: 1100,
@@ -28,6 +29,7 @@ fn track(ramp: bool, tall_wall: bool) -> Track {
         trackers.insert(
             0,
             Tracker {
+                source_object: None,
                 x: 0,
                 y: -327,
                 z: 1000,
@@ -76,6 +78,7 @@ fn a_pinched_start_can_use_physical_clearance_when_preferred_space_has_no_exit()
             .into_iter()
             .flat_map(|x| {
                 [(90, 0), (-90, 0), (0, 90), (0, -90)].map(move |(xy, zy)| Tracker {
+                    source_object: None,
                     x,
                     y: 0,
                     z: 0,

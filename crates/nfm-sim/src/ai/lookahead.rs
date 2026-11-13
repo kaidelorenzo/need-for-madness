@@ -692,6 +692,7 @@ mod tests {
             let track = Track {
                 trackers: [-90, 90]
                     .map(|angle| crate::legacy_physics::Tracker {
+                        source_object: None,
                         x: 0,
                         y: 0,
                         z: 600,
@@ -785,6 +786,7 @@ mod tests {
                 Track {
                     trackers: [-90, 90]
                         .map(|angle| crate::legacy_physics::Tracker {
+                            source_object: None,
                             x: 0,
                             y: 0,
                             z: 600,

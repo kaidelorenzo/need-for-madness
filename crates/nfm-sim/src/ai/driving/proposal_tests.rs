@@ -141,6 +141,7 @@ fn definition(hz: u32) -> RaceDefinition {
         Track {
             trackers: [-90, 90]
                 .map(|xy| Tracker {
+                    source_object: None,
                     x: 500,
                     y: 0,
                     z: 0,

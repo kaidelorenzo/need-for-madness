@@ -12,13 +12,13 @@ pub(super) struct Details;
 pub(super) struct Wasted;
 
 pub(super) fn spawn(commands: &mut Commands) {
-    // Race counters share one layout row; diagnostics/music retain the rows above.
+    // Race counters own the top row; secondary information is placed below.
     commands
         .spawn((
             RacePresentation,
             Node {
                 position_type: PositionType::Absolute,
-                top: px(96),
+                top: px(12),
                 left: px(22),
                 right: px(22),
                 justify_content: JustifyContent::SpaceBetween,
@@ -47,7 +47,7 @@ pub(super) fn spawn(commands: &mut Commands) {
         GlobalZIndex(30),
         Node {
             position_type: PositionType::Absolute,
-            top: px(65),
+            top: px(132),
             left: px(22),
             right: px(22),
             padding: UiRect::all(px(14)),

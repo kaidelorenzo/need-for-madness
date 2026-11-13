@@ -38,6 +38,7 @@ impl Rig {
                 vec![]
             } else {
                 vec![Tracker {
+                    source_object: None,
                     x: 0,
                     y: -250,
                     z: 0,

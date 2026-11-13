@@ -222,6 +222,7 @@ fn fixed_speed_ramp_driving_takes_off_across_tick_rates() {
         let definition = RaceDefinition::new(
             super::Track {
                 trackers: vec![legacy_physics::Tracker {
+                    source_object: None,
                     x: 0,
                     y: -200,
                     z: 8_000,
@@ -551,6 +552,7 @@ fn ramp_compression_alignment_stays_continuous_at_the_source_timestep() {
     // constraint solver. Exercise both tracker rotation axes with partial support.
     for (xy, zy) in [(0, -15), (15, 0), (0, -30), (30, 0)] {
         let tracker = legacy_physics::Tracker {
+            source_object: None,
             x: 0,
             y: -200,
             z: 8_000,

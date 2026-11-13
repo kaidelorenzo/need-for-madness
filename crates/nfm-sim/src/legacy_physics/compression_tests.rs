@@ -269,6 +269,7 @@ fn initial_slope_repair_removes_only_normal_overlap_and_preserves_tangent() {
     for axis in [0, 2] {
         for slope in [-60, -30, 15, 45] {
             let tracker = super::super::Tracker {
+                source_object: None,
                 x: 100,
                 y: -500,
                 z: 300,

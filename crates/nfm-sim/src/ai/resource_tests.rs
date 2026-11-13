@@ -63,6 +63,7 @@ fn scenario_with_ramp(
     }
     let track = Track {
         trackers: vec![Tracker {
+            source_object: None,
             x: ramp_x,
             y: -327,
             z: 5000,
@@ -387,6 +388,7 @@ fn preparation_scenario(hz: u32, height: i32) -> Simulation {
         }
     }
     let ramp = |z| Tracker {
+        source_object: None,
         x: 0,
         y: -327,
         z,

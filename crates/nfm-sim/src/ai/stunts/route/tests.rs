@@ -21,6 +21,7 @@ fn proposals_are_validated_and_checked_commands_reproduce_the_gate_crossing() {
                     trackers: if wall {
                         [-90, 90]
                             .map(|zy| Tracker {
+                                source_object: None,
                                 x: 0,
                                 y: 0,
                                 z: 1000,

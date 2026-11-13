@@ -9,6 +9,7 @@ fn definition(ramp: bool) -> RaceDefinition {
         Track {
             trackers: if ramp {
                 vec![Tracker {
+                    source_object: None,
                     x: 0,
                     y: 250,
                     z: 8_000,

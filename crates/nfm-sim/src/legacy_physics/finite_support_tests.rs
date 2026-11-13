@@ -27,6 +27,7 @@ fn falling_car() -> (Body, VehicleDynamics) {
 
 fn patch() -> Tracker {
     Tracker {
+        source_object: None,
         x: 80,
         y: -250,
         z: 0,

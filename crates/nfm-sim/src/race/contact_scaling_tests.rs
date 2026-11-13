@@ -6,6 +6,7 @@ fn flat_impact(hz: u32, experimental: bool, fixes: bool, elevated: bool) -> Simu
     let track = Track {
         trackers: if elevated {
             vec![Tracker {
+                source_object: None,
                 x: 0,
                 y: -250,
                 z: 0,

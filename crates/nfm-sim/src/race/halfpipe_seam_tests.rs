@@ -1,0 +1,164 @@
+//! The actual paired halfpipe.rad layout on Ghosts and Magic (stage 20).
+use super::*;
+use crate::definition::RaceDefinition;
+
+fn track(with_inner_walls: bool) -> Track {
+    let model =
+        crate::model::Model::parse_object(include_str!("../../../../assets/models/halfpipe.rad"))
+            .unwrap();
+    let trackers = [0, 1960]
+        .into_iter()
+        .enumerate()
+        .flat_map(|(object, x)| {
+            model
+                .trackers()
+                .iter()
+                .enumerate()
+                .filter(move |(index, _)| {
+                    with_inner_walls || !matches!((object, *index), (0, 7) | (1, 6))
+                })
+                .map(move |(_, tracker)| {
+                    let mut placed = crate::stage::transformed_tracker(tracker, [x, 250, 0], 0);
+                    placed.source_object = Some(object);
+                    placed
+                })
+        })
+        .collect();
+    Track {
+        trackers,
+        ..Track::default()
+    }
+}
+
+fn simulation(hz: u32, fixes: bool, with_inner_walls: bool) -> Simulation {
+    let definition =
+        RaceDefinition::new(track(with_inner_walls), vec![CarDefinition::tornado()], 0)
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap()
+            .with_java_bug_fixes(fixes);
+    let mut sim = Simulation::from_definition(&definition);
+    let entity = sim.entities[0];
+    {
+        let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
+        body.x = 0.0;
+        body.y = 166.0;
+        body.z = -700.0;
+        body.xz = -90.0;
+    }
+    {
+        let mut physics = sim.world.get_mut::<VehiclePhysics>(entity).unwrap();
+        physics.speed = 120.0;
+        physics.scx = [120.0; 4];
+    }
+    sim
+}
+
+#[test]
+fn original_halfpipe_trackers_match_the_independent_java_fixture() {
+    let actual = track(true)
+        .trackers
+        .into_iter()
+        .map(|t| [t.x, t.y, t.z, t.xy, t.zy, t.radx, t.rady, t.radz])
+        .collect::<Vec<_>>();
+    let shape = [
+        [0, -297, 210, 0, 90, 980, 490, 210],
+        [0, -555, 700, 0, 0, 980, 210, 490],
+        [0, 24, -169, 0, -32, 980, 175, 315],
+        [0, 169, -529, 0, -14, 980, 140, 315],
+        [0, 234, -914, 0, -5, 980, 140, 280],
+        [0, 187, 1085, 0, -90, 980, 70, 140],
+        [-875, 187, 235, 90, 0, 140, 70, 954],
+        [875, 187, 235, -90, 0, 140, 70, 954],
+    ];
+    for object in 0..2 {
+        for index in 0..8 {
+            let mut expected = shape[index];
+            expected[0] += i32::try_from(object).unwrap() * 1960;
+            assert_eq!(
+                actual[object * 8 + index],
+                expected,
+                "object={object} tracker={index}"
+            );
+        }
+    }
+}
+
+#[test]
+fn java_crosses_the_shared_halfpipe_edge_without_wall_damage() {
+    let rows = include_str!("../../tests/fixtures/halfpipe_seam.csv")
+        .lines()
+        .map(|line| line.split(',').collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), 48);
+    for control in 0..2 {
+        let run = &rows[control * 24..(control + 1) * 24];
+        assert!(run.iter().all(|row| row[6] == "0" && row[7] == "-1"));
+        assert!(run.last().unwrap()[2].parse::<i32>().unwrap() > 1960);
+    }
+    // Removing the hidden inner walls does not affect the original driving
+    // result. The source's earlier slope contact owns these probes.
+    for tick in 0..24 {
+        assert_eq!(rows[tick][2..], rows[tick + 24][2..]);
+    }
+}
+
+#[test]
+#[ignore = "descriptive comparison of source ordering and repaired wall eligibility"]
+fn report_halfpipe_seam_contact() {
+    for hz in [21, 120] {
+        for fixes in [false, true] {
+            for inner in [true, false] {
+                let mut sim = simulation(hz, fixes, inner);
+                let mut maximum_loss = 0.0_f32;
+                let mut previous = 120.0_f32;
+                for _ in 0..hz {
+                    sim.world
+                        .get_mut::<VehiclePhysics>(sim.entities[0])
+                        .unwrap()
+                        .power = 98.0;
+                    sim.step([Input::from_bits(Input::UP).unwrap()]);
+                    let state = sim.snapshot();
+                    maximum_loss = maximum_loss.max(previous - state.cars[0].physics.speed);
+                    previous = state.cars[0].physics.speed;
+                }
+                let state = sim.snapshot();
+                let car = &state.cars[0];
+                println!(
+                    "HALFPIPE hz={hz} fixes={fixes} inner={inner} x={:.3} z={:.3} speed={:.3} damage={} max_speed_loss={maximum_loss:.3}",
+                    car.body.x, car.body.z, car.physics.speed, car.physics.hitmag
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn repaired_walls_preserve_the_sources_traversable_halfpipe_join() {
+    for hz in [20, 21, 60, 120, 240] {
+        let mut full = simulation(hz, true, true);
+        let mut without_caps = simulation(hz, true, false);
+        for _ in 0..hz {
+            for sim in [&mut full, &mut without_caps] {
+                sim.world
+                    .get_mut::<VehiclePhysics>(sim.entities[0])
+                    .unwrap()
+                    .power = 98.0;
+                sim.step([Input::from_bits(Input::UP).unwrap()]);
+            }
+            let full = full.snapshot();
+            let control = without_caps.snapshot();
+            let (a, b) = (&full.cars[0], &control.cars[0]);
+            assert_eq!(
+                [a.body.x, a.body.y, a.body.z, a.physics.speed],
+                [b.body.x, b.body.y, b.body.z, b.physics.speed],
+                "{hz} Hz hidden cap changed motion"
+            );
+            assert_eq!(a.physics.hitmag, 0, "{hz} Hz hidden cap caused damage");
+        }
+        assert!(
+            full.snapshot().cars[0].body.x > 1960.0,
+            "{hz} Hz car must reach the second half-pipe"
+        );
+    }
+}

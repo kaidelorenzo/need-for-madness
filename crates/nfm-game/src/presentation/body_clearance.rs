@@ -168,6 +168,7 @@ mod tests {
             let definition = RaceDefinition::new(
                 Track {
                     trackers: vec![Tracker {
+                        source_object: None,
                         x: 0,
                         y: 250,
                         z: 0,

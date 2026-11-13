@@ -240,6 +240,7 @@ mod tests {
             let def = crate::definition::RaceDefinition::new(
                 Track {
                     trackers: vec![crate::legacy_physics::Tracker {
+                        source_object: None,
                         x: 0,
                         y: 250,
                         z: 0,

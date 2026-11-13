@@ -26,6 +26,7 @@ fn object_tracker_placement_matches_the_original_java_transform() {
     use nfm_sim::{legacy_physics::Tracker, stage::transformed_tracker};
     let sources = [
         Tracker {
+            source_object: None,
             x: -123,
             y: -70,
             z: 456,
@@ -39,6 +40,7 @@ fn object_tracker_placement_matches_the_original_java_transform() {
             notwall: true,
         },
         Tracker {
+            source_object: None,
             x: 77,
             y: 40,
             z: -62,

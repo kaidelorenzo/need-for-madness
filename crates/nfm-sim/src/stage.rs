@@ -295,12 +295,11 @@ impl Track {
         Ok(())
     }
     fn place(&mut self, model: Arc<Model>, position: [i32; 3], yaw: i32) {
-        self.trackers.extend(
-            model
-                .trackers()
-                .iter()
-                .map(|tracker| transformed_tracker(tracker, position, yaw)),
-        );
+        self.trackers.extend(model.trackers().iter().map(|tracker| {
+            let mut tracker = transformed_tracker(tracker, position, yaw);
+            tracker.source_object = Some(self.objects.len());
+            tracker
+        }));
         self.objects.push(PlacedObject {
             boundary: false,
             model,
@@ -335,6 +334,7 @@ impl Track {
         }
         let center = count * 4800 / 2 + start - 2400;
         self.trackers.push(Tracker {
+            source_object: None,
             x: if vertical {
                 edge + if positive { 500 } else { -500 }
             } else {

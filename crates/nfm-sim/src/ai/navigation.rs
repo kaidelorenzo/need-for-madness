@@ -186,6 +186,7 @@ mod tests {
         let track = Track {
             trackers: [-90, 90]
                 .map(|zy| crate::legacy_physics::Tracker {
+                    source_object: None,
                     x: 0,
                     y: 0,
                     z: 1000,
