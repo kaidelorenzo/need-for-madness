@@ -3,6 +3,7 @@
 //! [controls](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/GameSparker.java#L3585),
 //! [follow](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Medium.java#L618),
 //! [around/watch](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Medium.java#L270).
+mod look;
 use super::{camera_shake::ImpactShake, interpolated_position};
 use crate::race::Race;
 use bevy::prelude::*;
@@ -194,7 +195,7 @@ struct Transition {
 pub(crate) struct RaceCamera {
     subject: Option<(PlayerId, u32)>,
     yaw: f32,
-    look: f32,
+    look: look::Motion,
     view: ViewState,
     base: Option<Transform>,
     transition: Option<Transition>,
@@ -207,7 +208,7 @@ impl RaceCamera {
             }
             if self.view.mode() != mode {
                 self.view = ViewState::new(mode, &subject);
-                self.look = 0.0;
+                self.look = look::Motion::default();
                 self.transition = self.base.map(|from| Transition { from, elapsed: 0.0 });
             }
         } else {
@@ -218,16 +219,9 @@ impl RaceCamera {
                 ..default()
             };
         }
-        let goal = if mode == CameraView::Chase {
-            look * std::f32::consts::PI
-        } else {
-            0.0
-        };
-        self.look += (goal - self.look) * (1.0 - (-8.0 * dt).exp());
-        if (goal - self.look).abs() < 0.001 {
-            self.look = goal;
-        }
-        let mut pose = self.view.pose(&subject, self.yaw, self.look, dt);
+        let input = if mode == CameraView::Chase { look } else { 0.0 };
+        let angle = self.look.advance(input, dt);
+        let mut pose = self.view.pose(&subject, self.yaw, angle, dt);
         if let Some(transition) = &mut self.transition {
             transition.elapsed += dt;
             let t = (transition.elapsed / TRANSITION_SECONDS).clamp(0.0, 1.0);
@@ -355,17 +349,20 @@ mod tests {
                 left.pose(subject(Vec3::ZERO), CameraView::Chase, 1.0, dt);
                 right.pose(subject(Vec3::ZERO), CameraView::Chase, -1.0, dt);
             }
-            assert!(left.look > 150.0_f32.to_radians() && left.look <= std::f32::consts::PI);
-            assert!((left.look + right.look).abs() < 0.0001);
+            assert!(
+                left.look.radians() > 55.0_f32.to_radians()
+                    && left.look.radians() < 75.0_f32.to_radians()
+            );
+            assert!((left.look.radians() + right.look.radians()).abs() < 0.0001);
             if let Some(angle) = baseline {
-                assert!((left.look - angle).abs() < 0.0001);
+                assert!((left.look.radians() - angle).abs() < 0.0001);
             } else {
-                baseline = Some(left.look);
+                baseline = Some(left.look.radians());
             }
             for _ in 0..hz * 2 {
                 left.pose(subject(Vec3::ZERO), CameraView::Chase, 0.0, dt);
             }
-            assert_eq!(left.look, 0.0);
+            assert_eq!(left.look.radians(), 0.0);
             let expected = follow_transform(Vec3::ZERO, 0.0);
             assert!(
                 left.base
@@ -430,7 +427,7 @@ mod tests {
             let pose = rig.pose(next, CameraView::Trackside, 0.0, 0.0);
             assert!(pose.translation.distance(Vec3::X * 1000.0) < 60.0);
             assert!(rig.transition.is_none());
-            assert_eq!(rig.look, 0.0);
+            assert_eq!(rig.look.radians(), 0.0);
             assert!(pose.rotation.is_finite());
         }
     }
