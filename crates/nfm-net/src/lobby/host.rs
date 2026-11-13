@@ -647,8 +647,7 @@ impl Host {
                 self.transfer_host(target, players, manifest)?;
             }
             Frame::Visibility { revision, listed }
-                if self.local.is_none()
-                    && self.guests[index].id == Some(self.view.owner)
+                if self.guests[index].id == Some(self.view.owner)
                     && revision > self.view.visibility_revision =>
             {
                 self.view.listed = listed;

@@ -17,6 +17,7 @@ pub(super) struct Control<'w> {
     plan: Option<Res<'w, LaunchPlan>>,
     exit: MessageWriter<'w, AppExit>,
     network: ResMut<'w, network::NetworkMenu>,
+    nearby: ResMut<'w, super::nearby::Nearby>,
     campaigns: ResMut<'w, super::campaign::Campaigns>,
     library: ResMut<'w, super::library::Library>,
     paint: ResMut<'w, super::paint::Editor>,
@@ -208,6 +209,53 @@ impl Control<'_> {
             selection.stage = edition.stage(0).unwrap() - 1;
         }
     }
+    fn nearby_action(
+        &mut self,
+        action: Action,
+        page: &mut Page,
+        selection: &Selection,
+    ) -> Result<()> {
+        match action {
+            Action::Nearby if *page == Page::Connection => {
+                self.nearby.selected = None;
+                self.nearby.retry();
+                *page = Page::Nearby;
+            }
+            Action::RefreshNearby if *page == Page::Nearby => self.nearby.retry(),
+            Action::SelectNearby(id) if *page == Page::Nearby => {
+                self.nearby.selected = Some(
+                    self.nearby
+                        .game(id)
+                        .ok_or("nearby game disappeared")?
+                        .clone(),
+                );
+                *page = Page::NearbyDetails;
+            }
+            Action::JoinNearby(spectating) if *page == Page::NearbyDetails => {
+                let game = self
+                    .nearby
+                    .selected
+                    .as_ref()
+                    .ok_or("no nearby game selected")?
+                    .clone();
+                if !spectating && (game.racing || game.players >= game.capacity) {
+                    return Err("this game is available for spectators only".into());
+                }
+                self.network
+                    .connect_discovered(game.addresses, spectating)?;
+                *page = Page::Address;
+            }
+            Action::HostNearby if *page == Page::Nearby => {
+                self.network.choice = network::Choice::HostCasual;
+                self.network.address.clear();
+                self.network.listed = true;
+                self.open_lobby(selection)?;
+                *page = Page::Lobby;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
     fn car_parent(&self) -> Page {
         if self.network.lobby.is_some() {
             Page::Lobby
@@ -225,11 +273,18 @@ impl Control<'_> {
         *page = match *page {
             Page::Cars => self.car_parent(),
             Page::Paint => Page::Cars,
+            Page::Nearby => Page::Connection,
+            Page::NearbyDetails => {
+                self.nearby.selected = None;
+                Page::Nearby
+            }
             Page::Address => {
                 self.network.cancel_connection();
                 self.network.address.clear();
                 self.network.error = None;
-                if self.network.choice == network::Choice::Server {
+                if self.nearby.selected.is_some() {
+                    Page::NearbyDetails
+                } else if self.network.choice == network::Choice::Server {
                     Page::Multiplayer
                 } else {
                     Page::Connection
@@ -298,9 +353,11 @@ impl Control<'_> {
                         .begin(self.network.choice, selection, &self.library);
                     *page = Page::Tracks;
                 } else if self.network.choice.hosting() {
+                    self.network.listed = false;
                     self.open_lobby(selection)?;
                     *page = Page::Lobby;
                 } else {
+                    self.nearby.selected = None;
                     self.network.address.clear();
                     self.network.error = None;
                     *page = Page::Address;
@@ -645,6 +702,9 @@ pub(super) fn apply(
                 }
                 Action::Confirm => {
                     control.confirm(&mut page, &mut selection, preview_ready, &mut commands)?;
+                }
+                action if action.is_nearby_action() => {
+                    control.nearby_action(action, &mut page, &selection)?;
                 }
                 Action::Connected
                     if *page == Page::Address && control.network.connected_address().is_some() =>

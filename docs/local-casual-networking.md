@@ -1,10 +1,65 @@
 # Nearby multiplayer without internet
 
-Research date: 2026-11-12. This is a design assessment, not an implemented
-wireless connection or discovery feature. The goal is nearby Windows, Linux,
+Research updated: 2026-11-13. LAN DNS-SD discovery is implemented; native radio
+creation and non-IP wireless sessions remain research/integration work. The goal is nearby Windows, Linux,
 macOS, Android and iOS devices playing a casual P2P race without internet or an
 existing router. The current client remains a desktop implementation; adding
 mobile build/input/platform adapters is separate from qualifying radio APIs.
+
+## Implemented LAN discovery
+
+`nfm-nearby::lan` uses `mdns-sd` 0.21.7 for `_nfm._tcp.local.` discovery.
+The game advertises visible casual rooms from their physical TCP listener, even
+when room-controls ownership transfers or a race temporarily owns the UDP socket.
+It withdraws private/closed rooms. Existing direct-host rooms start private;
+“Host public LAN game” explicitly opts into discovery. Listings contain a protocol
+version, public title, player count, capacity and race status, not credentials.
+
+Discovery resolves IPv4/IPv6 endpoints (including receiving-interface IPv6 scope),
+bounds untrusted records and events, and tries alternate addresses asynchronously.
+The existing lobby handshake still validates membership, settings and content.
+The game offers Join/Spectate after selecting a listing. This works on an already
+connected network; it does not associate disconnected radios. Physical cross-OS,
+multihomed and IPv6 race-mesh qualification remains separate from DNS-SD parsing
+and localhost integration tests.
+
+## Native adapter audit
+
+The native backends are **not implemented**. Their required ownership/lifetime
+work should not be hidden behind an unavailable-platform stub:
+
+- `btleplug` 0.13.5 supplies BLE central scanning/connections, not advertising.
+  `ble-peripheral-rust` 0.2.0 supplies desktop peripheral adapters, but its Android
+  source selection points at BlueZ while its dependency declaration is Linux-only.
+  It is not a qualified Android peripheral implementation. A BLE race backend
+  additionally needs bounded packet framing, MTU handling and actual link tests;
+  discovery alone does not implement Bluetooth racing. `xlink` 0.1.0 was also
+  inspected and rejected as a native backend: its Bluetooth dependency is disabled
+  and its discovery code generates simulated devices. `netmod-wd` 0.1.0 is a JNI
+  queue bridge to an external Android implementation, not Wi-Fi Direct setup.
+- Windows' native Wi-Fi Direct sample owns a publisher, a connection listener and
+  connected `WiFiDirectDevice` objects. Legacy mode can expose an SSID/password
+  to ordinary Wi-Fi clients. Merely calling `Start` and dropping those objects
+  would not implement a session lifetime or native client association.
+- NetworkManager exposes real Wi-Fi P2P discovery through `Device.WifiP2P`.
+  `nmrs` 3.5.12 provides a Wi-Fi AP builder, but AP mode is not Wi-Fi Direct.
+  Native connection ownership must use `AddAndActivateConnection2` with
+  `persist=volatile` and `bind-activation=dbus-client`, plus explicit cleanup and
+  previous-network restoration. A permanently saved profile or an unowned
+  hotspot is not the intended result.
+- `objc2-multipeer-connectivity` 0.3.2 provides Apple bindings. The newer safe
+  `multipeerconnectivity-rs` 0.5.2 wrapper is another candidate, but is experimental,
+  declares macOS targets and requires building its Swift bridge; it is not a
+  ready-made five-platform or qualified iOS backend. An implementation
+  needs native advertising/browsing delegates, session invitation/consent and
+  reliable/unreliable message delivery, kept outside the deterministic simulation.
+  The present lobby is TCP and race mesh is UDP, so native session integration
+  needs an explicit transport boundary; synthetic IP addresses are not a substitute.
+
+There are no Bluetooth/Wi-Fi interfaces or system NetworkManager bus in the
+cloud workspace. Linux radio interoperability and Apple/Windows/mobile native
+execution therefore require physical-device qualification in addition to code
+and target compilation. Mobile game builds are not currently shipped.
 
 ## Recommended starting point
 
@@ -206,8 +261,7 @@ must be checked on real OS/hardware combinations.
 
 Implement these as actual platform I/O adapters, with safe native boundaries and
 runtime-neutral orchestration. Do not add unused abstraction crates or pretend
-that an unimplemented adapter creates connectivity. Current code still has no
-nearby radio-management/discovery feature.
+that an unimplemented adapter creates connectivity. Native radio management is not implemented. LAN DNS-SD discovery is implemented.
 
 ## Discovery and code boundaries
 
@@ -217,7 +271,7 @@ API, and offers synchronous/asynchronous channel reception without requiring an
 async runtime. Internally it owns a daemon thread; account for that when deciding
 on integration rather than describing it as a Tokio-native task.
 
-Proposed flow:
+Implemented LAN flow:
 
 1. The host creates a casual room using the current lobby implementation.
 2. A discovery adapter advertises the public room's existing TCP setup endpoint
@@ -328,3 +382,12 @@ Additional public API/source references checked for mobile scope:
 Live Apple/Android/Steam documentation domains were blocked by this environment's
 network policy during this review. The API claims above use public SDK mirrors
 and vendor-maintained source; physical interoperability remains untested.
+
+Native implementation references inspected in this pass:
+
+- [NetworkManager Wi-Fi P2P D-Bus interface](https://github.com/NetworkManager/NetworkManager/blob/main/introspection/org.freedesktop.NetworkManager.Device.WifiP2P.xml).
+- [NetworkManager activation/lifetime options](https://github.com/NetworkManager/NetworkManager/blob/main/introspection/org.freedesktop.NetworkManager.xml).
+- [Microsoft advertiser/session ownership sample](https://github.com/microsoft/Windows-universal-samples/blob/main/Samples/WiFiDirect/cs/Scenario1_Advertiser.xaml.cs).
+- [BLE peripheral adapters](https://github.com/rohitsangwan01/ble-peripheral-rust).
+- [NetworkManager Rust bindings](https://github.com/freedesktop-rs/nmrs).
+- [Apple Rust framework bindings](https://github.com/madsmtm/objc2/tree/master/framework-crates/objc2-multipeer-connectivity).

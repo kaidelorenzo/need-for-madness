@@ -4416,3 +4416,5 @@ fn freeplay_pool_can_spawn_custom_bot_models_with_original_player_paint() {
             .all(|paint| *paint == nfm_sim::definition::CarPaint::default())
     );
 }
+
+mod nearby_tests;

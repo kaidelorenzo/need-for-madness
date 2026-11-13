@@ -1,0 +1,115 @@
+use super::*;
+
+#[test]
+fn lan_listing_uses_listener_identity_and_respects_visibility_after_controls_transfer() {
+    let (mut host, mut guest, address) = casual_lobby();
+    let announcement = |app: &App| {
+        nearby::announcement(
+            app.world()
+                .resource::<network::NetworkMenu>()
+                .lobby
+                .as_ref()
+                .unwrap(),
+            false,
+        )
+    };
+    assert!(announcement(&host).is_none(), "direct rooms start private");
+    action(&mut host, Action::Visibility);
+    let listed = announcement(&host).unwrap();
+    assert_eq!(listed.bind, address);
+    let owner = guest
+        .world()
+        .resource::<network::NetworkMenu>()
+        .lobby
+        .as_ref()
+        .unwrap()
+        .local_id();
+    action(&mut host, Action::TransferHost(owner));
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        apps.iter().all(|a| room_view(a).unwrap().owner == owner)
+    });
+    assert_eq!(announcement(&host).unwrap().id, listed.id);
+    assert!(
+        announcement(&guest).is_none(),
+        "controls owner must not announce a nonexistent listener"
+    );
+    action(&mut guest, Action::Visibility);
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        apps.iter().all(|a| !room_view(a).unwrap().listed)
+    });
+    assert!(announcement(&host).is_none());
+}
+
+/// Exercises real multicast discovery followed by the ordinary TCP lobby join.
+#[test]
+#[ignore = "requires local multicast; run explicitly on networking hosts"]
+fn nearby_browser_discovers_a_public_game_and_joins_without_entering_an_address() {
+    let (mut host, mut guest, _) = casual_lobby();
+    action(&mut host, Action::Visibility);
+    let id = host
+        .world()
+        .resource::<network::NetworkMenu>()
+        .lobby
+        .as_ref()
+        .unwrap()
+        .local_id();
+    let mut browser = home_app();
+    activate(
+        &mut browser,
+        navigation::Intent::Choose(network::Choice::JoinCasual),
+    );
+    activate(
+        &mut browser,
+        navigation::Intent::Choose(network::Choice::JoinCasual),
+    );
+    activate(&mut browser, navigation::Intent::Menu(Action::Nearby));
+    assert_eq!(*browser.world().resource::<Page>(), Page::Nearby);
+    pump_apps(&mut [&mut host, &mut guest, &mut browser], |apps| {
+        apps[2]
+            .world()
+            .resource::<nearby::Nearby>()
+            .game(id)
+            .is_some()
+    });
+    activate(
+        &mut browser,
+        navigation::Intent::Menu(Action::SelectNearby(id)),
+    );
+    assert_eq!(*browser.world().resource::<Page>(), Page::NearbyDetails);
+    activate(
+        &mut browser,
+        navigation::Intent::Menu(Action::JoinNearby(false)),
+    );
+    pump_apps(&mut [&mut host, &mut guest, &mut browser], |apps| {
+        apps.iter()
+            .all(|a| room_view(a).is_some_and(|v| v.members.len() == 3))
+    });
+    assert_eq!(*browser.world().resource::<Page>(), Page::Lobby);
+    assert!(
+        !browser
+            .world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .unwrap()
+            .is_spectator()
+    );
+}
+
+#[test]
+fn nearby_browser_back_returns_to_the_casual_connection_menu() {
+    let mut app = home_app();
+    activate(
+        &mut app,
+        navigation::Intent::Choose(network::Choice::JoinCasual),
+    );
+    activate(
+        &mut app,
+        navigation::Intent::Choose(network::Choice::JoinCasual),
+    );
+    activate(&mut app, navigation::Intent::Menu(Action::Nearby));
+    assert_eq!(*app.world().resource::<Page>(), Page::Nearby);
+    action(&mut app, Action::Back);
+    assert_eq!(*app.world().resource::<Page>(), Page::Connection);
+    assert_eq!(app.world().resource::<nearby::Nearby>().games, []);
+}

@@ -64,6 +64,7 @@ impl View {
 pub(super) struct Context<'w> {
     pub(super) page: Option<Res<'w, Page>>,
     pub(super) network: Option<Res<'w, NetworkMenu>>,
+    nearby: Res<'w, crate::menu::nearby::Nearby>,
     campaigns: Res<'w, Campaigns>,
     panel: Res<'w, settings::Panel>,
     values: Res<'w, settings::Values>,
@@ -116,6 +117,9 @@ impl Context<'_> {
                 .iter()
                 .map(|choice| Spec::new(choice.option_label(*page), Intent::Choose(*choice)))
                 .collect();
+            if *page == Page::Connection {
+                specs.insert(0, Spec::new("Nearby games", Intent::Menu(Action::Nearby)));
+            }
             if *page == Page::Singleplayer {
                 for (index, campaign) in self.campaigns.custom.iter().enumerate() {
                     specs.push(Spec::new(
@@ -132,6 +136,9 @@ impl Context<'_> {
                 specs.push(back);
             }
             return specs;
+        }
+        if matches!(*page, Page::Nearby | Page::NearbyDetails) {
+            return nearby_specs(*page, &self.nearby, back);
         }
         if *page == Page::HostRoom {
             let mut create = Spec::new("Create room", Intent::Menu(Action::CreateRoom));
@@ -278,7 +285,15 @@ impl Context<'_> {
             && host
             && let Some(view) = lobby.and_then(nfm_net::lobby::Lobby::view)
         {
-            if view.room_key.is_some() {
+            if view.kind == nfm_net::lobby::Kind::Casual {
+                specs.push(Spec::new(
+                    format!(
+                        "Show in nearby games: {}",
+                        if view.listed { "On" } else { "Off" }
+                    ),
+                    Intent::Menu(Action::Visibility),
+                ));
+            } else if view.room_key.is_some() {
                 specs.push(visibility_spec(view.listed));
             }
             for (label, action) in [
@@ -646,4 +661,43 @@ fn pause_specs(page: crate::race::PausePage, host: bool) -> Vec<Spec> {
             }
         })
         .collect()
+}
+
+fn nearby_specs(page: Page, nearby: &crate::menu::nearby::Nearby, back: Spec) -> Vec<Spec> {
+    if page == Page::Nearby {
+        let mut specs: Vec<_> = nearby
+            .games
+            .iter()
+            .map(|game| {
+                Spec::new(
+                    format!(
+                        "{}  {}/{}{}",
+                        game.title,
+                        game.players,
+                        game.capacity,
+                        if game.racing { " - racing" } else { "" }
+                    ),
+                    Intent::Menu(Action::SelectNearby(game.id)),
+                )
+            })
+            .collect();
+        specs.push(Spec::new(
+            "Host public LAN game",
+            Intent::Menu(Action::HostNearby),
+        ));
+        specs.push(Spec::new("Refresh", Intent::Menu(Action::RefreshNearby)));
+        specs.push(back);
+        return specs;
+    }
+    if page == Page::NearbyDetails {
+        let mut join = Spec::new("Join", Intent::Menu(Action::JoinNearby(false)));
+        join.enabled = nearby
+            .selected
+            .as_ref()
+            .is_some_and(|g| !g.racing && g.players < g.capacity);
+        let mut spectate = Spec::new("Spectate", Intent::Menu(Action::JoinNearby(true)));
+        spectate.enabled = nearby.selected.is_some();
+        return vec![join, spectate, back];
+    }
+    unreachable!("nearby page")
 }

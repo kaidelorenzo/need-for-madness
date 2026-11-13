@@ -93,11 +93,19 @@ Peer-to-peer hosts need a reachable TCP/UDP port, with UDP connectivity
 between every pair of players. Dedicated server mode requires reaching the server
 on its directory TCP port and the room's TCP/UDP port. Sharing peer IPs does not provide automatic NAT
 traversal or a relay.
-LANs, routed networks and VPNs are the straightforward casual setup. For nearby play without
-internet or a router, see the [offline wireless design assessment](docs/local-casual-networking.md).
-Automatic nearby-room discovery and Wi-Fi network creation are not implemented yet. Config-based
-launches remain available; existing configured headless servers use their direct
-race-joining path rather than the interactive lobby protocol.
+On an existing LAN, choose **Multiplayer → Peer-to-peer → Nearby games** to
+browse visible casual rooms without entering an IP. **Host public LAN game** creates
+an advertised room; ordinary **Host** rooms remain private until their owner turns
+on **Show in nearby games**. A selected listing offers Join or Spectate. Discovery
+uses local DNS-SD/mDNS, publishes no room key and requires no internet. Network
+firewalls must allow multicast UDP 5353 as well as the game's TCP/UDP ports.
+
+LANs, routed networks and VPNs also support direct address-based joining.
+Creating a wireless network from inside the game and Bluetooth/Apple native
+session transports are not implemented yet; see the
+[offline wireless research and implementation status](docs/local-casual-networking.md).
+Config-based launches remain available; existing configured headless servers use
+their direct race-joining path rather than the interactive lobby protocol.
 
 In a menu-created peer-to-peer race, the host can choose **Return group to lobby**
 from the Escape menu, during or after the race. Connected players return together

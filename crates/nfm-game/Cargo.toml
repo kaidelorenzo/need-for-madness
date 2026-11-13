@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+nfm-nearby.workspace = true
 async-channel.workspace = true
 futures.workspace = true
 bevy_action_map = { version = "=0.1.2", default-features = false, features = ["std", "keyboard", "gamepad"] }

@@ -570,6 +570,12 @@ impl Lobby {
             Role::Guest(g) => g.view.as_ref(),
         }
     }
+    /// The physical reliable listener, independent of the room-controls owner.
+    /// This remains available when gameplay owns the UDP socket.
+    #[must_use]
+    pub fn listener_addr(&self) -> Option<SocketAddr> {
+        matches!(self.role, Role::Host(_)).then_some(self.host)
+    }
     /// # Errors
     /// Reports bound socket inspection failures.
     pub fn local_addr(&self) -> Result<SocketAddr> {
@@ -764,10 +770,18 @@ impl Lobby {
         }
     }
     /// # Errors
-    /// Only a dedicated room's creator may change listing visibility.
+    /// Only the room-controls owner may change listing visibility.
     pub fn set_listed(&mut self, listed: bool) -> Result<()> {
         match &mut self.role {
             Role::Guest(g) => g.set_listed(listed),
+            Role::Host(h) if h.local == Some(self.local) && h.view.owner == self.local => {
+                if h.view.listed != listed {
+                    h.view.listed = listed;
+                    h.view.visibility_revision += 1;
+                    h.changed(false);
+                }
+                Ok(())
+            }
             Role::Host(_) => Err(Error::MatchChanged),
         }
     }

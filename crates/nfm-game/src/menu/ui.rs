@@ -137,6 +137,7 @@ pub(super) fn update(
     mut texts: Query<(&Label, &mut Text, &mut TextFont)>,
     network: Res<super::network::NetworkMenu>,
     information: Information,
+    nearby: Res<super::nearby::Nearby>,
     paint: Res<super::paint::Editor>,
 ) {
     let (page, selection, status) = menu;
@@ -149,6 +150,7 @@ pub(super) fn update(
     } = information;
     let empty = browser.empty(*page, &library, &campaigns, network.choice);
     let lock_reason = campaigns.lock_reason(network.choice, *selection, &library);
+    let menu_error = network.error.as_ref().or(nearby.error.as_ref());
     for (label, mut value, mut font) in &mut texts {
         if *page == Page::OpponentPool {
             value.set_if_neq(Text::new(pool_text(label, &pool, &library, *prompts)));
@@ -163,12 +165,7 @@ pub(super) fn update(
             )));
             continue;
         }
-        if matches!(label, Label::Title) {
-            let size = title_font_size(*page);
-            if font.font_size != size {
-                font.font_size = size;
-            }
-        }
+        update_title_font(*page, label, &mut font);
         if *page == Page::Lobby && matches!(label, Label::Mode) {
             value.set_if_neq(Text::new(format!(
                 "{} / {}",
@@ -183,6 +180,10 @@ pub(super) fn update(
             } else {
                 "Choose a category with the menu buttons"
             }));
+            continue;
+        }
+        if matches!(*page, Page::Nearby | Page::NearbyDetails) {
+            value.set_if_neq(Text::new(nearby_text(*page, label, &nearby, &network)));
             continue;
         }
         if let Some(content) = lobby_text(
@@ -216,7 +217,7 @@ pub(super) fn update(
             Label::Hint if campaigns.error.is_some() => {
                 format!("Progress save: {}", campaigns.error.as_deref().unwrap())
             }
-            Label::Hint if network.error.is_some() => network.error.clone().unwrap(),
+            Label::Hint if menu_error.is_some() => menu_error.unwrap().clone(),
             Label::Hint if lock_reason.is_some() => lock_reason.clone().unwrap(),
             Label::Title if *page == Page::Cars => library.car_label(selection.car).into(),
             Label::Title => library.stage_label(selection.stage).into(),
@@ -613,4 +614,38 @@ pub(super) fn player_label(
         car,
         if m.ready { "READY" } else { "not ready" }
     )
+}
+
+fn nearby_text(
+    page: Page,
+    label: &Label,
+    nearby: &super::nearby::Nearby,
+    network: &super::network::NetworkMenu,
+) -> String {
+    match label {
+        Label::Context => "NEARBY GAMES".into(),
+        Label::Title if page == Page::NearbyDetails => nearby
+            .selected
+            .as_ref()
+            .map_or("Game unavailable", |g| g.title.as_str())
+            .into(),
+        Label::Title if nearby.games.is_empty() => "Looking for LAN games...".into(),
+        Label::Title => "Games on your local network".into(),
+        Label::Hint => network
+            .error
+            .as_deref()
+            .or(nearby.error.as_deref())
+            .unwrap_or("No internet required. Private rooms are not listed.")
+            .into(),
+        Label::Mode => "MULTIPLAYER".into(),
+    }
+}
+
+fn update_title_font(page: Page, label: &Label, font: &mut TextFont) {
+    if matches!(label, Label::Title) {
+        let size = title_font_size(page);
+        if font.font_size != size {
+            font.font_size = size;
+        }
+    }
 }

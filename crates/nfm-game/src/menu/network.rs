@@ -260,6 +260,9 @@ impl NetworkMenu {
         } else {
             Lobby::join(self.join_address()?, player)?
         };
+        if self.choice.hosting() {
+            lobby.set_listed(self.listed)?;
+        }
         if let Some(source) = source {
             lobby.share_car(source)?;
         }

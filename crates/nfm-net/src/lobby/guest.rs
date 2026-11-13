@@ -208,13 +208,6 @@ impl Guest {
         Ok(())
     }
     pub fn set_listed(&mut self, listed: bool) -> Result<()> {
-        if self
-            .view
-            .as_ref()
-            .is_none_or(|v| v.kind != Kind::Authoritative)
-        {
-            return Err(Error::MatchChanged);
-        }
         let revision = self.visibility_pending.as_ref().map_or(
             self.view
                 .as_ref()

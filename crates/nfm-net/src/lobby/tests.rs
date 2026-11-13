@@ -1423,3 +1423,42 @@ fn wheel_rotation_is_owned_by_the_server_or_casual_room_host() {
         assert_eq!(proposal.validate_change(view).is_ok(), kind == Kind::Casual);
     }
 }
+
+#[test]
+fn casual_visibility_is_owner_only_and_does_not_invalidate_readiness() {
+    let mut host = Lobby::host(
+        "127.0.0.1:0".parse().unwrap(),
+        Kind::Casual,
+        Settings::default(),
+        PlayerSelection::default(),
+    )
+    .unwrap();
+    let mut guest = Lobby::join(host.host_addr(), PlayerSelection::default()).unwrap();
+    pump(&mut host, &mut [&mut guest], |h, g| {
+        h.view().unwrap().members.len() == 2 && g[0].view() == h.view()
+    });
+    ready_all(&mut host, &mut [&mut guest]);
+    let generation = host.view().unwrap().generation;
+    assert!(guest.set_listed(false).is_err());
+    let listener = host.listener_addr();
+    assert_eq!(listener, Some(host.host_addr()));
+    assert!(guest.listener_addr().is_none());
+    host.set_listed(false).unwrap();
+    pump(&mut host, &mut [&mut guest], |h, g| {
+        !h.view().unwrap().listed && g[0].view() == h.view()
+    });
+    assert_eq!(host.view().unwrap().generation, generation);
+    assert!(host.view().unwrap().can_start());
+    let id = guest.local_id();
+    host.transfer_host(id, Vec::new()).unwrap();
+    pump(&mut host, &mut [&mut guest], |h, g| {
+        h.view().unwrap().owner == id && g[0].view() == h.view()
+    });
+    assert_eq!(host.listener_addr(), listener);
+    assert!(guest.listener_addr().is_none());
+    assert!(host.set_listed(true).is_err());
+    guest.set_listed(true).unwrap();
+    pump(&mut host, &mut [&mut guest], |h, g| {
+        h.view().unwrap().listed && g[0].view() == h.view()
+    });
+}

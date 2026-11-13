@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/nfm-sim", "crates/nfm-net", "crates/nfm-game", "crates/nfm-tools", "crates/nfm-content", "crates/nfm-server", "crates/nfm-config", "crates/nfm-io", "crates/nfm-runtime", "crates/nfm-clipboard"]
+members = ["crates/nfm-sim", "crates/nfm-net", "crates/nfm-game", "crates/nfm-tools", "crates/nfm-content", "crates/nfm-server", "crates/nfm-config", "crates/nfm-io", "crates/nfm-runtime", "crates/nfm-clipboard", "crates/nfm-nearby"]
 default-members = ["crates/nfm-sim", "crates/nfm-net"]
 resolver = "3"
 
@@ -10,6 +10,7 @@ rust-version = "1.98"
 license = "MPL-2.0"
 
 [workspace.dependencies]
+nfm-nearby = { path = "crates/nfm-nearby" }
 futures = "=0.3.34"
 async-channel = "=2.5.0"
 nfm-io = { path = "crates/nfm-io" }

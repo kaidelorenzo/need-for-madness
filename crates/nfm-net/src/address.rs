@@ -70,6 +70,28 @@ impl Address {
 
 pub struct Connecting(nfm_runtime::Task<std::io::Result<nfm_runtime::TcpStream>>);
 impl Connecting {
+    /// Connect discovered addresses in order; each attempt uses the ordinary
+    /// bounded runtime connection policy. Preserve IPv6 interface scopes.
+    /// # Errors
+    /// Rejects empty/oversized lists, invalid endpoints or executor failure.
+    pub fn candidates(addresses: Vec<SocketAddr>) -> Result<Self> {
+        if addresses.is_empty()
+            || addresses.len() > 16
+            || addresses.iter().any(|a| !crate::config::reachable(*a))
+        {
+            return Err(Error::Setup("invalid discovered endpoints"));
+        }
+        Ok(Self(nfm_runtime::spawn(async move {
+            let mut last = std::io::ErrorKind::NotFound.into();
+            for address in addresses {
+                match nfm_runtime::connect(address, false).await {
+                    Ok(stream) => return Ok(stream),
+                    Err(error) => last = error,
+                }
+            }
+            Err(last)
+        })?))
+    }
     /// Poll once without blocking the game loop. Consume the result only once.
     pub fn poll(&mut self) -> Option<Result<nfm_runtime::TcpStream>> {
         (&mut self.0)
@@ -147,6 +169,36 @@ mod tests {
             }
             assert!(std::time::Instant::now() < until);
             std::thread::yield_now();
+        }
+    }
+    #[test]
+    fn discovered_addresses_fall_back_to_the_reachable_listener() {
+        let listener = nfm_runtime::TcpListener::bind("127.0.0.1:0").unwrap();
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let unavailable = closed.local_addr().unwrap();
+        drop(closed);
+        let expected = listener.local_addr().unwrap();
+        let mut connecting = Connecting::candidates(vec![unavailable, expected]).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            if let Some(result) = connecting.poll() {
+                assert_eq!(result.unwrap().peer_addr().unwrap(), expected);
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+    }
+    #[test]
+    fn invalid_candidate_lists_are_rejected_before_starting_io() {
+        let endpoint = "127.0.0.1:3456".parse().unwrap();
+        for addresses in [
+            vec![],
+            vec![endpoint; 17],
+            vec!["0.0.0.0:3456".parse().unwrap()],
+            vec!["127.0.0.1:0".parse().unwrap()],
+        ] {
+            assert!(Connecting::candidates(addresses).is_err());
         }
     }
 }

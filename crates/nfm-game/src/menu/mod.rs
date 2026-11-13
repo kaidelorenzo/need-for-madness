@@ -8,6 +8,7 @@ pub(crate) use campaign::{Active as ActiveCampaign, ContinueSingleplayer};
 mod input;
 mod library;
 mod navigation;
+mod nearby;
 mod network;
 mod opponents;
 mod paint;
@@ -69,6 +70,7 @@ impl Plugin for MenuPlugin {
         }
         settings::install(app);
         navigation::install(app);
+        nearby::install(app);
         app.insert_resource(library::Library::new(defaults.assets.as_deref()));
         campaign::install(app);
         app.init_resource::<opponents::Pool>()
@@ -167,6 +169,8 @@ pub(crate) enum Page {
     Singleplayer,
     Multiplayer,
     Connection,
+    Nearby,
+    NearbyDetails,
     Rooms,
     HostRoom,
     RoomDetails,
@@ -216,6 +220,11 @@ enum Action {
     Next,
     CycleCategory,
     Confirm,
+    Nearby,
+    RefreshNearby,
+    SelectNearby(u64),
+    JoinNearby(bool),
+    HostNearby,
     Connected,
     Back,
     Launch,
@@ -263,6 +272,16 @@ impl Action {
             Self::PaintAdjust(_, _) | Self::OriginalPaint => page == Page::Paint,
             _ => false,
         }
+    }
+    fn is_nearby_action(self) -> bool {
+        matches!(
+            self,
+            Self::Nearby
+                | Self::RefreshNearby
+                | Self::SelectNearby(_)
+                | Self::JoinNearby(_)
+                | Self::HostNearby
+        )
     }
     fn is_room_action(self, page: Page) -> bool {
         match self {
@@ -315,6 +334,8 @@ fn music(
         | Page::Singleplayer
         | Page::Multiplayer
         | Page::Connection
+        | Page::Nearby
+        | Page::NearbyDetails
         | Page::Rooms
         | Page::HostRoom
         | Page::RoomDetails

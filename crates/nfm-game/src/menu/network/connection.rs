@@ -37,6 +37,27 @@ impl NetworkMenu {
         ) && !self.connecting()
             && self.endpoint().is_ok()
     }
+    pub fn connect_discovered(
+        &mut self,
+        addresses: Vec<SocketAddr>,
+        spectating: bool,
+    ) -> nfm_net::Result<()> {
+        let first = *addresses
+            .first()
+            .ok_or(nfm_net::Error::Setup("no discovered address"))?;
+        self.choice = if spectating {
+            Choice::SpectateCasual
+        } else {
+            Choice::JoinCasual
+        };
+        self.address = first.to_string();
+        self.connection = Connection::Pending(PendingConnection {
+            input: self.address.clone(),
+            choice: self.choice,
+            attempt: nfm_net::address::Connecting::candidates(addresses)?,
+        });
+        Ok(())
+    }
     pub fn connecting(&self) -> bool {
         matches!(self.connection, Connection::Pending(_))
     }
@@ -44,6 +65,9 @@ impl NetworkMenu {
         self.connection = Connection::Idle;
     }
     pub fn join_address(&self) -> nfm_net::Result<SocketAddr> {
+        if let Some(address) = self.connected_address() {
+            return Ok(address);
+        }
         if let nfm_net::address::Address::Socket(address) = self.endpoint()? {
             return Ok(address);
         }
