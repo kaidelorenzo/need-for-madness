@@ -7,7 +7,6 @@ pub(super) const GAME: Uuid = Uuid::from_u128(0x883291e3_f316_48df_921e_7b67118f
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Beacon {
     pub id: u64,
-    pub psm: u16,
     pub protocol: u8,
     pub listed: bool,
     pub racing: bool,
@@ -18,6 +17,7 @@ pub(super) struct Beacon {
 impl Beacon {
     /// `CoreBluetooth` permits local names and service UUIDs, but not arbitrary
     /// service-data advertisements. The same bounded beacon fits its scan response.
+    #[cfg(any(target_os = "linux", target_os = "macos", test))]
     pub fn local_name(&self, title: &str) -> String {
         let mut name = format!("NFMB-{}", URL_SAFE_NO_PAD.encode(self.encode()));
         for ch in std::iter::once(' ').chain(title.chars()) {
@@ -40,32 +40,30 @@ impl Beacon {
             .map_err(|_| io::ErrorKind::InvalidData)?;
         Self::decode(&bytes, GAME, protocol)
     }
-    pub fn encode(&self) -> [u8; 10] {
-        let mut bytes = [0; 10];
+    pub fn encode(&self) -> [u8; 9] {
+        let mut bytes = [0; 9];
         bytes[..6].copy_from_slice(&self.id.to_le_bytes()[..6]);
-        bytes[6] = u8::try_from(self.psm).expect("LE dynamic PSM");
-        bytes[7] = self.protocol;
+        bytes[6] = self.protocol;
         let flags = u16::from(self.listed)
             | (u16::from(self.racing) << 1)
             | (u16::from(self.bootstrap) << 2)
             | (u16::from(self.players.saturating_sub(1) & 7) << 3)
             | (u16::from(self.capacity.saturating_sub(1) & 7) << 6);
-        bytes[8..10].copy_from_slice(&flags.to_le_bytes());
+        bytes[7..9].copy_from_slice(&flags.to_le_bytes());
         bytes
     }
     pub fn decode(bytes: &[u8], uuid: Uuid, protocol: u8) -> io::Result<Self> {
-        if bytes.len() != 10 || bytes[7] != protocol || uuid != GAME {
+        if bytes.len() != 9 || bytes[6] != protocol || uuid != GAME {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let mut id = [0; 8];
         id[..6].copy_from_slice(&bytes[..6]);
-        let flags = u16::from_le_bytes([bytes[8], bytes[9]]);
+        let flags = u16::from_le_bytes([bytes[7], bytes[8]]);
         if flags & !0x1ff != 0 {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let value = Self {
             id: u64::from_le_bytes(id),
-            psm: u16::from(bytes[6]),
             protocol,
             listed: flags & 1 != 0,
             racing: flags & 2 != 0,
@@ -73,7 +71,7 @@ impl Beacon {
             capacity: u8::try_from((flags >> 6) & 7).unwrap() + 1,
             bootstrap: flags & 4 != 0,
         };
-        if value.id == 0 || !(0x80..=0xff).contains(&value.psm) || value.players > value.capacity {
+        if value.id == 0 || value.players > value.capacity {
             return Err(io::ErrorKind::InvalidData.into());
         }
         Ok(value)
@@ -117,7 +115,6 @@ mod tests {
         for players in 1..=8 {
             let b = Beacon {
                 id: (1 << 48) - 1,
-                psm: 129,
                 protocol: 144,
                 listed: true,
                 racing: true,
@@ -129,11 +126,11 @@ mod tests {
             assert!(name.len() <= 26);
             assert_eq!(Beacon::from_name(&name, 144).unwrap(), b);
             assert!(Beacon::from_name(&name, 143).is_err());
-            assert!(Beacon::from_name(&name[..18], 144).is_err());
+            assert!(Beacon::from_name(&name[..16], 144).is_err());
             assert!(name.len() + 2 <= 31); // Local name in scan response.
             assert_eq!(Beacon::decode(&b.encode(), GAME, 144).unwrap(), b);
             assert!(Beacon::decode(&b.encode(), GAME, 143).is_err());
-            assert!(Beacon::decode(&b.encode()[..9], GAME, 144).is_err());
+            assert!(Beacon::decode(&b.encode()[..8], GAME, 144).is_err());
             let props = b.properties(Some(b.local_name("Local race")));
             assert_eq!(
                 Advertisement::from_properties(&props, 144).unwrap().players,

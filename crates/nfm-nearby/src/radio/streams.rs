@@ -9,7 +9,9 @@ use futures::{
 };
 use std::{collections::BTreeMap, io};
 
-pub(super) use super::wire::{Opened, bounded, codec, handshake};
+use super::wire::Opened;
+#[cfg(test)]
+use super::wire::{bounded, codec, handshake};
 struct Link {
     epoch: u64,
     preferred: bool,
@@ -45,6 +47,7 @@ impl Links {
     pub fn contains(&self, id: u64) -> bool {
         self.peers.contains_key(&id)
     }
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.peers.len()
     }

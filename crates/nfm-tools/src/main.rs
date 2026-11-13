@@ -24,7 +24,7 @@ struct Arguments {
 }
 #[derive(clap::Subcommand)]
 enum Action {
-    /// Exercise `NetworkManager` Wi-Fi Direct discovery/negotiation from a TOML file.
+    /// Exercise owned native Wi-Fi Direct discovery/formation from a TOML file.
     #[cfg(target_os = "linux")]
     WifiDirectProbe { config: PathBuf },
     /// Run real AI simulations from a suite file; write a TOML report to stdout.

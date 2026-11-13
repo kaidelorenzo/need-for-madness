@@ -1,29 +1,20 @@
 # Nearby multiplayer without internet
 
-Updated: 2026-11-13. The five paths below have different implementation and native
-platform coverage. Linux Wi-Fi Direct remains a connection/discovery foundation,
-not a completed in-game mode. Radio latency and interoperability remain unqualified.
-
-[Windows–Linux Wi-Fi investigation](windows-linux-nearby-wifi.md) distinguishes
-NetworkManager's supported P2P operations, our ASP choice and the additional
-requirements for a persistent multi-player group. It recommends extending hosted
-Wi-Fi interoperability first; a privileged replacement backend is not selected.
+Updated: 2026-11-13. Native adapters and physical-radio qualification are separate.
 
 | Path | Native implementation | Current platform coverage |
 | --- | --- | --- |
-| LAN with discovery | `mdns-sd`, TCP/UDP | Desktop LAN path; physical cross-OS qualification remains |
-| Bluetooth-only (LE) | BlueR/BlueZ and CoreBluetooth discovery with encrypted LE L2CAP streams | Linux and macOS adapters share discovery/framing; physical interoperability remains unqualified |
-| Bluetooth-only (Classic) | Windows native RFCOMM service discovery and encrypted streams | Windows; a different bearer from the Linux/macOS BLE implementation |
-| Bluetooth discovery for hotspot | Bluetooth setup service, NetworkManager-owned WPA2 group and association, then TCP/UDP | Linux; AP-capable hardware, NetworkManager and its shared-network dependencies required |
-| Wi-Fi Direct | Windows Wi-Fi Direct Services; Linux NetworkManager connection foundation | Windows menu integration; Linux native discovery/activation and hardware probe, with game integration still pending |
-| Apple Multipeer | `multipeerconnectivity-rs`, native reliable/unreliable messages | macOS adapter; native Swift linking/hardware qualification remains |
+| LAN with discovery | `mdns-sd`, TCP/UDP | Windows, Linux, macOS |
+| Bluetooth-only | Shared BLE GATT service with acknowledged writes | Windows, Linux, macOS adapters; physical interoperability and capacity need qualification |
+| Bluetooth discovery for hotspot | BLE setup, NetworkManager WPA2 association, TCP/UDP | Linux; ordinary AP networking, not Wi-Fi Direct |
+| Wi-Fi Direct | Windows Services; Linux owned wpa_supplicant group | Windows menu; Linux native backend/probe, desktop permission service and menu integration pending |
+| Apple Multipeer | `multipeerconnectivity-rs` | macOS; native build and hardware qualification pending |
 
-Windows/macOS hotspot association adapters remain missing. Windows' public
-Bluetooth APIs do not expose the same LE L2CAP channel API, so its new adapter
-uses RFCOMM rather than pretending those streams interoperate. Mobile game builds
-and mobile adapters remain future work. Native Windows and macOS Bluetooth code
-is implemented and API-checked; actual radio operation, permissions, capacity and
-cross-device latency remain unqualified.
+[Windows–Linux Wi-Fi investigation](windows-linux-nearby-wifi.md) records why
+NetworkManager remains the ordinary Wi-Fi/hotspot backend while Linux Wi-Fi
+Direct uses a separate, exclusive wpa_supplicant owner. Windows still uses ASP;
+its native session protocol is not yet aligned with the Linux WPS backend.
+Mobile game builds and adapters remain future work.
 
 ## Nearby menu flow
 
@@ -32,8 +23,7 @@ a race is running. Choose a game, then Join or Spectate. Full/running games only
 allow spectating. Choose **Host a public nearby game** to open a separate
 connection picker; it shows only modes implemented for this operating system.
 Host-choice descriptions and discovered-game details state the supported desktop
-platforms: LAN supports all three, BLE supports Linux/macOS, Windows Bluetooth
-Classic and Windows Direct support Windows, hotspot setup currently supports
+platforms: LAN supports all three, Bluetooth supports Windows/Linux/macOS, Windows Direct supports Windows, hotspot setup currently supports
 Linux, and Apple nearby supports macOS. These describe implemented adapters,
 not a claim that every OS/hardware combination has passed physical testing.
 Descriptions follow keyboard/controller focus or mouse hover. LAN uses an
@@ -71,127 +61,61 @@ independent snapshots, replaced on retry so old workers cannot publish into the
 new setup. There is no backend-inheritance framework or replacement networking
 runtime; futures orchestrate I/O and Bevy polls the resulting state.
 
-Linux's P2P adapter requires an explicit `ConnectMode`: `Negotiate` or
-`JoinExisting`. The latter returns `Unsupported` before contacting system
-services; it does not silently negotiate a replacement group or inject unknown
-NM profile properties. The developer probe defaults to `mode = "negotiate"` and
-performs the same preflight before scanning. The native investigation lab
-deliberately exercises negotiation against an existing GO to retain the original
-OS-level failure/control comparison. A supported NM join API is still needed.
+Linux Direct uses the separate owned native-radio API described below. This does
+not yet enable Linux Direct in the menu or replace Windows ASP with basic P2P.
 
-This refactor does not enable Linux Direct in the menu, replace Windows ASP with
-the basic API, or introduce the proposed fixed-membership group screens. Those
-remain separate implementation work. Existing lobby joining/spectating behavior
-is preserved while physical connection ownership is shared.
+## Shared Bluetooth bearer
 
-## Linux Bluetooth and hotspot paths
+All three desktops publish the same BLE GATT service and use `bluest` 0.6.9 for
+central discovery, connecting and acknowledged writes. Small server adapters use
+BlueR/BlueZ on Linux, `corebluetooth-rs` on macOS and generated Windows SDK
+bindings. There are no RFCOMM/L2CAP compatibility modes. Apple Multipeer remains
+an independent transport with independent discovery and session ownership.
 
-Nearby Games scans Bluetooth alongside LAN discovery. Choose **Host a public
-nearby game**, then **Bluetooth** or **Wi-Fi hotspot**. Permission, adapter
-and daemon failures are displayed without blocking LAN discovery. The game uses
-BlueR (`bluer` 0.17.4), the official BlueZ Rust interface, for native scanning,
-advertising and encrypted LE credit-based L2CAP channels. BlueR handles negotiated
-MTUs and partial writes; `tokio-util::codec::LengthDelimitedCodec` handles bounded
-16 KiB message framing. The existing Yamux/lobby/GGRS stack handles the game.
-There is no custom radio fragmentation, DHCP server or replacement race protocol.
+Every node is a central and a peripheral. OPEN writes carry protocol, node ID
+and a local connection epoch. STATUS reads return the receiving epoch. DATA
+writes carry both epochs and a piece of the byte stream. Both directions use
+ATT Write With Response; the server acknowledges only after validating and
+queuing the value. This avoids a second notification/retransmission protocol.
+Chunks respect the negotiated ATT value size (20–512 bytes); bounded ingress
+queues reject overflow instead of silently corrupting a reliable stream.
 
-A ten-byte beacon carries a 48-bit process identity, LE PSM, protocol and room
-flags/counts. A 128-bit service UUID and flags fit the legacy advertisement;
-the base64 beacon and a short room title fit a separate 26-byte local-name scan
-response. Linux and macOS publish the same format because CoreBluetooth cannot
-publish arbitrary service-data advertisements. One UUID covers Linux Bluetooth
-and hotspot setup; switching modes cannot leave conflicting cached UUIDs.
-Beacons contain no SSID, Wi-Fi password or private room key.
-Known advertisements expire; connected links retain their addressing. Duplicate
-physical connections use a stable identity ordering and generation checks, so
-bytes from an old connection cannot enter a replacement reliable stream.
+The shared nine-byte beacon carries a 48-bit process identity, protocol and room
+flags/counts. Linux/macOS encode it in a bounded local-name scan response because
+CoreBluetooth cannot publish arbitrary service data. Windows advertises the same
+bytes as service data. A shared 128-bit service UUID identifies both forms.
+Beacons contain no SSID, Wi-Fi password or private room key. Hidden presence keeps
+peer addressing available without listing a public room.
 
-Bluetooth-only race packets share a reliable L2CAP link. This can introduce head
-of line delay, and controller airtime/connection limits may constrain player
-count and tick rate. Those are hardware latency/bandwidth questions for the next
-qualification pass, not evidence from localhost transport tests.
+Each stream uses the existing NFMB protocol/identity handshake and two-byte
+little-endian length codec, bounded to 16 KiB. The existing Yamux/lobby/GGRS stack
+is unchanged. Epochs reject delayed writes from either end of an old connection;
+native disconnection and reliable queue overflow close the link visibly. Native
+I/O stays off the render and simulation loops.
 
-For hotspot play, the host creates an ordinary local WPA2 Wi-Fi network through
-NetworkManager and opens a separate reliable Bluetooth setup service. After Join,
-the client requests connection details through the existing bounded/versioned
-control codec over the encrypted
-Bluetooth connection, asks NetworkManager to associate, then opens the ordinary
-TCP lobby. Bluetooth disconnects after association or cancellation; race and
-custom-content traffic use Wi-Fi. This is an ordinary hotspot, **not** Linux
-Wi-Fi Direct or a multi-hop mesh.
+Reliable BLE writes can introduce head-of-line latency. Airtime, peripheral-role
+support and simultaneous connection limits are hardware constraints: API checks
+and minimum-MTU framing tests do not qualify eight-device racing or custom music
+throughput. Native pairing/consent prompts remain OS-owned. Linux needs BlueZ;
+macOS needs the Bluetooth usage plist and native Swift/Xcode build; packaged
+Windows builds need the Bluetooth capability and peripheral-capable hardware.
+The macOS `DOCS_RS=1` cross-check verifies Rust API use, not native linking.
 
-The NetworkManager boundary uses zbus 6 rather than a higher-level hotspot
-builder that saves profiles: these operations explicitly require
-`AddAndActivateConnection2`, `persist=volatile` and `bind-activation=dbus-client`.
-A dedicated bus owner and lease control each activation. Setup and cleanup are
-serialized within the app, so a new operation cannot snapshot another game's
-temporary network while its teardown is still running. Profiles disable
-autoconnect, use WPA2/RSN, and never enter a save file. Native calls allow OS
-interactive authorization. The activation RPC is allowed to finish on cancellation
-so cleanup knows the exact connection to deactivate. Dropping the lease restores
-the previous connection when the game still owns the active connection; it leaves
-an externally changed connection alone. Restoration is best effort if the daemon,
-permissions or previous profile are no longer available.
+## Bluetooth-assisted hotspot
 
-BlueZ and NetworkManager must be installed/running. Bluetooth pairing may use
-the desktop's native agent. No system-settings navigation is part of joining.
-The app may enable the Bluetooth adapter for nearby discovery; it does not power
-it off on exit and disrupt unrelated applications. Physical group ownership is
-separate from room-controls ownership: leaving the hotspot-owning device can
-still remove connectivity even after logical host migration.
+On Linux, choose **Host a public nearby game** → **Wi-Fi hotspot**. The host
+creates an ordinary local WPA2 network through NetworkManager. A reliable BLE
+setup request transfers credentials privately; the client associates through
+NetworkManager, then opens the TCP lobby. BLE disconnects after association or
+cancellation. Race and custom-content traffic use Wi-Fi. This is an ordinary AP,
+not Wi-Fi Direct or a multi-hop mesh. Other desktop hotspot adapters are pending.
 
-Tests exercise compact beacons, the library codec, native setup request/reply,
-protocol rejection, service teardown, and real menu/lobby/GGRS traffic through the
-message adapter. A private D-Bus test service verifies NetworkManager method
-signatures/options and cleanup after cancellation inside the activation RPC.
-That test emulates the OS service boundary; it does not qualify Wi-Fi hardware.
-
-## Windows and macOS Bluetooth-only paths
-
-Both platforms offer **Bluetooth** in the host connection picker. macOS retains
-**Apple nearby** as a separate choice. Each radio has independent discovery,
-advertisement and session ownership; joining or hosting selects the matching
-radio for the lobby and automatic rejoin. An Apple nearby room is never advertised
-as a Bluetooth-only room, or vice versa.
-Back during native connection setup cancels the lobby attempt and requests carrier
-disconnection, including pending invitations; a late completion cannot reopen the
-lobby after leaving setup.
-
-**macOS:** `corebluetooth-rs` 0.4.2 provides safe CoreBluetooth central/peripheral
-APIs. One native I/O owner publishes an encrypted LE L2CAP listener, scans the
-shared Linux/macOS beacon, and opens peer channels. The native wrapper's stream
-handles stay on that owner thread. It uses nonblocking availability checks and
-a 2 ms background readiness timer because the wrapper does not expose Foundation
-stream readiness callbacks. No polling runs in the render or simulation loop.
-The application plist supplies `NSBluetoothAlwaysUsageDescription`; a sandboxed
-distribution also needs the Bluetooth device entitlement. Native permission and
-pairing prompts remain OS-owned. Swift/Xcode are required for the wrapper's native
-build. The Linux cross-check skips that build and verifies Rust API use only.
-
-**Windows:** the existing `windows` 0.62.2 bindings provide RFCOMM advertising,
-device discovery and encrypted `StreamSocket` connections. A bounded device watcher
-feeds up to four concurrent SDP queries, with oldest-first refresh so busy devices
-cannot starve later discoveries. A private SDP text attribute carries bounded
-base64 metadata; its protocol, identity, room and length are validated before
-listing. Unlisted presence retains mesh addressing without listing a room. All
-native callbacks are bounded, pending/accepted sockets have explicit closing
-owners, and shutdown unregisters callbacks and stops advertising. Packaged builds
-need the Bluetooth capability/service declaration described by Microsoft's
-[RFCOMM chat sample](https://github.com/microsoft/Windows-universal-samples/tree/main/Samples/BluetoothRfcommChat).
-Normal native device-access/consent policies still apply.
-
-RFCOMM is Bluetooth Classic, not Apple's/Linux's BLE L2CAP bearer. Windows Bluetooth
-therefore currently interoperates only with Windows game clients. Linux and macOS
-share the BLE implementation, subject to physical qualification. Adding Linux
-RFCOMM or a common Windows-compatible BLE transport is separate work; the UI
-does not claim that sharing message framing makes different bearers compatible.
-
-All Bluetooth streams use the shared two-byte little-endian length framing,
-16 KiB bound, protocol/peer handshake and the existing lobby/Yamux/rollback stack.
-Windows/macOS share bounded stream ownership, simultaneous-invite resolution,
-generation checks and visible disconnection on reliable queue overflow. Tests
-run this ordinary protocol/lifecycle code on Linux. OS API checks are distinct
-from actual native radio, pairing, throughput and eight-device qualification.
+NetworkManager operations use zbus with volatile profiles and
+`bind-activation=dbus-client`. Setup and cleanup share an ownership guard with
+Direct setup. Cleanup restores the previous profile only while the app still
+owns its activation; an externally changed connection takes precedence. Native
+D-Bus lifecycle tests cover explicit close, canceled activation and preservation
+of external changes.
 
 ## Implemented LAN discovery
 
@@ -272,144 +196,49 @@ The Windows adapter is checked against `x86_64-pc-windows-gnu`. The macOS Rust A
 check uses `DOCS_RS=1` to skip the vendor Swift build on Linux; it is explicitly
 **not** a native macOS build/link or hardware test.
 
-## Linux Wi-Fi Direct backend investigation
+## Linux Wi-Fi Direct backend
 
-Checked 2026-11-13. The Linux NetworkManager connection foundation is implemented
-in `nfm-nearby::wifi::p2p`. It is not yet a playable game-menu mode. The existing
-Bluetooth-assisted NetworkManager hotspot remains an ordinary AP, not Wi-Fi Direct.
+`nfm-nearby::direct::linux` uses wpa_supplicant's public D-Bus API directly for
+Find, autonomous GroupAdd, negotiation, explicit existing-group joining and WPS
+admission. Unlike NetworkManager's P2P activation API, this exposes `join=true`
+and does not require a second negotiation for each participant.
+The old NM P2P adapter and supplemental ASP probe have been removed.
 
-NetworkManager exposes `Device.WifiP2P.StartFind`, `StopFind`, peers and activation
-of a `wifi-p2p` connection against a specified peer. That is useful peer-connection
-support, but does not expose standalone group hosting or P2P service registration
-for our browser. Its current supplicant adapter starts peer negotiation with
-`join=false` and a fixed group-owner intent of 7. Its device implementation
-ignores externally started groups unless its own activation is in progress.
-A separate application calling wpa_supplicant `GroupAdd` is therefore not an
-ordinary supported extension of our existing NetworkManager lease.
+Opening a radio requires an explicit Wi-Fi interface. An owned lease asks
+NetworkManager to stop managing just that interface, waits for NM's old
+supplicant interface to disappear, then creates its own. Other radios remain
+managed normally. Closing removes the owned interface before returning it to
+NM and restoring its previous connection. Mutation RPCs complete even when the
+caller cancels; the retained guard then cleans up. Daemon identities are pinned
+to unique bus names so restarted services cannot inherit old object-path owners.
+An external management/ownership change takes precedence during cleanup.
 
-ConnMan has a more complete high-level boundary: `RegisterPeerService` binds a
-service to the registering D-Bus owner and supports a `master` service requiring
-local group ownership; P2P technology scanning and `GetPeers` provide discovery;
-`Peer.Connect` and peer IPv4 properties provide association and actual local/remote
-addresses. ConnMan owns DHCP and supports in-game authorization through its agent
-API. This could reuse zbus and the existing IP lobby/controller without a custom
-DHCP server or privileged game process. Its peer/service interfaces are marked
-experimental and require qualification against the installed daemon.
+The group uses kernel-assigned IPv6 link-local addresses and the actual interface
+scope. It does not invent a DHCP server or guess a subnet. Disabled/unavailable
+IPv6 produces a visible failure. The first version admits peers in the lobby;
+logical lobby authority and physical group ownership are distinct.
 
-The selected architecture keeps NetworkManager as the primary owner. The new
-adapter uses its P2P discovery and `wifi-p2p` activation APIs through zbus. It
-shares the hotspot adapter's volatile profiles, bus-bound activation, serialized
-ownership, cancellation-safe RPC completion and restoration rules. Scans use a
-native ten-second timeout; this reader never calls global `StopFind`. Refresh
-rejects known active/activating devices and our owned connection operations,
-rather than replacing their search. Another application's simultaneous activity
-remains subject to the shared native API.
+**This is a native backend and diagnostic, not yet a Linux menu option.** Typical
+supplicant system-bus policy requires a privileged broker. Before enabling it in
+the desktop game, install a narrow permission service that owns the radio lease,
+authorizes a caller with polkit and restores NM when the client bus owner dies.
+An in-process Drop guard alone cannot clean up after SIGKILL. Do not run the game
+as root or loosen the system bus policy to work around this. No system policy or
+helper is installed by the probe. Windows still uses Services/ASP, so Windows–Linux
+native Direct interoperability remains separate work.
 
-A game lobby may exist before a physical group. Both endpoints participate in
-negotiation; the game's host need not become Wi-Fi group owner. IPv4 stays `auto`
-so NetworkManager chooses DHCP server/client configuration from the negotiated
-radio role. Local addresses are read from native IP configuration, not guessed
-from a standard subnet. Normal shutdown can explicitly await `Lease::close`;
-Drop remains the asynchronous best-effort fallback.
-
-The existing discovery prototype uses **Wi-Fi Direct Services (ASP/P2PS)**,
-matching our current Windows implementation. This is not a final cross-platform
-architecture decision; see the newer [investigation](windows-linux-nearby-wifi.md).
-Both discovery paths use
-`org.needformadness.casual.v{protocol}` and the same bounded `ServiceInfo` format:
-`nfm:` followed by unpadded URL-safe base64 of the validated postcard announcement.
-This ASCII envelope is necessary because the Linux native control API accepts a
-quoted UTF-8 C string; the previous raw Windows payload could contain NUL or
-non-UTF-8 bytes. No fallback for that unreleased raw format is retained. Shared
-golden tests check both the Windows buffer decoder and the native Linux ASP
-response layout, including malformed data and unrelated protocol versions.
-
-The Linux supplemental **discovery probe** uses the existing `wpactrl` library
-for control-socket requests. It registers only its own query/optional random-ID
-announcement, consumes bounded native ASP responses and withdraws those records
-on normal completion or failure. A private temporary socket directory isolates
-library clients. Registration requires explicit provisioning approval, so the
-probe never automatically accepts a session or creates a group. NetworkManager
-alone initiates the bounded physical scan. The tool's blocking requests remain
-in the standalone diagnostic process, outside the game/render/I/O executors.
-
-**Provisioning is an API integration gap, not just missing hardware testing.**
-Native `wpas_p2ps_prov_complete` may create the GO interface/group before emitting
-`P2PS-PROV-DONE`. NM's `supplicant_iface_group_started_cb` explicitly ignores a
-group started outside its activation. For client/new-group roles, upstream P2PS
-tests use `P2P_CONNECT ... p2ps ... join` or PIN-specific negotiation. NM currently
-uses `join=false` and does not expose the P2PS provisioning context. Calling its
-ordinary WPS-PBC profile after ASP provisioning is therefore not an established
-handoff. A permission helper does not resolve those missing lifecycle semantics.
-
-Completing this particular ASP design would need an explicit NM-supported
-handoff/adoption boundary, including existing-group enrollment. The newer
-investigation also identifies group-lifetime and basic-P2P enrollment concerns
-that replacing ASP alone would not resolve. No helper or NM fork is selected.
-Bluetooth-assisted ordinary Wi-Fi is already implemented on Linux and is the
-recommended first target for cross-platform expansion. Native Windows ASP
-session establishment still needs qualification; matching discovery metadata
-alone does not establish a session.
-
-Upstream wpa_supplicant system-bus policy restricts both calls and signals to
-root by default; distributions may differ. A desktop game cannot simply assume
-access. The supplemental interface may need a narrow privileged helper, while
-NetworkManager keeps association/IP/DHCP ownership. Do not run the game as root,
-change the user's network manager, or call external `GroupAdd` behind NM's back.
-No such helper or permission-policy change is installed by this implementation.
-The native control socket can likewise be missing or restricted. The probe does
-not change permissions, start another supplicant, switch network managers, or
-install a daemon. Unlike the NM bus-bound connection lease, supplemental ASP
-records are not automatically owned by a client lifetime: forced termination or
-a lost registration reply can leave a record until daemon cleanup/restart. That
-must be solved at a service ownership boundary before production integration.
-
-### Native link qualification probe
+Run the native diagnostic only in an authorized test environment:
 
 ```sh
 cargo run -p nfm-tools -- wifi-direct-probe examples/networking/wifi-direct-probe.toml
 ```
 
-The default config lists physical P2P device names/addresses. On two Linux machines,
-run that scan on both, then set each config's `peer` to the other device's P2P
-address and run on both again. NetworkManager handles native authorization and
-negotiation; radio concurrency limits may interrupt an existing Wi-Fi connection. The probe prints its actual local address and holds the connection
-for `hold_seconds`, then awaits its cleanup attempt. Let the bounded hold finish
-for explicit restoration; forceful termination only guarantees loss of the
-bus-bound temporary activation, not completion of restoration. This is a native
-link probe, not a game/lobby session or pre-association game-service browser.
-
-Private D-Bus service tests cover native method signatures, role-neutral profiles,
-IP reads, stale discovery, cancellation during activation, explicit cleanup,
-external changes and refusing to refresh an active device. They emulate the OS
-boundary, not radio negotiation. The actual probe was retried outside the cloud
-sandbox and failed because `/var/run/dbus/system_bus_socket` does not exist here.
-Physical formation, additional-player admission and permissions remain unqualified.
-
-To inspect ASP services independently, use the same tool with
-`examples/networking/wifi-direct-services-probe.toml`. Set `asp.control_socket`
-to the existing managed **interface** socket and `asp.protocol` to the game
-version; the optional `asp.advertise` table publishes diagnostic metadata. This
-mode cannot be combined with the earlier PBC `peer` activation. Its TOML report
-contains native advertising IDs, device addresses, status/configuration methods
-and decoded room announcements. It never connects to those announcements. Private
-Unix-socket tests verify native commands and resource cleanup, including partial
-setup failure. Windows–Linux service visibility and third-device admission still
-require actual radios; this cloud environment has neither radios nor system NM.
-
-Upstream references:
-
-- [NetworkManager Wi-Fi P2P API](https://github.com/NetworkManager/NetworkManager/blob/main/introspection/org.freedesktop.NetworkManager.Device.WifiP2P.xml)
-- [NetworkManager P2P activation/group handling](https://github.com/NetworkManager/NetworkManager/blob/main/src/core/devices/wifi/nm-device-wifi-p2p.c)
-- [NetworkManager supplicant peer negotiation](https://github.com/NetworkManager/NetworkManager/blob/main/src/core/supplicant/nm-supplicant-interface.c)
-- [NetworkManager WPS enrollment](https://github.com/NetworkManager/NetworkManager/blob/main/src/core/devices/wifi/nm-device-wifi.c)
-- [wpa_supplicant system-bus policy](https://github.com/latelee/hostapd/blob/master/wpa_supplicant/dbus/dbus-wpa_supplicant.conf)
-- [Native P2PS response encoding](https://github.com/greearb/hostap-ct/blob/master/wpa_supplicant/p2p_supplicant_sd.c) (`wpas_sd_p2ps_serv_response`)
-- [Native P2PS provisioning/group creation](https://github.com/greearb/hostap-ct/blob/master/wpa_supplicant/p2p_supplicant.c) (`wpas_p2ps_prov_complete`)
-- [Upstream P2PS scenarios](https://github.com/latelee/hostapd/blob/master/tests/hwsim/test_p2ps.py) (`p2ps_connect_pd`)
-- [ConnMan manager peer-service API](https://github.com/jku/connman/blob/master/doc/manager-api.txt)
-- [ConnMan peer/IP API](https://github.com/jku/connman/blob/master/doc/peer-api.txt)
-- [ConnMan peer authorization API](https://github.com/jku/connman/blob/master/doc/agent-api.txt)
+Set `interface`; use `host = true` for an autonomous group, or select a discovered
+peer and `mode = "join_existing"`. The host reopens native push-button enrollment
+after each native station authorization. The probe holds the native group, reports its
+scoped address and awaits cleanup. The opt-in [virtual-radio lab](../crates/nfm-nearby/tests/native_wifi_direct/README.md)
+exercises the actual daemons; ordinary unit tests cover ownership and cancellation
+with a private D-Bus service. Neither qualifies physical cross-OS hardware.
 
 ## Remaining platform adapters
 

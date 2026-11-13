@@ -84,14 +84,7 @@ struct Radio {
     advertisement: Option<(Option<nfm_nearby::direct::Advertisement>, bool)>,
 }
 fn bluetooth_help() -> &'static str {
-    #[cfg(target_os = "windows")]
-    {
-        "Windows only. Play over Bluetooth Classic. No Wi-Fi needed. Not compatible with Linux or macOS Bluetooth."
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        "Linux and macOS. Play over Bluetooth LE. No Wi-Fi needed. Not compatible with Windows Bluetooth."
-    }
+    "Windows, Linux and macOS. Play directly over Bluetooth LE. No Wi-Fi needed."
 }
 #[derive(Resource, Default)]
 pub(super) struct Nearby {

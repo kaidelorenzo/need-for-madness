@@ -22,31 +22,24 @@ docker run --rm --network none nfm-native-wifi-lab
 The daemon and wireless operations run only inside the guest. The VM has no
 external network interface and uses a disposable disk snapshot. The fixture's
 two participant radios use independent native supplicants; they are **not**
-instances of our Linux client adapter. The group owner is controlled by our
-actual Rust adapter through NetworkManager.
+instances of our Linux client adapter. The Rust adapter takes ownership of wlan0
+from NetworkManager, then performs native supplicant group operations directly.
 
-The lab verifies initial negotiation, a third participant admitted through an
-explicit native WPS operation, retention of the original participant, native IP
-lookup and normal Rust lease cleanup. It sends uniquely tagged Ethernet frames
-through the simulated wireless interfaces, including between clients. Ordinary
-IP sockets within this single guest namespace could shortcut through loopback,
-so these checks deliberately prove wireless frame delivery rather than claiming
-an end-to-end multiplayer UDP qualification.
+The lab forms an autonomous owner group, admits two participants sequentially,
+checks owner/client and client/client wireless frames, reads the Rust group's
+scoped link-local IPv6 endpoint, and verifies that closing removes the group and
+restores NetworkManager. It then tests the actual Rust client explicitly joining
+an already-running autonomous group, followed by the same cleanup checks.
 
-It then observes whether the Rust adapter can join an existing autonomous group
-with stock NetworkManager. Debian's NM 1.52.1/wpa_supplicant 2.10 timed out in the
-investigation, while a separate explicit native-join control succeeded. A
-nonzero probe result is accepted as this known observation only if NM records a
-`supplicant-timeout`; unrelated failures fail the lab. Future native improvements
-may report `SUPPORTED` instead.
+Station authorization after WPS/key exchange, rather than provisional membership, controls admission of the
+next participant. Successful registration disables the previous PBC window;
+opening a replacement before completion can silently close the new window.
 
-`NFM_NATIVE_LAB_RESULT=0` means the diagnostic scenarios completed with their
-controls. **It does not mean existing-group joining is supported**: read the
-`stock_nm_existing_group_join` observation. This is not enabled in ordinary Cargo
-tests or CI. Eight-device capacity, Windows interoperability, adapter-specific
-behavior, permissions for a normal desktop user and in-game UI remain separate
-qualification work.
+Ordinary IP sockets in this guest namespace can shortcut through loopback. The
+uniquely tagged Ethernet-frame checks prove wireless delivery; they do not claim
+an end-to-end multiplayer UDP qualification. `NFM_NATIVE_LAB_RESULT=0` means both
+native scenarios passed. This lab is opt-in, outside ordinary Cargo tests.
 
-No native-call interception or modified NetworkManager is included in this
-fixture. The separate argument-isolation experiment is described in
-[the investigation](../../../../docs/windows-linux-nearby-wifi.md).
+Physical radio capacity, Windows interoperability, normal desktop permissions and
+the Linux in-game permission broker/UI remain separate qualification/integration
+work. No modified NetworkManager or native-call interception is used.

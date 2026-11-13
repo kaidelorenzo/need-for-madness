@@ -1,11 +1,10 @@
-# Linux-only native NetworkManager link diagnostic. No game/lobby is started.
-# First run on both devices to list P2P device addresses.
-# Then set each device's peer to the other one's address and run on both again.
+# Linux native wpa_supplicant diagnostic; temporarily releases this radio from
+# NetworkManager, then restores it. Native system-bus permissions are required.
+interface = "wlan0"
+# Set host = true to form an autonomous group and admit clients.
+# host = true
+# Or select an observed P2P device address and explicitly join its group:
 # peer = "02:00:00:00:00:01"
-# Negotiate a new group; either peer may become the physical owner.
 mode = "negotiate"
-# join_existing is explicit but currently unsupported by NetworkManager's API.
-# Requesting it fails before discovery/activation, without guessing another mode.
 scan_seconds = 4
-# Keep a negotiated connection alive for inspection, then await cleanup.
 hold_seconds = 60

@@ -3,9 +3,10 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use std::io;
 
-pub mod asp;
+#[cfg(target_os = "linux")]
+pub mod linux;
 
-/// Shared native service name on Windows and Linux, including the game protocol.
+/// Windows ASP service name, including the game protocol.
 #[must_use]
 pub fn service_name(protocol: u8) -> String {
     format!("org.needformadness.casual.v{protocol}")
@@ -24,8 +25,7 @@ pub struct Advertisement {
     pub racing: bool,
 }
 impl Advertisement {
-    /// ASP service information must survive both `WinRT` buffers and Linux's
-    /// quoted UTF-8 control interface. Raw postcard can contain NUL and quotes.
+    /// Bounded ASCII service metadata for the Windows ASP advertiser.
     /// # Errors
     /// Rejects invalid advertisements and oversized service information.
     pub fn service_info(&self) -> io::Result<String> {

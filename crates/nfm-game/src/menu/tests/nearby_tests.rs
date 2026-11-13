@@ -143,10 +143,9 @@ fn nearby_host_choices_explain_connections_and_back_restores_initial_focus() {
     focus(&mut app, Intent::Menu(Action::HostBluetooth));
     app.update();
     assert!(tip(&mut app).contains("No Wi-Fi"));
-    #[cfg(target_os = "windows")]
-    assert!(tip(&mut app).contains("Windows only"));
-    #[cfg(not(target_os = "windows"))]
-    assert!(tip(&mut app).contains("Linux and macOS"));
+    for platform in ["Windows", "Linux", "macOS"] {
+        assert!(tip(&mut app).contains(platform));
+    }
     #[cfg(target_os = "linux")]
     {
         focus(&mut app, Intent::Menu(Action::HostHotspot));
@@ -221,7 +220,9 @@ fn native_nearby_menu_connects_and_back_cancels_without_address_entry() {
         .0
         .clone();
     assert!(compatibility.contains("No Wi-Fi"));
-    assert!(compatibility.contains("Not compatible"));
+    for platform in ["Windows", "Linux", "macOS"] {
+        assert!(compatibility.contains(platform));
+    }
     assert!(
         !browser
             .world()

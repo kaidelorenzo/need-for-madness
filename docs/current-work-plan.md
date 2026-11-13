@@ -1,3 +1,45 @@
+# Cross-platform Bluetooth and native Wi-Fi Direct
+
+- [x] Replace incompatible RFCOMM/L2CAP bearers with one BLE GATT protocol.
+- [x] Use library discovery/central writes and small safe native server adapters.
+- [x] Exercise minimum-MTU framing, duplex traffic, old-epoch rejection, bounded
+  ingress, native acknowledgement and restarted client identity.
+- [x] Replace NM P2P activation with direct wpa_supplicant group creation,
+  negotiation, explicit existing-group join and WPS enrollment.
+- [x] Keep NetworkManager for normal Wi-Fi/hotspot and other physical radios.
+- [x] Serialize handoff/cleanup, retain canceled mutations until native completion,
+  and pin daemon identities to avoid object-path reuse after restart.
+- [x] Complete native three-device and existing-group virtual-radio qualification.
+  Debian 13 / Linux 6.12 / NM 1.52.1 / wpa_supplicant 2.10: sequential enrollment,
+  wireless owner/client and client/client delivery, scoped IPv6, and NM restore pass.
+- [x] Linux native/tools tests, actual menu regressions, strict desktop API checks
+  and documentation. Branch push follows review.
+
+## New playtest reports
+
+- [ ] Reproduce road/rough-ground flicker on Majestic Duty (stage 19, Mighty
+  Eight's first NFM 2 race), using the actual track and original artwork.
+- [ ] Compare car-to-car launch response with Java at the authored rate and
+  120 Hz; distinguish discrete impulses, sustained lift and subsequent ground grip.
+
+## Remaining integration and hardware qualification
+
+- Install a narrow Linux permission broker using polkit and client bus-lifetime
+  ownership before enabling native Direct in the game menu. In-process Drop cannot
+  restore NetworkManager after SIGKILL. Do not run the desktop game as root.
+- Align Windows ASP with basic Wi-Fi Direct before claiming Windows–Linux Direct
+  interoperability.
+- Validate BLE permissions/pairing, simultaneous peripheral/central roles,
+  disconnections, latency, throughput and group capacity on physical desktops.
+- Mobile builds/native adapters remain separate work.
+
+---
+
+# Earlier work record
+
+Networking decisions below are historical; the current plan above supersedes them.
+Other pending gameplay and performance work remains recorded here.
+
 # Linux Wi-Fi Direct — NetworkManager first
 
 - [x] Show current cross-play limits in nearby host choices and game details.

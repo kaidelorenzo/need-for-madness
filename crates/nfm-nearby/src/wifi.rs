@@ -1,6 +1,5 @@
-//! `NetworkManager` owns temporary Wi-Fi/P2P links and IP configuration. A dedicated D-Bus connection
+//! `NetworkManager` owns temporary Wi-Fi links and IP configuration. A dedicated D-Bus connection
 //! binds each volatile profile's lifetime to this operation, never a saved profile.
-pub mod p2p;
 use crate::bootstrap::Credentials;
 use std::{
     collections::BTreeMap,
@@ -13,7 +12,6 @@ use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy, Variant};
 const SERVICE: &str = "org.freedesktop.NetworkManager";
 const ROOT: &str = "/org/freedesktop/NetworkManager";
 const WIFI_DEVICE: u32 = 2;
-const P2P_DEVICE: u32 = 30;
 type Settings = BTreeMap<String, BTreeMap<String, Variant<'static>>>;
 fn failure(error: impl std::error::Error + Send + Sync + 'static) -> io::Error {
     io::Error::other(error)
@@ -34,9 +32,8 @@ async fn proxy<'a>(
 }
 enum Target {
     Wireless { host: bool },
-    P2p(OwnedObjectPath),
 }
-fn ownership() -> Arc<futures::lock::Mutex<()>> {
+pub(crate) fn ownership() -> Arc<futures::lock::Mutex<()>> {
     static SETUP: OnceLock<Arc<futures::lock::Mutex<()>>> = OnceLock::new();
     SETUP
         .get_or_init(|| Arc::new(futures::lock::Mutex::new(())))
@@ -71,10 +68,7 @@ impl Owner {
         let manager = proxy(&bus, ROOT, SERVICE).await?;
         let devices: Vec<OwnedObjectPath> =
             manager.call("GetDevices", &()).await.map_err(failure)?;
-        let expected_type = match &target {
-            Target::Wireless { .. } => WIFI_DEVICE,
-            Target::P2p(_) => P2P_DEVICE,
-        };
+        let expected_type = WIFI_DEVICE;
         let mut chosen = None;
         for path in devices {
             let device =
@@ -85,9 +79,6 @@ impl Owner {
                 .map_err(failure)?
                 != expected_type
             {
-                continue;
-            }
-            if matches!(&target, Target::P2p(selected) if selected != &path) {
                 continue;
             }
             if matches!(target, Target::Wireless { host: true }) {
@@ -146,10 +137,7 @@ impl Owner {
             device,
             active: None,
             previous,
-            activation_timeout: match target {
-                Target::Wireless { .. } => Duration::from_secs(20),
-                Target::P2p(_) => Duration::from_secs(90),
-            },
+            activation_timeout: Duration::from_secs(20),
             _ownership: ownership,
         })
     }

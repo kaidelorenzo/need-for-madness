@@ -1,5 +1,12 @@
 # Windows–Linux nearby Wi-Fi investigation
 
+Decision updated 2026-11-13: Bluetooth now uses a common BLE GATT bearer across
+Windows, Linux and macOS. Linux Wi-Fi Direct uses a directly owned wpa_supplicant
+backend, with NetworkManager handing off only the selected radio. NetworkManager
+remains the normal Wi-Fi/hotspot backend. A normal-user permission broker, Linux
+menu integration and Windows basic-P2P alignment remain pending. The experiments
+below explain that decision.
+
 Checked 2026-11-13 against the upstream revisions linked below, followed by real
 Linux-stack experiments with three virtual radios. This is not physical-radio
 or Windows–Linux interoperability qualification. Mock service tests alone do not
@@ -152,11 +159,10 @@ existing honest mode label instead of calling every path native Wi-Fi Direct.
 Windows' access-point mode here provides local application connectivity; it is
 not a requirement for internet sharing or enabling Windows Mobile Hotspot.
 
-GATT is a proposed common setup transport because Windows' public APIs do not
-provide the Linux LE L2CAP interface used by our existing Bluetooth implementation.
-Microsoft provides a native GATT client/server sample. Windows support and the
-Linux GATT setup service still need implementation; the existing Linux L2CAP
-bootstrap is not already interoperable with them.
+GATT is now the common setup and Bluetooth-only bearer. Windows does not expose
+the Linux/macOS LE L2CAP stream API. All desktop adapters instead share a GATT
+service and acknowledged writes, using `bluest` for central operations and small
+native servers. Physical cross-platform qualification remains.
 
 BLE discovery publishes room identity and status, not Wi-Fi credentials. Exchange
 ephemeral credentials and the endpoint only over an approved encrypted setup
@@ -194,15 +200,11 @@ Linux virtual radios can exercise the Linux stack; cross-OS and driver behavior
 still require physical qualification later. Mocks can test our sequencing and
 cleanup, but cannot prove absent OS features or radio forwarding capabilities.
 
-If native P2P groups on both platforms, without Bluetooth, remain the chosen
-route, the first concrete NM proposal should expose existing-group join mode and
-test it against initial negotiation, rather than replace its connection machinery.
-Enrollment/discovery permissions still need a supportable boundary. The reduced
-requirements do not require arbitrary group-membership migration or an autonomous
-Linux GO before the first participant arrives. No NM extension or replacement
-backend has been selected or installed.
-The earlier helper-versus-patched-NM question was premature and is superseded by
-this investigation; no adapter takeover is authorized merely by this document.
+The new Linux implementation uses a separate owned wpa_supplicant interface:
+NetworkManager releases only the selected radio, and regains it after native
+teardown. It does not inject an unsupported NM profile setting or intercept NM's
+native calls. See the current [backend description](local-casual-networking.md#linux-wi-fi-direct-backend)
+for ownership, permission and remaining integration limits.
 
 ## Sources
 

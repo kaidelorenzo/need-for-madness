@@ -46,7 +46,9 @@ result=$?
 echo "NFM_NATIVE_LAB_RESULT=$result"
 if [ "$result" -ne 0 ]; then
     tail -n 40 /run/nm.log
-    tail -n 20 /run/wpa-nm.log
+    tail -n 35 /run/wpa-nm.log
+    tail -n 25 /run/peer1.log
+    cat /run/probe-report.toml /run/probe-error.log
 fi
 sync
 /bin/busybox poweroff -f
