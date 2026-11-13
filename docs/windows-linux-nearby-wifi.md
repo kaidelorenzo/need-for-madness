@@ -1,20 +1,90 @@
 # Windows–Linux nearby Wi-Fi investigation
 
-Checked 2026-11-13 against the upstream revisions linked below. These findings
-come from API documentation and source inspection, not radio interoperability
-tests. The existing adapters' simulated-service tests do not qualify these paths.
+Checked 2026-11-13 against the upstream revisions linked below, followed by real
+Linux-stack experiments with three virtual radios. This is not physical-radio
+or Windows–Linux interoperability qualification. Mock service tests alone do not
+qualify these paths.
 
 ## Requirements
 
 Create or join an offline game from inside the application; no router or manual
-network-settings workflow. A room should admit the normal eight participants,
-including later arrivals, without renegotiating away existing connections. The
-network's lifetime must be explicit. The logical lobby host is separate from the
-physical network owner. Native permission/consent prompts are acceptable.
+network-settings workflow. The initial target is simple local group play:
+
+- Form the group and admit participants in the lobby, before starting the race.
+- Lock the participant list for the race; mid-race arrivals and new spectators
+  can wait for a later lobby.
+- Keep the same group through the race and restarts. Re-forming it between races
+  is acceptable when membership changes.
+- A disconnect does not require seamless radio-network migration. Continue only
+  if the carrier and game session can support the remaining group; otherwise
+  report the loss and return to discovery/group setup.
+- Accept that losing the physical owner, or NM's selected peer, can require
+  re-forming the group. Logical lobby-host transfer does not migrate the radio.
+
+The target remains up to eight participants, subject to native hardware limits.
+Native permission/consent prompts are acceptable. These reduced requirements
+apply to the proposed radio-group lifecycle, rather than removing existing LAN
+or server-room joining/spectating features.
 
 The standard specifies capabilities that particular OS APIs and drivers may not
 expose. An eight-player game limit is not proof that a Wi-Fi adapter supports eight
 associated devices or forwarding between all of them.
+
+## Native Linux results under the reduced requirements
+
+An isolated QEMU/TCG guest ran Debian's Linux 6.12.116, NetworkManager 1.52.1 and
+wpa_supplicant 2.10 with three `mac80211_hwsim` radios. The guest had no external
+network interface. This works even though the cloud host cannot load radio
+modules: software emulation provides a separate kernel with its own modules.
+
+| Scenario | Observation |
+| --- | --- |
+| Actual Rust probe forms a new group through NM | Activated, became GO and read its real native IP configuration |
+| A third participant joins through explicit native WPS enrollment | Both original and new participants remained associated; NM stayed active |
+| Wireless delivery between owner and clients, and client to client | Passed using uniquely tagged Ethernet frames through the radio interfaces |
+| Rust probe exits normally | NM-owned activation was withdrawn and native lease cleanup completed |
+| Stock NM joins an already-running autonomous group | Activation failed at the daemon's approximately 45-second supplicant timeout |
+| Explicit native join against the same running group | Association and wireless delivery succeeded |
+| Controlled experiment changes only NM's native `Connect.join` argument to true | NM became a client, obtained DHCP configuration and exchanged frames with the GO and another client |
+
+The last experiment used temporary call instrumentation confined to the guest,
+preserving NM's real activation/IP/state machinery. **It is not a shipping
+workaround, an app configuration setting, or an upstream fix already installed.**
+It isolates a missing connection-mode choice. Always forcing `join=true` would
+be wrong for initial negotiation; an eventual NM API must distinguish forming a
+group from joining one. Current upstream NM still hard-codes false.
+
+The controlled call kept the peer path, WPS method `pbc`, `persistent=false`,
+group-owner intent 7, completion callback and cancellation arguments unchanged.
+Only `Connect`'s `join` boolean changed. A supported implementation would need
+an actual NM profile/API property, validation, daemon forwarding and tests for
+both modes. Merely inserting an unknown property into our Rust profile cannot
+enable it on today's daemon.
+
+The newer native `auto_join` option is not a universal shortcut either: this
+guest's wpa_supplicant 2.10 rejected that D-Bus argument. The supported explicit
+`join` argument succeeded. Version and native API support must be checked before
+proposing an upstream change.
+
+The owner-side enrollment test used a separate native WPS command; it does not
+prove NM exposes an additional-client admission method. A narrow discovery/WPS
+supplement is worth investigating under fixed membership, without assuming it
+must own association, DHCP or the adapter. Normal-user permission/ownership
+checks for such a supplement remain unresolved.
+
+[Reusable stock-stack lab](../crates/nfm-nearby/tests/native_wifi_direct/README.md)
+exercises the actual Rust probe, group formation, third-participant enrollment,
+frame delivery, cleanup, and the stock-join/explicit-join comparison. It includes
+no call instrumentation or modified daemon. Raw participant supplicants are
+test controls, not already-complete instances of the game client. Same-namespace
+IP sockets could bypass the radios through loopback, so the wireless checks
+deliberately use Ethernet frames and do not claim end-to-end game UDP testing.
+
+These results narrow the outstanding native work: existing-group join selection,
+incoming discovery/admission, and permissions. Fixed membership makes the selected
+peer lifetime restriction acceptable for the first version, provided loss is
+reported and group re-creation is explicit. Three radios do not qualify eight
+devices, Windows interoperability or physical driver behavior.
 
 ## What existing implementations establish
 
@@ -64,7 +134,10 @@ Offline LAN discovery is useful but does not establish routerless network creati
 
 ## Recommended deployable route
 
-Extend the existing **Wi-Fi via Bluetooth** mode across Windows and Linux first:
+For deployment on unmodified OS networking stacks, extending the existing
+**Wi-Fi via Bluetooth** mode remains the clearest fallback. The virtual-radio
+results make native P2P a narrower investigation than the earlier suggestion of
+adapter takeover, but do not expose the missing NM join setting to applications:
 
 | Operation | Windows | Linux |
 | --- | --- | --- |
@@ -112,17 +185,22 @@ Keep it a separate investigation. Basic Windows APIs are the right candidate
 for removing our unnecessary ASP connection dependency, but do not replace the
 working Windows path on the strength of a two-device API comparison alone.
 
-The prerequisite proof is: form a group, admit a third participant, remove the
-first client while keeping the group alive, and join another participant. Check
-both Linux and Windows as owner, actual peer-to-peer traffic and native teardown.
+For the simplified first version, the prerequisite proof is: form a group, admit
+a third participant in the lobby, exchange game traffic, and preserve the group
+through a race/restart. Removing the first client while keeping the group alive
+and admitting replacements is deferred; a clean failure/re-form flow suffices.
+Check both Linux and Windows as owner, peer-to-peer traffic and native teardown.
 Linux virtual radios can exercise the Linux stack; cross-OS and driver behavior
 still require physical qualification later. Mocks can test our sequencing and
 cleanup, but cannot prove absent OS features or radio forwarding capabilities.
 
-If native P2P groups on both platforms, without Bluetooth, remain a hard
-requirement, we need a supported solution for NM's hosting, enrollment and group
-lifetime controls. Possible work includes an upstream NM extension or a separate
-backend with explicit adapter ownership. Neither is selected or implemented.
+If native P2P groups on both platforms, without Bluetooth, remain the chosen
+route, the first concrete NM proposal should expose existing-group join mode and
+test it against initial negotiation, rather than replace its connection machinery.
+Enrollment/discovery permissions still need a supportable boundary. The reduced
+requirements do not require arbitrary group-membership migration or an autonomous
+Linux GO before the first participant arrives. No NM extension or replacement
+backend has been selected or installed.
 The earlier helper-versus-patched-NM question was premature and is superseded by
 this investigation; no adapter takeover is authorized merely by this document.
 

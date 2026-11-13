@@ -1,5 +1,22 @@
 # Linux Wi-Fi Direct — NetworkManager first
 
+- [x] Narrow the first radio-group version to lobby-time enrollment and a fixed
+  participant list through the race; group re-creation after loss is acceptable.
+- [x] Boot an isolated software-emulated guest with three virtual radios; exercise
+  the actual Rust adapter against real NM/wpa_supplicant, not mocked services.
+- [x] Verify initial formation, explicit third-participant admission, wireless
+  owner/client and client/client delivery, native IP reads and lease cleanup.
+- [x] Reproduce stock NM's existing-group join timeout and isolate the native
+  `join=true` argument in a guest-only experiment. Do not ship interception.
+- [x] Save and run the opt-in, unprivileged Docker/QEMU native lab end to end.
+  Stock formation, wireless-frame and cleanup controls pass; existing-group join
+  is explicitly reported unsupported, with a successful native-join control.
+- [ ] Resolve the application's supported existing-group join boundary. A public
+  NM join-mode setting is missing; the demonstrated native argument is not an
+  application setting or a deployed OS fix.
+- [ ] Investigate narrow discovery/WPS admission permissions while leaving NM in
+  charge of association and IP. Fixed membership defers arbitrary leave/migrate.
+
 - [x] Research Microsoft's basic Wi-Fi Direct sample, GNOME's NM implementation
   and current upstream NM/supplicant group enrollment/lifetime behavior.
 - [x] Record source-backed findings and correct the implication that removing
@@ -11,6 +28,11 @@
 adapter-ownership helper or patched NetworkManager has been selected. Remaining
 ASP items below describe that prototype's gaps, not an approved requirement to
 build a custom network-management stack.
+
+The opt-in [native Linux lab](../crates/nfm-nearby/tests/native_wifi_direct/README.md)
+preserves the stock-stack experiment. Its participant controls use independent
+native supplicants; they do not qualify eight full game clients, cross-OS radio
+behavior, normal-user permissions or the still-missing in-game Linux Direct UI.
 
 - [x] Align Windows/Linux native ASP service names and bounded ASCII ServiceInfo;
   no raw-binary compatibility path for the unreleased Windows announcement.
