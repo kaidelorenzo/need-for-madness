@@ -1,3 +1,20 @@
+# Linux Wi-Fi Direct
+
+- [x] Check NetworkManager and wpa_supplicant hosting, discovery and group ownership.
+- [x] Check a high-level alternative: ConnMan peer services, authorization and IP leases.
+- [ ] Resolve backend scope: ordinary NetworkManager desktops versus an optional
+  ConnMan-only implementation. No network-manager switch is part of game setup.
+- [ ] Implement the selected adapter using native/library-owned group/IP lifecycle.
+- [ ] Integrate hosting, browsing, join/spectate, progress and cancellation with
+  the shared nearby UI and IP lobby. Qualify multi-client group ownership.
+- [ ] Test native API boundaries and lifecycle, then qualify physical radios;
+  explicitly document Windows discovery-protocol interoperability.
+
+[Research and upstream sources](local-casual-networking.md#linux-wi-fi-direct-backend-investigation).
+No Linux Wi-Fi Direct feature or unavailable-backend button has been added.
+
+---
+
 # Nearby UI and windowed spike profiling
 
 - [x] Separate the nearby browser from connection choices for hosting.

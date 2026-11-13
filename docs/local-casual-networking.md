@@ -175,6 +175,49 @@ The Windows adapter is checked against `x86_64-pc-windows-gnu`. The macOS Rust A
 check uses `DOCS_RS=1` to skip the vendor Swift build on Linux; it is explicitly
 **not** a native macOS build/link or hardware test.
 
+## Linux Wi-Fi Direct backend investigation
+
+Checked 2026-11-13. Linux Wi-Fi Direct is not implemented yet. The current
+Bluetooth-assisted NetworkManager hotspot is an ordinary AP, not Wi-Fi Direct.
+
+NetworkManager exposes `Device.WifiP2P.StartFind`, `StopFind`, peers and activation
+of a `wifi-p2p` connection against a specified peer. That is useful peer-connection
+support, but does not expose standalone group hosting or P2P service registration
+for our browser. Its current supplicant adapter starts peer negotiation with
+`join=false` and a fixed group-owner intent of 7. Its device implementation
+ignores externally started groups unless its own activation is in progress.
+A separate application calling wpa_supplicant `GroupAdd` is therefore not an
+ordinary supported extension of our existing NetworkManager lease.
+
+ConnMan has a more complete high-level boundary: `RegisterPeerService` binds a
+service to the registering D-Bus owner and supports a `master` service requiring
+local group ownership; P2P technology scanning and `GetPeers` provide discovery;
+`Peer.Connect` and peer IPv4 properties provide association and actual local/remote
+addresses. ConnMan owns DHCP and supports in-game authorization through its agent
+API. This could reuse zbus and the existing IP lobby/controller without a custom
+DHCP server or privileged game process. Its peer/service interfaces are marked
+experimental and require qualification against the installed daemon.
+
+A ConnMan-only backend would not enable Wi-Fi Direct on an ordinary GNOME system
+using NetworkManager. Replacing the user's network manager is outside game setup;
+we must not start competing managers over the same radio. Supporting normal
+NetworkManager desktops needs a separate supported system integration rather than
+assuming that the hotspot lease can be reused unchanged. Backend scope must be
+chosen before implementing this path. Do not present either option as implemented.
+
+Linux UPnP/Bonjour P2P discovery also does not automatically interoperate with the
+Windows Wi-Fi Direct Services/ASP discovery path. Cross-platform wireless joining
+requires a deliberately shared discovery/setup protocol and physical testing.
+
+Upstream references:
+
+- [NetworkManager Wi-Fi P2P API](https://github.com/NetworkManager/NetworkManager/blob/main/introspection/org.freedesktop.NetworkManager.Device.WifiP2P.xml)
+- [NetworkManager P2P activation/group handling](https://github.com/NetworkManager/NetworkManager/blob/main/src/core/devices/wifi/nm-device-wifi-p2p.c)
+- [NetworkManager supplicant peer negotiation](https://github.com/NetworkManager/NetworkManager/blob/main/src/core/supplicant/nm-supplicant-interface.c)
+- [ConnMan manager peer-service API](https://github.com/jku/connman/blob/master/doc/manager-api.txt)
+- [ConnMan peer/IP API](https://github.com/jku/connman/blob/master/doc/peer-api.txt)
+- [ConnMan peer authorization API](https://github.com/jku/connman/blob/master/doc/agent-api.txt)
+
 ## Remaining platform adapters
 
 - Windows/macOS Bluetooth discovery/data adapters and native hotspot association.
