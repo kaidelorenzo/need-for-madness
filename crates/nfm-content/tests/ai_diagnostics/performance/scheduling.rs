@@ -22,6 +22,7 @@ struct Started {
     thread: std::thread::ThreadId,
     source_tick: Option<u64>,
     player: Option<u64>,
+    ready: Option<bool>,
     steps: u64,
     walls: u64,
     materials: u64,
@@ -54,6 +55,11 @@ impl tracing::field::Visit for Started {
             "walls" => self.walls = value,
             "materials" => self.materials = value,
             _ => {}
+        }
+    }
+    fn record_bool(&mut self, field: &tracing::field::Field, value: bool) {
+        if field.name() == "ready" {
+            self.ready = Some(value);
         }
     }
     fn record_debug(&mut self, _: &tracing::field::Field, _: &dyn std::fmt::Debug) {}
@@ -89,6 +95,7 @@ impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Work {
             thread: std::thread::current().id(),
             source_tick: None,
             player: None,
+            ready: None,
             steps: 0,
             walls: 0,
             materials: 0,
@@ -129,8 +136,10 @@ impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Work {
             "steering_feedback" if live => "live_steering_per_car",
             "ai_plan" => "background_plan_per_car",
             "planning_source" => "source_capture",
+            phase @ ("planning_snapshot" | "planning_digest" | "planning_observations") => phase,
             "physics_drive" => "physics_drive",
             "physics_collide" => "physics_collide",
+            "planning_application" if started.ready == Some(true) => "application_collect",
             "planning_application" => "application_wait",
             "ground_route" => "route_search",
             "clearance" => "contact_clearance",
@@ -174,6 +183,9 @@ fn subscriber(work: Work) -> impl tracing::Subscriber {
                     | "steering_feedback"
                     | "ai_plan"
                     | "planning_source"
+                    | "planning_snapshot"
+                    | "planning_digest"
+                    | "planning_observations"
                     | "physics_drive"
                     | "physics_collide"
                     | "planning_application"
@@ -186,6 +198,21 @@ fn subscriber(work: Work) -> impl tracing::Subscriber {
                     | "clearance_safety"
             )
     })))
+}
+
+#[test]
+fn completed_planning_result_collection_is_not_reported_as_waiting() {
+    let work = Work::default();
+    tracing::subscriber::with_default(subscriber(work.clone()), || {
+        for ready in [false, true] {
+            let _span =
+                tracing::trace_span!(target: "nfm_sim::ai::search", "planning_application", ready)
+                    .entered();
+        }
+    });
+    let samples = work.0.lock().unwrap();
+    assert_eq!(samples.phases["application_collect"].len(), 1);
+    assert_eq!(samples.phases["application_wait"].len(), 1);
 }
 
 #[test]

@@ -14,7 +14,7 @@ struct CapturedTick {
     control: Option<Duration>,
     control_cpu: Option<Duration>,
     resources: Option<Counters>,
-    phases: Option<[Option<StageTiming>; 7]>,
+    phases: Option<[Option<StageTiming>; PHASES.len()]>,
 }
 
 #[derive(Clone, Copy)]
@@ -35,13 +35,24 @@ struct Sampling {
 // a growing history or a mutex shared with background planners. Per-car work and
 // candidate histories are collected only on the later replays.
 #[derive(Clone, Default)]
-struct StageClock(Arc<Mutex<[Option<StageTiming>; 7]>>);
+struct StageClock(Arc<Mutex<[Option<StageTiming>; PHASES.len()]>>);
 #[derive(Clone, Copy)]
 struct StageTiming {
     wall: Duration,
     cpu: Option<Duration>,
+    ready: Option<bool>,
 }
-const PHASES: [&str; 7] = [
+#[derive(Default)]
+struct Readiness(Option<bool>);
+impl tracing::field::Visit for Readiness {
+    fn record_bool(&mut self, field: &tracing::field::Field, value: bool) {
+        if field.name() == "ready" {
+            self.0 = Some(value);
+        }
+    }
+    fn record_debug(&mut self, _: &tracing::field::Field, _: &dyn std::fmt::Debug) {}
+}
+const PHASES: [&str; 10] = [
     "ai_control",
     "planning_application",
     "planning_source",
@@ -49,12 +60,25 @@ const PHASES: [&str; 7] = [
     "physics_collide",
     "ai_think",
     "ai_sense",
+    "planning_snapshot",
+    "planning_digest",
+    "planning_observations",
 ];
 struct StageStarted {
     wall: Instant,
     cpu: Option<Duration>,
 }
 impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> Layer<S> for StageClock {
+    fn on_new_span(
+        &self,
+        attrs: &tracing::span::Attributes<'_>,
+        id: &tracing::span::Id,
+        ctx: Context<'_, S>,
+    ) {
+        let mut readiness = Readiness::default();
+        attrs.record(&mut readiness);
+        ctx.span(id).unwrap().extensions_mut().insert(readiness);
+    }
     fn on_enter(&self, id: &tracing::span::Id, ctx: Context<'_, S>) {
         ctx.span(id).unwrap().extensions_mut().insert(StageStarted {
             wall: Instant::now(),
@@ -73,7 +97,8 @@ impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> Layer<S> for StageClock {
             .iter()
             .position(|name| *name == span.metadata().name())
             .unwrap();
-        self.0.lock().unwrap()[index] = Some(StageTiming { wall, cpu });
+        let ready = extensions.get::<Readiness>().and_then(|r| r.0);
+        self.0.lock().unwrap()[index] = Some(StageTiming { wall, cpu, ready });
     }
 }
 
@@ -98,6 +123,20 @@ fn control_timing_finishes_on_exit_even_if_the_span_is_retained() {
             "retaining the span must not extend its measured execution"
         );
         drop(span);
+    });
+}
+
+#[test]
+fn planning_capture_distinguishes_waiting_from_ready_result_collection() {
+    let clock = StageClock::default();
+    tracing::subscriber::with_default(stage_subscriber(clock.clone()), || {
+        for ready in [false, true] {
+            let span =
+                tracing::trace_span!(target: "nfm_sim::ai::search", "planning_application", ready);
+            let entered = span.enter();
+            drop(entered);
+            assert_eq!(clock.0.lock().unwrap()[1].unwrap().ready, Some(ready));
+        }
     });
 }
 
@@ -182,7 +221,7 @@ fn capture_outliers(config: Sampling) {
             let snapshot_started = Instant::now();
             let before = sim.snapshot();
             snapshot_times.push(snapshot_started.elapsed());
-            *clock.0.lock().unwrap() = [None; 7];
+            *clock.0.lock().unwrap() = [None; PHASES.len()];
             let probe_started = Instant::now();
             let resources_before = config.resources.then(Counters::read).flatten();
             let probe_before = probe_started.elapsed();
@@ -299,9 +338,10 @@ fn report_capture(
         for (name, timing) in PHASES.into_iter().zip(phases) {
             if let Some(timing) = timing {
                 println!(
-                    "ORIGINAL_PHASE stage={stage} frame={frame} kind={kind} phase={name} wall_ms={:.4} cpu_ms={:?}",
+                    "ORIGINAL_PHASE stage={stage} frame={frame} kind={kind} phase={name} wall_ms={:.4} cpu_ms={:?} ready={:?}",
                     timing.wall.as_secs_f64() * 1000.0,
-                    timing.cpu.map(|cpu| cpu.as_secs_f64() * 1000.0)
+                    timing.cpu.map(|cpu| cpu.as_secs_f64() * 1000.0),
+                    timing.ready
                 );
             }
         }

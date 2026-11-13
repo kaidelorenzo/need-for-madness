@@ -11,6 +11,22 @@
 - [ ] Reproduce Java's full destruction animation if presentation needs it;
   ordinary per-panel wear remains a deformation-derived approximation.
 
+## Nearby implementation work
+
+- [x] LAN DNS-SD browser/advertiser integrated with public casual lobby lifecycle,
+  privacy, IPv4/IPv6 scopes, address fallback and in-game join/spectate navigation.
+- [ ] Bluetooth adapter: qualified peripheral+central roles, cancellation and
+  permission errors; determine whether discovery-only or BLE-only racing is required.
+- [ ] Wi-Fi Direct/native network setup: temporary owned connections and cleanup,
+  first Windows/Linux, with Android/iOS integration tracked explicitly.
+- [ ] Apple Multipeer native session adapter with bounded messages and no changes
+  to deterministic physics; compile/check against the actual Apple target.
+- [ ] Shared nearby transport/lobby integration where a native session has no IP
+  socket; do not disguise native peers as fake network addresses.
+- [ ] Physical Windows/Linux/Apple and mobile interoperability qualification.
+- [x] Spike follow-up: compare original captures with and without internal tracing,
+  separate late batch readiness from computation, and preserve exact state replay.
+
 ## Nearby offline casual networking
 
 - [x] Clarify scope: nearby devices without internet or an existing router.
@@ -137,6 +153,11 @@ See [spike attribution](ai-testing.md#contact-proof-spike-attribution-behavior-p
   lookup; preserve complete replay results and boundary/tie behavior.
 - [x] Capture a three-stage inventory with original scoped stage clocks, Linux
   task counters and exact replays, alongside an untraced sampling control.
+- [x] Separate ready-result collection from actual application waits; split source
+  preparation into snapshot, digest and observation-copy intervals. Capture again
+  without overlapping builds/tests and retain the per-case replay measurements.
+- [ ] Cover the remaining dispatch/ECS gaps and reproduce simulation-worker queue
+  saturation under concurrent game fixtures without weakening backpressure.
 - [ ] Identify the instruction-level cause of nonrepeatable tails. Original
   costs move between perception, control, physics and unmeasured work; replaying
   a state does not recreate job readiness, allocation or host scheduling.

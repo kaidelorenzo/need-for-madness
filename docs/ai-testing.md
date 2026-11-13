@@ -2149,3 +2149,46 @@ on the same workload. The older CPU profile also predates the previous planar
 constant hoist, so total-process CPU differences cannot be attributed only to
 this change. Production vehicle integration remains the largest sampled function;
 worker/host scheduling outliers remain separate from repeatable query costs.
+
+
+## Planning readiness and original spike follow-up, 2026-11-13
+
+The [original/replay records](measurements/ai-nearby-tail-inventory-2026-11-13.csv)
+contain three paced one-minute captures, three retained wall/CPU cases per stage
+and nine replays per case. A separate one-minute Stage 17 capture disables
+per-system tracing. These final captures did not overlap game tests or builds.
+The cloud has a four-CPU cgroup quota across five visible CPUs; these measurements
+are investigation data, not a target-device frame-time guarantee.
+
+Original stage clocks now retain the existing `ready` attribute. Ready-result
+collection is reported separately from waits. Source preparation has nested
+snapshot-copy, state-digest and observation-copy intervals; nested times must not
+be summed with their inclusive parent. Only diagnostics changed, not planning
+cadence, decisions, inputs, physics or snapshot contents.
+
+Findings:
+
+- The largest traced ticks were 22.11/12.58/19.58 ms on stages 7/17/26. Stage 7's
+  slow physics interval replayed at 0.052 ms median and 0.107 ms maximum. The slow
+  instruction path is not established merely by naming the original interval.
+- Two source-preparation spikes concentrate in hashing: 3.66/3.98 ms, versus
+  snapshot copies around 0.007/0.009 ms. Digest replay medians are 0.064/0.068 ms;
+  one replay still reaches 1.84 ms. This is not evidence of a consistently costly
+  frozen state, nor proof that all tails are tracing overhead.
+- Stage 26's largest original tick spends less than 1 ms in all measured top-level
+  intervals combined. Its plan was ready; collection took 0.009 ms. Cover dispatch
+  and ECS/cleanup gaps before attributing that tick to planner waiting.
+- Without internal tracing, the worst Stage 17 tick is 10.97 ms. Its replay median
+  is 3.28 ms and maximum 5.34 ms. Snapshot replay preserves results, but does not
+  recreate the original executor, allocator and scheduling history.
+
+All original/replay state checks pass. Final stage digests remain
+`4e13abddf331ca2e` / `f898fb9bc0cfdee9` / `f5045100c96039a6`, matching the earlier
+runs. The two new readiness-label tests and existing scheduling diagnostics pass.
+No speculative runtime tuning was added to hide these tails.
+
+Separately, a four-thread game test run overloaded simulation input queues in
+four multi-client race/spectator fixtures. The full serial run passes all 303
+active game tests. This is a scheduling/load-sensitivity lead, not evidence that
+LAN discovery causes the same failure in a single running client. Preserve the
+bounded-queue failure and investigate contention before changing queue capacity.

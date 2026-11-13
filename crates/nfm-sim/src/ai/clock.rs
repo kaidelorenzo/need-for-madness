@@ -243,7 +243,11 @@ fn launch_at(world: &mut World, initial: bool) {
     let capture_span =
         tracing::trace_span!(target: super::diagnostics::TARGET, "planning_source").entered();
     let entities: Vec<_> = entities.into_iter().map(|(_, entity)| entity).collect();
-    let state = Simulation::capture(world, &entities);
+    let state = {
+        let _span =
+            tracing::trace_span!(target: super::diagnostics::TARGET, "planning_snapshot").entered();
+        Simulation::capture(world, &entities)
+    };
     let clock = world.resource::<PlanningClock>();
     let apply_at = frame.saturating_add(if initial {
         0
@@ -256,7 +260,12 @@ fn launch_at(world: &mut World, initial: bool) {
     let timing = world.resource::<FixedStep>().0;
     let hz = world.resource::<TickRate>().0;
     let mut key = crate::digest::Digest::new();
-    key.u64(state.digest());
+    let state_digest = {
+        let _span =
+            tracing::trace_span!(target: super::diagnostics::TARGET, "planning_digest").entered();
+        state.digest()
+    };
+    key.u64(state_digest);
     let inputs = world.resource::<crate::race::Controls>().0.clone();
     for input in &inputs {
         key.byte(input.bits());
@@ -271,12 +280,18 @@ fn launch_at(world: &mut World, initial: bool) {
         crate::legacy_physics::WheelRotation::Compression => 0,
         crate::legacy_physics::WheelRotation::CompressionWithStretch => 1,
     });
+    let observations = {
+        let _span =
+            tracing::trace_span!(target: super::diagnostics::TARGET, "planning_observations")
+                .entered();
+        world.resource::<Perception>().0.clone().into()
+    };
     let source = Arc::new(Source {
         key: key.finish(),
         apply_at,
         elapsed,
         state,
-        observations: world.resource::<Perception>().0.clone().into(),
+        observations,
         inputs: inputs.into(),
         timing,
         hz,
