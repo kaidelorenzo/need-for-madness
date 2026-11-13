@@ -1,5 +1,6 @@
-//! A 10-byte payload plus a 128-bit Service Data AD and flags fits legacy BLE.
+//! A shared 128-bit service advertisement and compact local-name scan response.
 use crate::direct::Advertisement;
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::{collections::BTreeMap, io};
 use uuid::Uuid;
 pub(super) const GAME: Uuid = Uuid::from_u128(0x883291e3_f316_48df_921e_7b67118fead1);
@@ -15,6 +16,30 @@ pub(super) struct Beacon {
     pub bootstrap: bool,
 }
 impl Beacon {
+    /// `CoreBluetooth` permits local names and service UUIDs, but not arbitrary
+    /// service-data advertisements. The same bounded beacon fits its scan response.
+    pub fn local_name(&self, title: &str) -> String {
+        let mut name = format!("NFMB-{}", URL_SAFE_NO_PAD.encode(self.encode()));
+        for ch in std::iter::once(' ').chain(title.chars()) {
+            if name.len() + ch.len_utf8() > 26 {
+                break;
+            }
+            name.push(ch);
+        }
+        name
+    }
+    pub fn from_name(name: &str, protocol: u8) -> io::Result<Self> {
+        let encoded = name
+            .strip_prefix("NFMB-")
+            .ok_or(io::ErrorKind::InvalidData)?
+            .split(' ')
+            .next()
+            .unwrap();
+        let bytes = URL_SAFE_NO_PAD
+            .decode(encoded)
+            .map_err(|_| io::ErrorKind::InvalidData)?;
+        Self::decode(&bytes, GAME, protocol)
+    }
     pub fn encode(&self) -> [u8; 10] {
         let mut bytes = [0; 10];
         bytes[..6].copy_from_slice(&self.id.to_le_bytes()[..6]);
@@ -57,10 +82,17 @@ impl Beacon {
         let info = Advertisement {
             id: self.id,
             protocol: self.protocol,
-            title: name.filter(|s| s.starts_with("NFM ")).map_or_else(
-                || format!("Bluetooth game {:012x}", self.id),
-                |s| s[4..].chars().take(64).collect(),
-            ),
+            title: name
+                .and_then(|s| {
+                    s.strip_prefix("NFMB-")
+                        .and_then(|s| s.split_once(' '))
+                        .map(|(_, title)| title.to_owned())
+                })
+                .filter(|s| !s.trim().is_empty())
+                .map_or_else(
+                    || format!("Bluetooth game {:012x}", self.id),
+                    |s| s.chars().take(64).collect(),
+                ),
             port: if self.bootstrap {
                 crate::bootstrap::PORT
             } else {
@@ -93,11 +125,16 @@ mod tests {
                 capacity: 8,
                 bootstrap: false,
             };
-            assert_eq!(b.encode().len() + 18 + 3, 31);
+            let name = b.local_name("Local race ééé");
+            assert!(name.len() <= 26);
+            assert_eq!(Beacon::from_name(&name, 144).unwrap(), b);
+            assert!(Beacon::from_name(&name, 143).is_err());
+            assert!(Beacon::from_name(&name[..18], 144).is_err());
+            assert!(name.len() + 2 <= 31); // Local name in scan response.
             assert_eq!(Beacon::decode(&b.encode(), GAME, 144).unwrap(), b);
             assert!(Beacon::decode(&b.encode(), GAME, 143).is_err());
             assert!(Beacon::decode(&b.encode()[..9], GAME, 144).is_err());
-            let props = b.properties(Some("NFM Local race".into()));
+            let props = b.properties(Some(b.local_name("Local race")));
             assert_eq!(
                 Advertisement::from_properties(&props, 144).unwrap().players,
                 players

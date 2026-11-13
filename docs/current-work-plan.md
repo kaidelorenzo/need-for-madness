@@ -1,5 +1,16 @@
 # Linux Wi-Fi Direct — NetworkManager first
 
+- [x] Show current cross-play limits in nearby host choices and game details.
+- [x] Add Windows Bluetooth Classic discovery/server/client streams through WinRT.
+- [x] Add macOS Bluetooth-only discovery and encrypted LE L2CAP through safe
+  CoreBluetooth bindings; share the Linux/macOS beacon and all stream framing.
+- [x] Keep Apple nearby and Bluetooth ownership independent in the menu.
+- [x] Cover bounded discovery records, fair refresh, framing, identity rejection,
+  duplicate invitations, stream generations and reliable queue overflow.
+- [ ] Qualify Windows RFCOMM and macOS/Linux BLE on physical devices, including
+  native consent, pairing, disconnection, capacity and latency. Windows Classic
+  does not yet share a bearer with Linux/macOS BLE.
+
 - [x] Consolidate Windows Direct/Linux hotspot setup into one IP connection
   lifecycle: timeout, per-attempt progress, lobby handoff and owned native lease.
 - [x] Separate native host/discovery state from connection/session ownership;
@@ -66,13 +77,16 @@ behavior, normal-user permissions or the still-missing in-game Linux Direct UI.
 - [ ] Integrate complete hosting/joining/spectating into Nearby and qualify
   multi-client groups and Windows discovery-protocol interoperability.
 
-Verification: all 311 active game tests, 25 active nearby tests and seven tool
-tests pass, including six shared-connection lifecycle tests, private D-Bus
-lifecycle and real Unix-socket ASP command/cleanup tests. Thirteen game tests and
-one optional multicast test remain ignored. Strict Linux game/adapter/tools tests
-Clippy and Windows game/tools tests Clippy pass. Earlier macOS adapter Rust API
-Clippy passed with the vendor Swift build skipped; native Apple linking remains
-unqualified.
+Verification: all 312 active game tests, 32 active nearby tests and 92 network
+tests pass, including native menu cancellation after a listing disappears, shared
+connection/stream lifecycle tests, private D-Bus lifecycle and real Unix-socket
+ASP command/cleanup tests. Thirteen game tests and one optional multicast test
+remain ignored. Strict Linux and Windows game/adapter tests Clippy pass. macOS
+adapter Rust API Clippy passes with vendor Swift builds skipped. The full macOS
+game cross-check stops at the absent Apple native C toolchain; native Swift
+linking and radio operation remain unqualified. An initial four-worker game run
+timed out in existing active-race recovery; its isolated repeat and the final
+two-worker game suite pass without changing recovery logic or test deadlines.
 The ASP probe was run outside the sandbox and reports an absent supplicant
 interface socket. This environment also lacks the system NM bus and radios,
 so Windows–Linux service visibility and third-device admission are not verified.

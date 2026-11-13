@@ -137,6 +137,16 @@ fn nearby_host_choices_explain_connections_and_back_restores_initial_focus() {
             .clone()
     };
     assert!(tip(&mut app).contains("already connected"));
+    for platform in ["Windows", "Linux", "macOS"] {
+        assert!(tip(&mut app).contains(platform));
+    }
+    focus(&mut app, Intent::Menu(Action::HostBluetooth));
+    app.update();
+    assert!(tip(&mut app).contains("No Wi-Fi"));
+    #[cfg(target_os = "windows")]
+    assert!(tip(&mut app).contains("Windows only"));
+    #[cfg(not(target_os = "windows"))]
+    assert!(tip(&mut app).contains("Linux and macOS"));
     #[cfg(target_os = "linux")]
     {
         focus(&mut app, Intent::Menu(Action::HostHotspot));
@@ -162,28 +172,22 @@ fn nearby_host_choices_explain_connections_and_back_restores_initial_focus() {
 fn native_nearby_menu_connects_and_back_cancels_without_address_entry() {
     let (a, b, _tasks) = native_message_hubs();
     let mut host = home_app();
-    host.world_mut().resource_mut::<nearby::Nearby>().hub = Some(a.clone());
-    #[cfg(target_os = "linux")]
-    {
-        *host.world_mut().resource_mut::<Page>() = Page::Nearby;
-        host.update();
-        activate(
-            &mut host,
-            navigation::Intent::Menu(Action::ChooseNearbyHost),
-        );
-        activate(&mut host, navigation::Intent::Menu(Action::HostBluetooth));
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let mut network = host.world_mut().resource_mut::<network::NetworkMenu>();
-        network.choice = network::Choice::HostCasual;
-        network.native_host = Some(a);
-        open_mode(&mut host);
-        action(&mut host, Action::Visibility);
-    }
+    host.world_mut()
+        .resource_mut::<nearby::Nearby>()
+        .inject_radio(nearby::NativeKind::Bluetooth, a.clone());
+    *host.world_mut().resource_mut::<Page>() = Page::Nearby;
+    host.update();
+    activate(
+        &mut host,
+        navigation::Intent::Menu(Action::ChooseNearbyHost),
+    );
+    activate(&mut host, navigation::Intent::Menu(Action::HostBluetooth));
     let id = room_view(&host).unwrap().members[0].id;
     let mut browser = home_app();
-    browser.world_mut().resource_mut::<nearby::Nearby>().hub = Some(b);
+    browser
+        .world_mut()
+        .resource_mut::<nearby::Nearby>()
+        .inject_radio(nearby::NativeKind::Bluetooth, b);
     *browser.world_mut().resource_mut::<Page>() = Page::Nearby;
     pump_apps(&mut [&mut host, &mut browser], |apps| {
         apps[1]
@@ -209,6 +213,15 @@ fn native_nearby_menu_connects_and_back_cancels_without_address_entry() {
     );
     action(&mut browser, Action::Back);
     assert_eq!(*browser.world().resource::<Page>(), Page::NearbyDetails);
+    let compatibility = browser
+        .world_mut()
+        .query_filtered::<&Text, With<ui::StageTip>>()
+        .single(browser.world())
+        .unwrap()
+        .0
+        .clone();
+    assert!(compatibility.contains("No Wi-Fi"));
+    assert!(compatibility.contains("Not compatible"));
     assert!(
         !browser
             .world()
@@ -230,6 +243,77 @@ fn native_nearby_menu_connects_and_back_cancels_without_address_entry() {
             .members
             .iter()
             .all(|m| m.address.native())
+    );
+}
+
+#[test]
+fn backing_out_of_native_setup_disconnects_the_carrier_before_late_completion() {
+    use nfm_nearby::radio::{Command, Event, Node};
+    let (commands, incoming) = async_channel::bounded(32);
+    let (events, output) = async_channel::bounded(32);
+    let hub = nfm_net::nearby::Hub::new(
+        Node {
+            id: 42,
+            commands,
+            events: output,
+        },
+        nfm_net::protocol::VERSION,
+    )
+    .unwrap();
+    let mut app = home_app();
+    let mut nearby = app.world_mut().resource_mut::<nearby::Nearby>();
+    nearby.inject_radio(nearby::NativeKind::Bluetooth, hub);
+    nearby.selected = Some(nearby::Game {
+        target: nearby::Target::Native {
+            address: nfm_net::NativeAddress {
+                node: 77,
+                port: 7000,
+            },
+            radio: nearby::NativeKind::Bluetooth,
+        },
+        info: nfm_nearby::direct::Advertisement {
+            id: 77,
+            protocol: nfm_net::protocol::VERSION,
+            title: "Connecting game".into(),
+            port: 7000,
+            players: 1,
+            capacity: 8,
+            racing: false,
+        },
+    });
+    *app.world_mut().resource_mut::<Page>() = Page::NearbyDetails;
+    action(&mut app, Action::JoinNearby(false));
+    assert!(app.world().resource::<network::NetworkMenu>().connecting());
+    action(&mut app, Action::Back);
+    assert_eq!(*app.world().resource::<Page>(), Page::NearbyDetails);
+    nfm_runtime::block_on(async {
+        let disconnected = async {
+            while let Ok(command) = incoming.recv().await {
+                if matches!(command, Command::Disconnect) {
+                    return;
+                }
+            }
+            panic!("native driver closed without disconnecting");
+        };
+        futures::pin_mut!(disconnected);
+        assert!(matches!(
+            futures::future::select(
+                disconnected,
+                Box::pin(nfm_runtime::sleep(Duration::from_secs(2)))
+            )
+            .await,
+            futures::future::Either::Left(_)
+        ));
+    })
+    .unwrap();
+    events.try_send(Event::Connected(77)).unwrap();
+    app.update();
+    assert!(!app.world().resource::<network::NetworkMenu>().connecting());
+    assert!(
+        app.world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .is_none()
     );
 }
 

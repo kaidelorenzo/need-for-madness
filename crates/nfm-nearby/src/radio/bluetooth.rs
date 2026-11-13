@@ -1,7 +1,10 @@
 //! `BlueZ` handles BLE discovery; Linux's credit-based L2CAP stream handles MTUs,
 //! fragmentation and reliable delivery. Bluetooth input traffic shares that link.
-mod beacon;
 use super::{Command, Driver, Event, MAX_DISCOVERED, MAX_MESSAGE, MAX_PEERS};
+use super::{
+    beacon,
+    wire::{bounded, codec},
+};
 use beacon::Beacon;
 use bluer::{Adapter, AdapterEvent, Address, DiscoveryFilter, DiscoveryTransport, adv, l2cap};
 use bytes::Bytes;
@@ -191,22 +194,14 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                     capacity: info.as_ref().map_or(8, |i| i.capacity),
                     bootstrap: hotspot,
                 };
-                let title = info.as_ref().map_or("Nearby player", |i| i.title.as_str());
-                let mut name = String::from("NFM ");
-                for ch in title.chars() {
-                    if name.len() + ch.len_utf8() > 26 {
-                        break;
-                    }
-                    name.push(ch);
-                }
+                let title = info.as_ref().map_or("", |i| i.title.as_str());
+                let name = beacon.local_name(title);
                 advertisement = Some(
                     adapter
                         .advertise(adv::Advertisement {
                             advertisement_type: adv::Type::Peripheral,
                             discoverable: Some(true),
-                            service_data: [(beacon::GAME, beacon.encode().to_vec())]
-                                .into_iter()
-                                .collect(),
+                            service_uuids: [beacon::GAME].into_iter().collect(),
                             local_name: Some(name),
                             ..Default::default()
                         })
@@ -353,18 +348,6 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
         }
     }
 }
-async fn bounded<T>(future: impl std::future::Future<Output = io::Result<T>>) -> io::Result<T> {
-    futures::pin_mut!(future);
-    match futures::future::select(
-        future,
-        Box::pin(nfm_runtime::sleep(Duration::from_secs(10))),
-    )
-    .await
-    {
-        futures::future::Either::Left((value, _)) => value,
-        futures::future::Either::Right(_) => Err(io::ErrorKind::TimedOut.into()),
-    }
-}
 async fn handshake(
     stream: l2cap::Stream,
     own: u64,
@@ -372,27 +355,21 @@ async fn handshake(
     expected: Option<u64>,
     outbound: bool,
 ) -> io::Result<Opened> {
-    let mut wire = Framed::new(stream, codec());
-    let mut hello = [0; 13];
-    hello[..4].copy_from_slice(b"NFMB");
-    hello[4] = protocol;
-    hello[5..].copy_from_slice(&own.to_le_bytes());
-    wire.send(Bytes::copy_from_slice(&hello)).await?;
-    let remote = wire.next().await.ok_or(io::ErrorKind::UnexpectedEof)??;
-    if remote.len() != hello.len() {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    let id = u64::from_le_bytes(remote[5..].try_into().unwrap());
-    if remote[..5] != hello[..5]
-        || id == 0
-        || id >= (1 << 48)
-        || id == own
-        || expected.is_some_and(|e| e != id)
-    {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    Ok(Opened { id, outbound, wire })
+    let opened = super::wire::handshake(
+        Framed::new(stream, codec()),
+        own,
+        protocol,
+        expected,
+        outbound,
+    )
+    .await?;
+    Ok(Opened {
+        id: opened.id,
+        outbound: opened.outbound,
+        wire: opened.wire,
+    })
 }
+
 async fn discover(
     adapter: &Adapter,
     address: Address,
@@ -401,20 +378,17 @@ async fn discover(
     remotes: &mut BTreeMap<u64, Remote>,
 ) -> io::Result<()> {
     let device = adapter.device(address).map_err(failed)?;
-    let Ok(Some(data)) = device.service_data().await else {
-        return Ok(());
-    };
-    for (uuid, bytes) in data {
-        let Ok(beacon) = Beacon::decode(&bytes, uuid, protocol) else {
-            continue;
-        };
+    let name = device.name().await.ok().flatten();
+    if let Some(name) = &name
+        && let Ok(beacon) = Beacon::from_name(name, protocol)
+    {
         if beacon.id == driver.id
             || (!remotes.contains_key(&beacon.id) && remotes.len() >= MAX_DISCOVERED)
         {
-            continue;
+            return Ok(());
         }
         let Ok(kind) = device.address_type().await else {
-            continue;
+            return Ok(());
         };
         remotes.insert(
             beacon.id,
@@ -426,7 +400,7 @@ async fn discover(
         if beacon.listed {
             driver.publish(Event::Found {
                 peer: beacon.id,
-                properties: beacon.properties(device.name().await.ok().flatten()),
+                properties: beacon.properties(Some(name.clone())),
             });
         } else {
             driver.publish(Event::Lost(beacon.id));
@@ -470,13 +444,6 @@ async fn messages(
         futures::future::Either::Left((result, _))
         | futures::future::Either::Right((result, _)) => result,
     }
-}
-fn codec() -> LengthDelimitedCodec {
-    LengthDelimitedCodec::builder()
-        .length_field_length(2)
-        .little_endian()
-        .max_frame_length(MAX_MESSAGE)
-        .new_codec()
 }
 #[cfg(test)]
 mod tests {

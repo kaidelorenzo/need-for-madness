@@ -6,7 +6,10 @@ use nfm_nearby::lan::{Announcement, Discovery};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Target {
     Lan(Vec<std::net::SocketAddr>),
-    Native(nfm_net::NativeAddress),
+    Native {
+        address: nfm_net::NativeAddress,
+        radio: NativeKind,
+    },
     #[cfg(target_os = "linux")]
     Hotspot(nfm_net::NativeAddress),
     #[cfg(target_os = "windows")]
@@ -22,34 +25,42 @@ pub(super) struct Game {
 impl Game {
     pub fn description(&self) -> &'static str {
         match self.target {
-            Target::Lan(_) => "Play over your existing local network. No internet required.",
-            #[cfg(target_os = "linux")]
-            Target::Native(_) => {
-                "Play directly over Bluetooth. Keep devices nearby; no Wi-Fi needed."
+            Target::Lan(_) => {
+                "Windows, Linux and macOS on the same local network. No internet required."
             }
-            #[cfg(not(target_os = "linux"))]
-            Target::Native(_) => {
-                "Apple devices connect directly over their available nearby radios."
+            Target::Native {
+                radio: NativeKind::Bluetooth,
+                ..
+            } => bluetooth_help(),
+            #[cfg(target_os = "macos")]
+            Target::Native {
+                radio: NativeKind::Apple,
+                ..
+            } => {
+                "macOS only. Apple nearby connects Macs directly. Windows and Linux cannot join this mode."
             }
             #[cfg(target_os = "linux")]
             Target::Hotspot(_) => {
-                "Bluetooth finds the host, then the game joins its temporary Wi-Fi network. Your current Wi-Fi connection may be interrupted."
+                "Linux only. Bluetooth finds the host, then the game joins its temporary Wi-Fi network. Your current Wi-Fi connection may be interrupted."
             }
             #[cfg(target_os = "windows")]
             Target::Direct { .. } => {
-                "Connect directly over Wi-Fi Direct. No router or internet required."
+                "Windows only. Connect over Wi-Fi Direct without a router or internet."
             }
         }
     }
     pub fn transport_label(&self) -> &'static str {
         match &self.target {
             Target::Lan(_) => "LAN",
-            #[cfg(target_os = "linux")]
-            Target::Native(_) => "Bluetooth",
+            Target::Native {
+                radio: NativeKind::Bluetooth,
+                ..
+            } => "Bluetooth",
             #[cfg(target_os = "macos")]
-            Target::Native(_) => "Apple nearby",
-            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-            Target::Native(_) => "Nearby",
+            Target::Native {
+                radio: NativeKind::Apple,
+                ..
+            } => "Apple nearby",
             #[cfg(target_os = "linux")]
             Target::Hotspot(_) => "Wi-Fi via Bluetooth",
             #[cfg(target_os = "windows")]
@@ -60,17 +71,35 @@ impl Game {
         Self { target, info }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum NativeKind {
+    Bluetooth,
+    #[cfg(target_os = "macos")]
+    Apple,
+}
+#[derive(Default)]
+struct Radio {
+    hub: Option<nfm_net::nearby::Hub>,
+    started: bool,
+    advertisement: Option<(Option<nfm_nearby::direct::Advertisement>, bool)>,
+}
+fn bluetooth_help() -> &'static str {
+    #[cfg(target_os = "windows")]
+    {
+        "Windows only. Play over Bluetooth Classic. No Wi-Fi needed. Not compatible with Linux or macOS Bluetooth."
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "Linux and macOS. Play over Bluetooth LE. No Wi-Fi needed. Not compatible with Windows Bluetooth."
+    }
+}
 #[derive(Resource, Default)]
 pub(super) struct Nearby {
     discovery: Option<Discovery>,
-    pub hub: Option<nfm_net::nearby::Hub>,
-    #[cfg(target_os = "macos")]
-    apple_started: bool,
-    #[cfg(target_os = "linux")]
-    bluetooth_started: bool,
+    radios: std::collections::BTreeMap<NativeKind, Radio>,
+    active_radio: Option<NativeKind>,
     #[cfg(target_os = "linux")]
     pub hotspot: hotspot::Controller,
-    radio_advertisement: Option<(Option<nfm_nearby::direct::Advertisement>, bool)>,
     radio_error: Option<String>,
     native_room: bool,
     #[cfg(target_os = "windows")]
@@ -83,9 +112,29 @@ pub(super) struct Nearby {
     pub selected: Option<Game>,
 }
 impl Nearby {
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(test)]
+    pub(super) fn inject_radio(&mut self, kind: NativeKind, hub: nfm_net::nearby::Hub) {
+        self.radios.insert(
+            kind,
+            Radio {
+                hub: Some(hub),
+                ..Default::default()
+            },
+        );
+    }
+
     pub fn cancel_connect(&mut self) {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         self.connection.cancel();
+        // Discovery can withdraw a listing while its connection is opening.
+        // Cancellation follows the selected session owner, not the live listing.
+        if let Some(hub) = self
+            .active_radio
+            .and_then(|kind| self.radios.get(&kind))
+            .and_then(|radio| radio.hub.as_ref())
+        {
+            let _ = hub.command(nfm_nearby::radio::Command::Disconnect);
+        }
     }
     pub fn connection_status(&self) -> &'static str {
         match self.selected.as_ref().map(|game| &game.target) {
@@ -95,10 +144,15 @@ impl Nearby {
                 .stage()
                 .unwrap_or(connection::Stage::ConnectingGame)
                 .label(),
-            #[cfg(target_os = "linux")]
-            Some(Target::Native(_)) => "Connecting over Bluetooth...",
-            #[cfg(not(target_os = "linux"))]
-            Some(Target::Native(_)) => "Connecting through Apple nearby...",
+            Some(Target::Native {
+                radio: NativeKind::Bluetooth,
+                ..
+            }) => "Connecting over Bluetooth...",
+            #[cfg(target_os = "macos")]
+            Some(Target::Native {
+                radio: NativeKind::Apple,
+                ..
+            }) => "Connecting through Apple nearby...",
             #[cfg(target_os = "windows")]
             Some(Target::Direct { .. }) => self
                 .connection
@@ -115,68 +169,56 @@ impl Nearby {
         self.failed = false;
         self.error = None;
         self.games.clear();
-        if self.hub.as_ref().is_some_and(|hub| hub.error().is_some()) {
-            self.hub = None;
-            self.radio_advertisement = None;
-            self.radio_error = None;
-            #[cfg(target_os = "macos")]
-            {
-                self.apple_started = false;
-            }
-            #[cfg(target_os = "linux")]
-            {
-                self.bluetooth_started = false;
-            }
-        }
+        self.radios
+            .retain(|_, radio| radio.hub.as_ref().is_none_or(|hub| hub.error().is_none()));
+        self.radio_error = None;
     }
     pub fn network(&self, route: nfm_net::link::Route) -> nfm_net::Result<nfm_net::link::Network> {
         match route {
             nfm_net::link::Route::Ip(_) => Ok(nfm_net::link::Network::Ip),
             nfm_net::link::Route::Nearby(_) => self
-                .hub
-                .clone()
+                .active_radio
+                .and_then(|kind| self.radios.get(&kind))
+                .and_then(|radio| radio.hub.clone())
                 .map(nfm_net::link::Network::Nearby)
                 .ok_or(nfm_net::Error::Setup(
                     "Nearby session is no longer available",
                 )),
         }
     }
-    #[cfg(target_os = "macos")]
-    pub fn apple(&mut self) -> std::io::Result<nfm_net::nearby::Hub> {
-        if let Some(hub) = &self.hub {
-            return Ok(hub.clone());
-        }
-        let id = fastrand::u64(..).max(1);
-        let hub =
-            nfm_net::nearby::Hub::new(nfm_nearby::radio::apple(id)?, nfm_net::protocol::VERSION)?;
-        hub.command(nfm_nearby::radio::Command::Browse(true))?;
-        // All participants advertise presence so the mesh can connect directly.
-        // Only a public lobby's metadata makes it appear in the game list.
-        hub.command(nfm_nearby::radio::Command::Advertise(Some(
-            std::collections::BTreeMap::default(),
-        )))?;
-        self.hub = Some(hub.clone());
-        Ok(hub)
-    }
-    #[cfg(target_os = "linux")]
-    pub fn bluetooth(&mut self) -> std::io::Result<nfm_net::nearby::Hub> {
-        if let Some(hub) = &self.hub {
+    fn radio(&mut self, kind: NativeKind) -> std::io::Result<nfm_net::nearby::Hub> {
+        let radio = self.radios.entry(kind).or_default();
+        if let Some(hub) = &radio.hub {
             if let Some(error) = hub.error() {
                 return Err(std::io::Error::other(error));
             }
             return Ok(hub.clone());
         }
         let id = (fastrand::u64(..) & ((1 << 48) - 1)).max(1);
-        let hub = nfm_net::nearby::Hub::new(
-            nfm_nearby::radio::bluetooth(id, nfm_net::protocol::VERSION)?,
-            nfm_net::protocol::VERSION,
-        )?;
+        let node = match kind {
+            NativeKind::Bluetooth => nfm_nearby::radio::bluetooth(id, nfm_net::protocol::VERSION)?,
+            #[cfg(target_os = "macos")]
+            NativeKind::Apple => nfm_nearby::radio::apple(id)?,
+        };
+        let hub = nfm_net::nearby::Hub::new(node, nfm_net::protocol::VERSION)?;
         hub.command(nfm_nearby::radio::Command::Browse(true))?;
         hub.command(nfm_nearby::radio::Command::Advertise(Some(
             std::collections::BTreeMap::default(),
         )))?;
-        self.hub = Some(hub.clone());
+        radio.hub = Some(hub.clone());
         Ok(hub)
+    }
+    pub fn select_radio(&mut self, kind: NativeKind) -> std::io::Result<nfm_net::nearby::Hub> {
+        let hub = self.radio(kind)?;
+        self.active_radio = Some(kind);
+        Ok(hub)
+    }
+    #[cfg(target_os = "macos")]
+    pub fn apple(&mut self) -> std::io::Result<nfm_net::nearby::Hub> {
+        self.select_radio(NativeKind::Apple)
+    }
+    pub fn bluetooth(&mut self) -> std::io::Result<nfm_net::nearby::Hub> {
+        self.select_radio(NativeKind::Bluetooth)
     }
     pub fn game(&self, id: u64) -> Option<&Game> {
         self.games.iter().find(|g| g.info.id == id)
@@ -213,25 +255,22 @@ impl Nearby {
 pub(super) fn host_help(action: super::Action) -> Option<&'static str> {
     use super::Action;
     match action {
-        Action::HostNearby => {
-            Some("Use a network everyone is already connected to. No internet required.")
-        }
-        #[cfg(target_os = "linux")]
-        Action::HostBluetooth => {
-            Some("Connect nearby Linux devices directly over Bluetooth. No Wi-Fi or router needed.")
-        }
+        Action::HostNearby => Some(
+            "Windows, Linux and macOS. Use a network everyone is already connected to. No internet required.",
+        ),
+        Action::HostBluetooth => Some(bluetooth_help()),
         #[cfg(target_os = "linux")]
         Action::HostHotspot => Some(
-            "Create temporary Wi-Fi for nearby Linux devices. Bluetooth handles discovery and joining. Your current Wi-Fi connection may be interrupted.",
+            "Linux only. Create temporary Wi-Fi; Bluetooth handles discovery and joining. Your current Wi-Fi connection may be interrupted.",
         ),
         #[cfg(target_os = "macos")]
         Action::HostApple => Some(
-            "Connect nearby Macs using Apple's nearby networking. No router or internet required.",
+            "macOS only. Connect nearby Macs using Apple's nearby networking. No router or internet required.",
         ),
         #[cfg(target_os = "windows")]
-        Action::HostDirect => Some(
-            "Connect nearby Windows devices over Wi-Fi Direct. No router or internet required.",
-        ),
+        Action::HostDirect => {
+            Some("Windows only. Connect over Wi-Fi Direct without a router or internet.")
+        }
         _ => None,
     }
 }
@@ -363,58 +402,48 @@ impl Nearby {
         native_room: bool,
         bootstrap: bool,
     ) {
-        #[cfg(target_os = "linux")]
-        if browsing && !self.bluetooth_started {
-            self.bluetooth_started = true;
-            if let Err(error) = self.bluetooth() {
-                self.radio_error = Some(format!("Bluetooth unavailable: {error}"));
-            }
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        let _ = browsing;
-        #[cfg(target_os = "macos")]
-        if browsing && !self.apple_started {
-            self.apple_started = true;
-            if let Err(error) = self.apple() {
-                self.radio_error = Some(format!("Nearby transport unavailable: {error}"));
-            }
-        }
-        if let Some(hub) = self.hub.clone() {
-            if let Some(error) = hub.error() {
-                self.radio_error = Some(format!("Nearby transport unavailable: {error}"));
-            }
-            if self.radio_advertisement.as_ref() != Some(&(advertisement.clone(), bootstrap)) {
-                let mut properties = advertisement.as_ref().map_or_else(
-                    Default::default,
-                    nfm_nearby::direct::Advertisement::properties,
-                );
-                if bootstrap {
-                    properties.insert("bootstrap".into(), "1".into());
+        let kinds = [
+            NativeKind::Bluetooth,
+            #[cfg(target_os = "macos")]
+            NativeKind::Apple,
+        ];
+        for kind in kinds {
+            if browsing && !self.radios.get(&kind).is_some_and(|r| r.started) {
+                self.radios.entry(kind).or_default().started = true;
+                if let Err(error) = self.radio(kind) {
+                    self.radio_error = Some(format!("Nearby transport unavailable: {error}"));
                 }
-                match hub.command(nfm_nearby::radio::Command::Advertise(Some(properties))) {
-                    Ok(()) => {
-                        self.radio_advertisement = Some((advertisement, bootstrap));
+            }
+            let active = self.active_radio == Some(kind);
+            let info = advertisement.clone().filter(|_| active);
+            let setup = bootstrap && active;
+            if let Some(radio) = self.radios.get_mut(&kind)
+                && let Some(hub) = &radio.hub
+            {
+                if let Some(error) = hub.error() {
+                    self.radio_error = Some(format!("Nearby transport unavailable: {error}"));
+                }
+                if radio.advertisement.as_ref() != Some(&(info.clone(), setup)) {
+                    let mut properties = info.as_ref().map_or_else(
+                        Default::default,
+                        nfm_nearby::direct::Advertisement::properties,
+                    );
+                    if setup {
+                        properties.insert("bootstrap".into(), "1".into());
                     }
-                    Err(error) => {
-                        self.radio_error = Some(format!("Nearby transport unavailable: {error}"));
+                    match hub.command(nfm_nearby::radio::Command::Advertise(Some(properties))) {
+                        Ok(()) => radio.advertisement = Some((info, setup)),
+                        Err(error) => {
+                            self.radio_error =
+                                Some(format!("Nearby transport unavailable: {error}"));
+                        }
                     }
                 }
             }
         }
         if self.native_room && !native_room {
-            // Final control streams retain their hub while draining. Releasing the
-            // menu's owner lets the old native session close afterwards, freeing its
-            // physical peer slots instead of retaining every previously joined game.
-            self.hub = None;
-            self.radio_advertisement = None;
-            #[cfg(target_os = "macos")]
-            {
-                self.apple_started = false;
-            }
-            #[cfg(target_os = "linux")]
-            {
-                self.bluetooth_started = false;
-            }
+            // Control streams retain their own hub until they finish draining.
+            self.radios.clear();
         }
         self.native_room = native_room;
     }
@@ -463,18 +492,27 @@ impl Nearby {
     }
     fn list_games(&mut self, browsing: bool) {
         if browsing {
-            if let Some(hub) = &self.hub {
-                let games = hub.games();
-                self.games.extend(games.into_iter().map(|(a, info)| {
-                    Game::new(
-                        info,
-                        if hub.is_hotspot(a.node) {
-                            hotspot_target(a)
-                        } else {
-                            Target::Native(a)
-                        },
-                    )
-                }));
+            for (&kind, radio) in &self.radios {
+                if let Some(hub) = &radio.hub {
+                    self.games
+                        .extend(hub.games().into_iter().map(|(address, info)| {
+                            #[cfg(target_os = "linux")]
+                            let target = if hub.is_hotspot(address.node) {
+                                Target::Hotspot(address)
+                            } else {
+                                Target::Native {
+                                    address,
+                                    radio: kind,
+                                }
+                            };
+                            #[cfg(not(target_os = "linux"))]
+                            let target = Target::Native {
+                                address,
+                                radio: kind,
+                            };
+                            Game::new(info, target)
+                        }));
+                }
             }
             #[cfg(target_os = "windows")]
             {
@@ -539,16 +577,6 @@ fn metadata(
 #[cfg(target_os = "windows")]
 mod direct;
 
-fn hotspot_target(address: nfm_net::NativeAddress) -> Target {
-    #[cfg(target_os = "linux")]
-    {
-        Target::Hotspot(address)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        Target::Native(address)
-    }
-}
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod connection;
 #[cfg(target_os = "linux")]

@@ -8,6 +8,7 @@
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSLocalNetworkUsageDescription</key><string>Find and play nearby races without an internet connection.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key><string>Find nearby games and play directly over Bluetooth without Wi-Fi or internet.</string>
     <key>NSBonjourServices</key><array>
         <string>_nfm-casual._tcp</string><string>_nfm-casual._udp</string>
         <string>_nfm._tcp</string>

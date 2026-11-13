@@ -235,7 +235,6 @@ enum Action {
     SelectNearby(u64),
     JoinNearby(bool),
     HostNearby,
-    #[cfg(target_os = "linux")]
     HostBluetooth,
     #[cfg(target_os = "linux")]
     HostHotspot,
@@ -292,8 +291,11 @@ impl Action {
         }
     }
     fn is_nearby_action(self) -> bool {
+        if self == Self::HostBluetooth {
+            return true;
+        }
         #[cfg(target_os = "linux")]
-        if matches!(self, Self::HostBluetooth | Self::HostHotspot) {
+        if self == Self::HostHotspot {
             return true;
         }
         #[cfg(target_os = "macos")]

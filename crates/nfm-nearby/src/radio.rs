@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 pub const MAX_MESSAGE: usize = 16 * 1024;
 pub const MAX_PEERS: usize = 8;
 pub const MAX_DISCOVERED: usize = 64;
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 // Seven remote connections, each capped at 1 MiB by the reliable mux, fit
 // inside this callback queue even before its background consumer is scheduled.
 const QUEUE: usize = 1024;
@@ -43,13 +43,13 @@ pub struct Node {
     pub commands: Sender<Command>,
     pub events: Receiver<Event>,
 }
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 pub(super) struct Driver {
     id: u64,
     commands: Receiver<Command>,
     events: Sender<Event>,
 }
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 fn channels(id: u64) -> (Node, Driver) {
     let (commands, input) = async_channel::bounded(QUEUE);
     let (events, output) = async_channel::bounded(QUEUE);
@@ -66,7 +66,7 @@ fn channels(id: u64) -> (Node, Driver) {
         },
     )
 }
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 impl Driver {
     fn publish(&self, event: Event) -> bool {
         match self.events.try_send(event) {
@@ -132,8 +132,45 @@ mod tests {
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+mod beacon;
 #[cfg(target_os = "linux")]
 mod bluetooth;
+#[cfg(target_os = "macos")]
+mod bluetooth_apple;
+#[cfg(target_os = "windows")]
+mod bluetooth_windows;
+#[cfg(any(target_os = "windows", test))]
+mod rfcomm;
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+mod streams;
+mod wire;
+
+/// Start native Bluetooth-only discovery and reliable message links.
+/// Apple uses BLE L2CAP; Windows uses classic Bluetooth RFCOMM.
+/// # Errors
+/// Reports an invalid identity or failure to start the native I/O owner.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn bluetooth(id: u64, protocol: u8) -> std::io::Result<Node> {
+    if id == 0 || id >= (1 << 48) {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    let (node, driver) = channels(id);
+    std::thread::Builder::new()
+        .name("nfm-bluetooth".into())
+        .spawn(move || {
+            #[cfg(target_os = "macos")]
+            let result = futures::executor::block_on(bluetooth_apple::run(&driver, protocol));
+            #[cfg(target_os = "windows")]
+            let result = futures::executor::block_on(bluetooth_windows::run(&driver, protocol));
+            if let Err(error) = result {
+                let _ = driver
+                    .events
+                    .force_send(Event::Failed(format!("Bluetooth unavailable: {error}")));
+            }
+        })?;
+    Ok(node)
+}
 /// Start native BLE discovery and credit-based L2CAP message links.
 /// # Errors
 /// Reports invalid identity or failure to start the I/O executor.

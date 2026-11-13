@@ -12,16 +12,18 @@ Wi-Fi interoperability first; a privileged replacement backend is not selected.
 | Path | Native implementation | Current platform coverage |
 | --- | --- | --- |
 | LAN with discovery | `mdns-sd`, TCP/UDP | Desktop LAN path; physical cross-OS qualification remains |
-| Bluetooth-only | BlueR/BlueZ BLE discovery and encrypted LE L2CAP streams | Linux; compatible controller/kernel and BlueZ required |
+| Bluetooth-only (LE) | BlueR/BlueZ and CoreBluetooth discovery with encrypted LE L2CAP streams | Linux and macOS adapters share discovery/framing; physical interoperability remains unqualified |
+| Bluetooth-only (Classic) | Windows native RFCOMM service discovery and encrypted streams | Windows; a different bearer from the Linux/macOS BLE implementation |
 | Bluetooth discovery for hotspot | Bluetooth setup service, NetworkManager-owned WPA2 group and association, then TCP/UDP | Linux; AP-capable hardware, NetworkManager and its shared-network dependencies required |
 | Wi-Fi Direct | Windows Wi-Fi Direct Services; Linux NetworkManager connection foundation | Windows menu integration; Linux native discovery/activation and hardware probe, with game integration still pending |
 | Apple Multipeer | `multipeerconnectivity-rs`, native reliable/unreliable messages | macOS adapter; native Swift linking/hardware qualification remains |
 
-Windows/macOS Bluetooth adapters and hotspot association adapters are still
-missing. Windows' public Bluetooth APIs do not expose the same LE L2CAP channel
-API, so its Bluetooth-only adapter may need a GATT transport. Mobile game builds
-and mobile adapters remain future work. No unavailable backend is represented
-as a working button or simulated radio.
+Windows/macOS hotspot association adapters remain missing. Windows' public
+Bluetooth APIs do not expose the same LE L2CAP channel API, so its new adapter
+uses RFCOMM rather than pretending those streams interoperate. Mobile game builds
+and mobile adapters remain future work. Native Windows and macOS Bluetooth code
+is implemented and API-checked; actual radio operation, permissions, capacity and
+cross-device latency remain unqualified.
 
 ## Nearby menu flow
 
@@ -29,6 +31,11 @@ The browser lists discovered games, their connection type, occupancy and whether
 a race is running. Choose a game, then Join or Spectate. Full/running games only
 allow spectating. Choose **Host a public nearby game** to open a separate
 connection picker; it shows only modes implemented for this operating system.
+Host-choice descriptions and discovered-game details state the supported desktop
+platforms: LAN supports all three, BLE supports Linux/macOS, Windows Bluetooth
+Classic and Windows Direct support Windows, hotspot setup currently supports
+Linux, and Apple nearby supports macOS. These describe implemented adapters,
+not a claim that every OS/hardware combination has passed physical testing.
 Descriptions follow keyboard/controller focus or mouse hover. LAN uses an
 existing network; the other choices explain which devices can connect and
 whether Wi-Fi will be changed. Public hosting is explicit; room visibility can
@@ -88,11 +95,13 @@ MTUs and partial writes; `tokio-util::codec::LengthDelimitedCodec` handles bound
 16 KiB message framing. The existing Yamux/lobby/GGRS stack handles the game.
 There is no custom radio fragmentation, DHCP server or replacement race protocol.
 
-A 128-bit Service Data UUID carries a ten-byte beacon (48-bit process identity,
-LE PSM, protocol and room flags/counts), fitting a 31-byte legacy advertisement
-with its flags. One UUID covers both Bluetooth modes; changing modes cannot
-leave conflicting cached service UUIDs. BlueZ places the short public name in
-scan response data. Beacons contain no SSID, Wi-Fi password or private room key.
+A ten-byte beacon carries a 48-bit process identity, LE PSM, protocol and room
+flags/counts. A 128-bit service UUID and flags fit the legacy advertisement;
+the base64 beacon and a short room title fit a separate 26-byte local-name scan
+response. Linux and macOS publish the same format because CoreBluetooth cannot
+publish arbitrary service-data advertisements. One UUID covers Linux Bluetooth
+and hotspot setup; switching modes cannot leave conflicting cached UUIDs.
+Beacons contain no SSID, Wi-Fi password or private room key.
 Known advertisements expire; connected links retain their addressing. Duplicate
 physical connections use a stable identity ordering and generation checks, so
 bytes from an old connection cannot enter a replacement reliable stream.
@@ -136,6 +145,53 @@ protocol rejection, service teardown, and real menu/lobby/GGRS traffic through t
 message adapter. A private D-Bus test service verifies NetworkManager method
 signatures/options and cleanup after cancellation inside the activation RPC.
 That test emulates the OS service boundary; it does not qualify Wi-Fi hardware.
+
+## Windows and macOS Bluetooth-only paths
+
+Both platforms offer **Bluetooth** in the host connection picker. macOS retains
+**Apple nearby** as a separate choice. Each radio has independent discovery,
+advertisement and session ownership; joining or hosting selects the matching
+radio for the lobby and automatic rejoin. An Apple nearby room is never advertised
+as a Bluetooth-only room, or vice versa.
+Back during native connection setup cancels the lobby attempt and requests carrier
+disconnection, including pending invitations; a late completion cannot reopen the
+lobby after leaving setup.
+
+**macOS:** `corebluetooth-rs` 0.4.2 provides safe CoreBluetooth central/peripheral
+APIs. One native I/O owner publishes an encrypted LE L2CAP listener, scans the
+shared Linux/macOS beacon, and opens peer channels. The native wrapper's stream
+handles stay on that owner thread. It uses nonblocking availability checks and
+a 2 ms background readiness timer because the wrapper does not expose Foundation
+stream readiness callbacks. No polling runs in the render or simulation loop.
+The application plist supplies `NSBluetoothAlwaysUsageDescription`; a sandboxed
+distribution also needs the Bluetooth device entitlement. Native permission and
+pairing prompts remain OS-owned. Swift/Xcode are required for the wrapper's native
+build. The Linux cross-check skips that build and verifies Rust API use only.
+
+**Windows:** the existing `windows` 0.62.2 bindings provide RFCOMM advertising,
+device discovery and encrypted `StreamSocket` connections. A bounded device watcher
+feeds up to four concurrent SDP queries, with oldest-first refresh so busy devices
+cannot starve later discoveries. A private SDP text attribute carries bounded
+base64 metadata; its protocol, identity, room and length are validated before
+listing. Unlisted presence retains mesh addressing without listing a room. All
+native callbacks are bounded, pending/accepted sockets have explicit closing
+owners, and shutdown unregisters callbacks and stops advertising. Packaged builds
+need the Bluetooth capability/service declaration described by Microsoft's
+[RFCOMM chat sample](https://github.com/microsoft/Windows-universal-samples/tree/main/Samples/BluetoothRfcommChat).
+Normal native device-access/consent policies still apply.
+
+RFCOMM is Bluetooth Classic, not Apple's/Linux's BLE L2CAP bearer. Windows Bluetooth
+therefore currently interoperates only with Windows game clients. Linux and macOS
+share the BLE implementation, subject to physical qualification. Adding Linux
+RFCOMM or a common Windows-compatible BLE transport is separate work; the UI
+does not claim that sharing message framing makes different bearers compatible.
+
+All Bluetooth streams use the shared two-byte little-endian length framing,
+16 KiB bound, protocol/peer handshake and the existing lobby/Yamux/rollback stack.
+Windows/macOS share bounded stream ownership, simultaneous-invite resolution,
+generation checks and visible disconnection on reliable queue overflow. Tests
+run this ordinary protocol/lifecycle code on Linux. OS API checks are distinct
+from actual native radio, pairing, throughput and eight-device qualification.
 
 ## Implemented LAN discovery
 
@@ -357,7 +413,8 @@ Upstream references:
 
 ## Remaining platform adapters
 
-- Windows/macOS Bluetooth discovery/data adapters and native hotspot association.
+- Windows/macOS native hotspot association; Bluetooth Classic/LE interoperability
+  needs a shared bearer adapter rather than only a common game wire format.
 - Complete Linux Wi-Fi Direct game discovery, incoming admission and multi-client
   integration; the native NetworkManager connection foundation/probe is available.
 - Mobile game builds and Android/iOS native adapters.

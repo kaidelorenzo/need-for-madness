@@ -249,12 +249,8 @@ impl Control<'_> {
                     super::nearby::Target::Lan(addresses) => {
                         self.network.connect_discovered(addresses, spectating)?;
                     }
-                    super::nearby::Target::Native(address) => {
-                        let hub = self
-                            .nearby
-                            .hub
-                            .clone()
-                            .ok_or("Nearby session is unavailable")?;
+                    super::nearby::Target::Native { address, radio } => {
+                        let hub = self.nearby.select_radio(radio)?;
                         self.network.connect_native(hub, address, spectating)?;
                     }
                     #[cfg(target_os = "linux")]
@@ -286,7 +282,6 @@ impl Control<'_> {
                 self.nearby.direct.host();
                 *page = Page::Lobby;
             }
-            #[cfg(target_os = "linux")]
             Action::HostBluetooth if *page == Page::NearbyHost => {
                 self.network.native_host = Some(self.nearby.bluetooth()?);
                 self.host_public_nearby(selection)?;
@@ -345,7 +340,6 @@ impl Control<'_> {
             }
             Page::NearbyConnecting => {
                 self.network.cancel_connection();
-                #[cfg(any(target_os = "linux", target_os = "windows"))]
                 self.nearby.cancel_connect();
                 self.network.error = None;
                 Page::NearbyDetails

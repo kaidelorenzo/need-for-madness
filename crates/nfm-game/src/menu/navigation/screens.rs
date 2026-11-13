@@ -699,9 +699,9 @@ fn nearby_specs(page: Page, nearby: &crate::menu::nearby::Nearby, back: Spec) ->
         specs.push(Spec::new("Apple nearby", Intent::Menu(Action::HostApple)));
         #[cfg(target_os = "windows")]
         specs.push(Spec::new("Wi-Fi Direct", Intent::Menu(Action::HostDirect)));
+        specs.push(Spec::new("Bluetooth", Intent::Menu(Action::HostBluetooth)));
         #[cfg(target_os = "linux")]
         {
-            specs.push(Spec::new("Bluetooth", Intent::Menu(Action::HostBluetooth)));
             specs.push(Spec::new(
                 "Wi-Fi hotspot",
                 Intent::Menu(Action::HostHotspot),

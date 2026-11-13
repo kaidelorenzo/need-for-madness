@@ -257,6 +257,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
+name = "apple-cf"
+version = "0.11.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a47effd5b5e7afd1c51ef8d1bacf86060565461c1fb6cf67aae433417c4048c"
+dependencies = [
+ "doom-fish-utils",
+]
+
+[[package]]
 name = "approx"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2291,6 +2300,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "corebluetooth-rs"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d80847b42fcb1e0acdd2147e7c54781b67f6d4b760522d2e205cf5ff5f2ab89e"
+dependencies = [
+ "apple-cf",
+ "doom-fish-utils",
+ "libc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cpal"
 version = "0.17.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4153,6 +4175,7 @@ dependencies = [
  "base64",
  "bluer",
  "bytes",
+ "corebluetooth-rs",
  "dbus",
  "futures",
  "getrandom 0.4.3",
