@@ -1,5 +1,17 @@
 # Linux Wi-Fi Direct — NetworkManager first
 
+- [x] Research Microsoft's basic Wi-Fi Direct sample, GNOME's NM implementation
+  and current upstream NM/supplicant group enrollment/lifetime behavior.
+- [x] Record source-backed findings and correct the implication that removing
+  ASP alone proves a complete, persistent multi-player P2P group.
+- [ ] Implement the recommended Windows/Linux hosted-Wi-Fi expansion after the
+  transport direction is settled; native P2P remains a distinct investigation.
+
+[Research and recommended design](windows-linux-nearby-wifi.md). No privileged
+adapter-ownership helper or patched NetworkManager has been selected. Remaining
+ASP items below describe that prototype's gaps, not an approved requirement to
+build a custom network-management stack.
+
 - [x] Align Windows/Linux native ASP service names and bounded ASCII ServiceInfo;
   no raw-binary compatibility path for the unreleased Windows announcement.
 - [x] Add library-backed supplemental ASP discovery/announcement diagnostics,

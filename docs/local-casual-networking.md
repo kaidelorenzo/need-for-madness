@@ -1,8 +1,13 @@
 # Nearby multiplayer without internet
 
-Updated: 2026-11-13. The game has implementations of all five paths below,
-with different native platform coverage. This is **not** a claim that every mode
-works on every operating system, or that radio latency has been qualified.
+Updated: 2026-11-13. The five paths below have different implementation and native
+platform coverage. Linux Wi-Fi Direct remains a connection/discovery foundation,
+not a completed in-game mode. Radio latency and interoperability remain unqualified.
+
+[Windows–Linux Wi-Fi investigation](windows-linux-nearby-wifi.md) distinguishes
+NetworkManager's supported P2P operations, our ASP choice and the additional
+requirements for a persistent multi-player group. It recommends extending hosted
+Wi-Fi interoperability first; a privileged replacement backend is not selected.
 
 | Path | Native implementation | Current platform coverage |
 | --- | --- | --- |
@@ -215,8 +220,10 @@ radio role. Local addresses are read from native IP configuration, not guessed
 from a standard subnet. Normal shutdown can explicitly await `Lease::close`;
 Drop remains the asynchronous best-effort fallback.
 
-The common discovery target is **Wi-Fi Direct Services (ASP/P2PS)**, matching
-Windows, rather than separate Linux UPnP/Bonjour discovery. Both native paths use
+The existing discovery prototype uses **Wi-Fi Direct Services (ASP/P2PS)**,
+matching our current Windows implementation. This is not a final cross-platform
+architecture decision; see the newer [investigation](windows-linux-nearby-wifi.md).
+Both discovery paths use
 `org.needformadness.casual.v{protocol}` and the same bounded `ServiceInfo` format:
 `nfm:` followed by unpadded URL-safe base64 of the validated postcard announcement.
 This ASCII envelope is necessary because the Linux native control API accepts a
@@ -243,15 +250,14 @@ uses `join=false` and does not expose the P2PS provisioning context. Calling its
 ordinary WPS-PBC profile after ASP provisioning is therefore not an established
 handoff. A permission helper does not resolve those missing lifecycle semantics.
 
-The next connection work needs an explicit NM-supported ASP handoff/adoption
-boundary, including enrollment into the existing group, rather than racing NM
-activation against external group creation. An upstream NM extension is one
-candidate; its deployment cost must be weighed before adopting it. The other
-existing in-game option is Bluetooth-assisted ordinary Wi-Fi, which is already
-implemented but is a different mode. Third-player enrollment must retain existing
-sessions and the physical GO independently of game-host changes. Native Windows
-service-session establishment must also be qualified after IP setup; matching
-discovery metadata alone does not establish an ASP session.
+Completing this particular ASP design would need an explicit NM-supported
+handoff/adoption boundary, including existing-group enrollment. The newer
+investigation also identifies group-lifetime and basic-P2P enrollment concerns
+that replacing ASP alone would not resolve. No helper or NM fork is selected.
+Bluetooth-assisted ordinary Wi-Fi is already implemented on Linux and is the
+recommended first target for cross-platform expansion. Native Windows ASP
+session establishment still needs qualification; matching discovery metadata
+alone does not establish a session.
 
 Upstream wpa_supplicant system-bus policy restricts both calls and signals to
 root by default; distributions may differ. A desktop game cannot simply assume
