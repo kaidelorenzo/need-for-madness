@@ -15,6 +15,9 @@ toml.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 nfm-nearby.workspace = true
 nfm-runtime.workspace = true
+wpactrl = "=0.5.1"
+tempfile = "=3.23.0"
+getrandom.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,20 @@
+# Linux ASP discovery diagnostic; does not accept sessions or form a group.
+# Use an existing *interface* socket of the NetworkManager-managed supplicant.
+# The socket may be absent or privileged depending on distribution/build options.
+scan_seconds = 4
+
+[asp]
+control_socket = "/var/run/wpa_supplicant/p2p-dev-wlan0"
+# Match crates/nfm-net/src/protocol.rs for discovery by a current Windows client.
+protocol = 144
+
+# Optional announcement for Windows/Linux discovery; leave out to scan only.
+# Its game port is metadata for inspection, not a running lobby in this tool.
+[asp.advertise]
+id = 1
+protocol = 144
+title = "Native discovery probe"
+port = 3456
+players = 1
+capacity = 8
+racing = false

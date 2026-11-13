@@ -4150,6 +4150,7 @@ name = "nfm-nearby"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "base64",
  "bluer",
  "bytes",
  "dbus",
@@ -4245,12 +4246,15 @@ name = "nfm-tools"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "getrandom 0.4.3",
  "nfm-content",
  "nfm-nearby",
  "nfm-runtime",
  "nfm-sim",
  "serde",
+ "tempfile",
  "toml",
+ "wpactrl",
 ]
 
 [[package]]
@@ -7201,6 +7205,16 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
+]
+
+[[package]]
+name = "wpactrl"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fed3fe9955374a1756e6293c1af743e0c63f1bbfb09b3b7f4db8b3cb2afe028"
+dependencies = [
+ "libc",
+ "log",
 ]
 
 [[package]]

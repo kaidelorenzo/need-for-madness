@@ -1,5 +1,12 @@
 # Linux Wi-Fi Direct — NetworkManager first
 
+- [x] Align Windows/Linux native ASP service names and bounded ASCII ServiceInfo;
+  no raw-binary compatibility path for the unreleased Windows announcement.
+- [x] Add library-backed supplemental ASP discovery/announcement diagnostics,
+  shared wire fixtures and real Unix-socket command/cleanup tests.
+- [x] Trace native ASP provisioning against current NM ownership APIs. Record
+  the missing handoff; do not replace it with external group creation or a
+  racing/dummy NM activation.
 - [x] Select NetworkManager as the primary owner; no switch to ConnMan.
 - [x] Implement native P2P device discovery and negotiated peer activation using
   zbus, sharing the existing volatile/bus-bound connection lease and cleanup.
@@ -9,16 +16,21 @@
   cancellation, native IP lookup, explicit close and external connection changes.
 - [x] Add a config-driven native-link probe for actual hardware qualification.
 - [ ] Qualify group formation and existing-group admission on real devices.
-- [ ] Add the narrowly scoped discovery/incoming-request/enrollment supplement.
-  Verify system-bus permissions before choosing its deployment boundary.
+- [ ] Resolve the NM ASP provisioning/adoption API gap; choose a supportable
+  permission/resource-ownership boundary for the production supplement.
+- [ ] Implement incoming requests and existing-group enrollment once that native
+  lifecycle is supported; preserve existing clients and independent radio roles.
 - [ ] Integrate complete hosting/joining/spectating into Nearby and qualify
   multi-client groups and Windows discovery-protocol interoperability.
 
-Native adapter tests: 21 passed, one multicast test ignored. Probe-config test
-passes; all five project-tool tests pass. Strict Linux game/adapter/tools checks,
-Windows tools checks and macOS adapter Rust API checks pass (Swift linking skipped).
-Hardware probe was retried outside the sandbox: this environment has no
-system D-Bus socket, so no real NetworkManager/radio test is possible here.
+Verification: all 24 active nearby tests and all seven tool tests pass, including
+private D-Bus lifecycle and real Unix-socket ASP command/cleanup tests. One optional
+multicast test remains ignored. Strict Linux game/adapter/tools tests Clippy and
+Windows game/tools tests Clippy pass. macOS adapter Rust API Clippy passes with
+the vendor Swift build skipped; native Apple linking remains unqualified.
+The ASP probe was run outside the sandbox and reports an absent supplicant
+interface socket. This environment also lacks the system NM bus and radios,
+so Windows–Linux service visibility and third-device admission are not verified.
 Linux Wi-Fi Direct is still not a playable menu mode; the connection foundation
 and probe are implemented without exposing an incomplete host button.
 

@@ -1,6 +1,17 @@
 //! Wi-Fi Direct establishes an IP link; race traffic keeps using TCP/UDP.
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use std::io;
+
+pub mod asp;
+
+/// Shared native service name on Windows and Linux, including the game protocol.
+#[must_use]
+pub fn service_name(protocol: u8) -> String {
+    format!("org.needformadness.casual.v{protocol}")
+}
+
+pub const MAX_SERVICE_INFO: usize = 512;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Advertisement {
@@ -13,6 +24,33 @@ pub struct Advertisement {
     pub racing: bool,
 }
 impl Advertisement {
+    /// ASP service information must survive both `WinRT` buffers and Linux's
+    /// quoted UTF-8 control interface. Raw postcard can contain NUL and quotes.
+    /// # Errors
+    /// Rejects invalid advertisements and oversized service information.
+    pub fn service_info(&self) -> io::Result<String> {
+        let info = format!("nfm:{}", URL_SAFE_NO_PAD.encode(self.encode()?));
+        if info.len() > MAX_SERVICE_INFO {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(info)
+    }
+
+    /// # Errors
+    /// Rejects malformed, oversized or incompatible native service information.
+    pub fn from_service_info(bytes: &[u8], protocol: u8) -> io::Result<Self> {
+        if bytes.len() > MAX_SERVICE_INFO {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let encoded = bytes
+            .strip_prefix(b"nfm:")
+            .ok_or(io::ErrorKind::InvalidData)?;
+        let decoded = URL_SAFE_NO_PAD
+            .decode(encoded)
+            .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+        Self::decode(&decoded, protocol)
+    }
+
     /// # Errors
     /// Rejects oversized or malformed native discovery metadata.
     pub fn encode(&self) -> io::Result<Vec<u8>> {

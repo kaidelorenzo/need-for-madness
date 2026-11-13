@@ -215,13 +215,43 @@ radio role. Local addresses are read from native IP configuration, not guessed
 from a standard subnet. Normal shutdown can explicitly await `Lease::close`;
 Drop remains the asynchronous best-effort fallback.
 
-The missing supplement is game-service discovery, incoming-request notification
-and enrollment of additional devices into an existing group. These must be
-separate from connection/IP ownership. wpa_supplicant exposes discovery and WPS
-APIs; ordinary NetworkManager wireless activation also supports WPS-PBC. Using
-a formed group's legacy-client enrollment is a candidate to qualify for later
-players, rather than renegotiating and destroying the group. It is not yet an
-implemented or verified multi-client solution.
+The common discovery target is **Wi-Fi Direct Services (ASP/P2PS)**, matching
+Windows, rather than separate Linux UPnP/Bonjour discovery. Both native paths use
+`org.needformadness.casual.v{protocol}` and the same bounded `ServiceInfo` format:
+`nfm:` followed by unpadded URL-safe base64 of the validated postcard announcement.
+This ASCII envelope is necessary because the Linux native control API accepts a
+quoted UTF-8 C string; the previous raw Windows payload could contain NUL or
+non-UTF-8 bytes. No fallback for that unreleased raw format is retained. Shared
+golden tests check both the Windows buffer decoder and the native Linux ASP
+response layout, including malformed data and unrelated protocol versions.
+
+The Linux supplemental **discovery probe** uses the existing `wpactrl` library
+for control-socket requests. It registers only its own query/optional random-ID
+announcement, consumes bounded native ASP responses and withdraws those records
+on normal completion or failure. A private temporary socket directory isolates
+library clients. Registration requires explicit provisioning approval, so the
+probe never automatically accepts a session or creates a group. NetworkManager
+alone initiates the bounded physical scan. The tool's blocking requests remain
+in the standalone diagnostic process, outside the game/render/I/O executors.
+
+**Provisioning is an API integration gap, not just missing hardware testing.**
+Native `wpas_p2ps_prov_complete` may create the GO interface/group before emitting
+`P2PS-PROV-DONE`. NM's `supplicant_iface_group_started_cb` explicitly ignores a
+group started outside its activation. For client/new-group roles, upstream P2PS
+tests use `P2P_CONNECT ... p2ps ... join` or PIN-specific negotiation. NM currently
+uses `join=false` and does not expose the P2PS provisioning context. Calling its
+ordinary WPS-PBC profile after ASP provisioning is therefore not an established
+handoff. A permission helper does not resolve those missing lifecycle semantics.
+
+The next connection work needs an explicit NM-supported ASP handoff/adoption
+boundary, including enrollment into the existing group, rather than racing NM
+activation against external group creation. An upstream NM extension is one
+candidate; its deployment cost must be weighed before adopting it. The other
+existing in-game option is Bluetooth-assisted ordinary Wi-Fi, which is already
+implemented but is a different mode. Third-player enrollment must retain existing
+sessions and the physical GO independently of game-host changes. Native Windows
+service-session establishment must also be qualified after IP setup; matching
+discovery metadata alone does not establish an ASP session.
 
 Upstream wpa_supplicant system-bus policy restricts both calls and signals to
 root by default; distributions may differ. A desktop game cannot simply assume
@@ -229,6 +259,12 @@ access. The supplemental interface may need a narrow privileged helper, while
 NetworkManager keeps association/IP/DHCP ownership. Do not run the game as root,
 change the user's network manager, or call external `GroupAdd` behind NM's back.
 No such helper or permission-policy change is installed by this implementation.
+The native control socket can likewise be missing or restricted. The probe does
+not change permissions, start another supplicant, switch network managers, or
+install a daemon. Unlike the NM bus-bound connection lease, supplemental ASP
+records are not automatically owned by a client lifetime: forced termination or
+a lost registration reply can leave a record until daemon cleanup/restart. That
+must be solved at a service ownership boundary before production integration.
 
 ### Native link qualification probe
 
@@ -252,9 +288,16 @@ boundary, not radio negotiation. The actual probe was retried outside the cloud
 sandbox and failed because `/var/run/dbus/system_bus_socket` does not exist here.
 Physical formation, additional-player admission and permissions remain unqualified.
 
-Linux UPnP/Bonjour P2P discovery also does not automatically interoperate with the
-Windows Wi-Fi Direct Services/ASP discovery path. Cross-platform wireless joining
-requires a deliberately shared discovery/setup protocol and physical testing.
+To inspect ASP services independently, use the same tool with
+`examples/networking/wifi-direct-services-probe.toml`. Set `asp.control_socket`
+to the existing managed **interface** socket and `asp.protocol` to the game
+version; the optional `asp.advertise` table publishes diagnostic metadata. This
+mode cannot be combined with the earlier PBC `peer` activation. Its TOML report
+contains native advertising IDs, device addresses, status/configuration methods
+and decoded room announcements. It never connects to those announcements. Private
+Unix-socket tests verify native commands and resource cleanup, including partial
+setup failure. Windows–Linux service visibility and third-device admission still
+require actual radios; this cloud environment has neither radios nor system NM.
 
 Upstream references:
 
@@ -263,6 +306,9 @@ Upstream references:
 - [NetworkManager supplicant peer negotiation](https://github.com/NetworkManager/NetworkManager/blob/main/src/core/supplicant/nm-supplicant-interface.c)
 - [NetworkManager WPS enrollment](https://github.com/NetworkManager/NetworkManager/blob/main/src/core/devices/wifi/nm-device-wifi.c)
 - [wpa_supplicant system-bus policy](https://github.com/latelee/hostapd/blob/master/wpa_supplicant/dbus/dbus-wpa_supplicant.conf)
+- [Native P2PS response encoding](https://github.com/greearb/hostap-ct/blob/master/wpa_supplicant/p2p_supplicant_sd.c) (`wpas_sd_p2ps_serv_response`)
+- [Native P2PS provisioning/group creation](https://github.com/greearb/hostap-ct/blob/master/wpa_supplicant/p2p_supplicant.c) (`wpas_p2ps_prov_complete`)
+- [Upstream P2PS scenarios](https://github.com/latelee/hostapd/blob/master/tests/hwsim/test_p2ps.py) (`p2ps_connect_pd`)
 - [ConnMan manager peer-service API](https://github.com/jku/connman/blob/master/doc/manager-api.txt)
 - [ConnMan peer/IP API](https://github.com/jku/connman/blob/master/doc/peer-api.txt)
 - [ConnMan peer authorization API](https://github.com/jku/connman/blob/master/doc/agent-api.txt)

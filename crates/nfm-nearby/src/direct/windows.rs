@@ -1,4 +1,4 @@
-use super::{Advertisement, Peer};
+use super::{Advertisement, MAX_SERVICE_INFO, Peer, service_name};
 use std::{
     io,
     net::{IpAddr, SocketAddr},
@@ -10,23 +10,20 @@ use windows::{
         WiFiDirect::Services::{
             WiFiDirectService, WiFiDirectServiceAdvertisementStatus, WiFiDirectServiceAdvertiser,
             WiFiDirectServiceAutoAcceptSessionConnectedEventArgs, WiFiDirectServiceSession,
-            WiFiDirectServiceSessionStatus,
+            WiFiDirectServiceSessionStatus, WiFiDirectServiceStatus,
         },
     },
     Foundation::TypedEventHandler,
     Storage::Streams::{DataReader, DataWriter, IBuffer},
     core::{HSTRING, IInspectable},
 };
-fn service(protocol: u8) -> HSTRING {
-    format!("org.needformadness.casual.v{protocol}").into()
-}
 fn buffer(bytes: &[u8]) -> windows::core::Result<IBuffer> {
     let writer = DataWriter::new()?;
     writer.WriteBytes(bytes)?;
     writer.DetachBuffer()
 }
 fn bytes(buffer: &IBuffer) -> windows::core::Result<Vec<u8>> {
-    if buffer.Length()? > 512 {
+    if buffer.Length()? as usize > MAX_SERVICE_INFO {
         return Err(windows::core::Error::from_hresult(windows::core::HRESULT(
             0x8007_0057_u32.cast_signed(),
         )));
@@ -38,6 +35,7 @@ fn bytes(buffer: &IBuffer) -> windows::core::Result<Vec<u8>> {
 }
 /// Owns the physical group independently of who owns the game-room controls.
 pub struct Host {
+    protocol: u8,
     advertiser: WiFiDirectServiceAdvertiser,
     accepted: Arc<Mutex<Vec<WiFiDirectServiceSession>>>,
     connected: i64,
@@ -48,13 +46,16 @@ impl Host {
     /// # Errors
     /// Reports absent hardware, denied Wi-Fi Direct capability or native setup failure.
     pub fn start(advertisement: &Advertisement) -> io::Result<Self> {
-        let metadata = advertisement.encode()?;
-        let advertiser = WiFiDirectServiceAdvertiser::CreateWiFiDirectServiceAdvertiser(&service(
-            advertisement.protocol,
-        ))
+        let metadata = advertisement.service_info()?;
+        let advertiser = WiFiDirectServiceAdvertiser::CreateWiFiDirectServiceAdvertiser(
+            &HSTRING::from(service_name(advertisement.protocol)),
+        )
         .map_err(io::Error::other)?;
         advertiser
-            .SetServiceInfo(&buffer(&metadata).map_err(io::Error::other)?)
+            .SetServiceInfo(&buffer(metadata.as_bytes()).map_err(io::Error::other)?)
+            .map_err(io::Error::other)?;
+        advertiser
+            .SetServiceStatus(WiFiDirectServiceStatus::Available)
             .map_err(io::Error::other)?;
         advertiser
             .SetPreferGroupOwnerMode(true)
@@ -113,6 +114,7 @@ impl Host {
                 }
             };
         let host = Self {
+            protocol: advertisement.protocol,
             advertiser,
             accepted,
             connected,
@@ -125,8 +127,16 @@ impl Host {
     /// # Errors
     /// Reports failure to update the public listing.
     pub fn update(&self, advertisement: &Advertisement) -> io::Result<()> {
+        if advertisement.protocol != self.protocol {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Wi-Fi Direct service protocol cannot change while advertised",
+            ));
+        }
         self.advertiser
-            .SetServiceInfo(&buffer(&advertisement.encode()?).map_err(io::Error::other)?)
+            .SetServiceInfo(
+                &buffer(advertisement.service_info()?.as_bytes()).map_err(io::Error::other)?,
+            )
             .map_err(io::Error::other)?;
         if self
             .advertiser
@@ -166,7 +176,8 @@ impl Drop for Host {
 /// # Errors
 /// Reports denied discovery, unavailable radios or native discovery failures.
 pub async fn discover(protocol: u8) -> io::Result<Vec<Peer>> {
-    let selector = WiFiDirectService::GetSelector(&service(protocol)).map_err(io::Error::other)?;
+    let selector = WiFiDirectService::GetSelector(&HSTRING::from(service_name(protocol)))
+        .map_err(io::Error::other)?;
     let devices = DeviceInformation::FindAllAsyncAqsFilter(&selector)
         .map_err(io::Error::other)?
         .await
@@ -186,7 +197,7 @@ pub async fn discover(protocol: u8) -> io::Result<Vec<Peer>> {
         let Ok(info) = native.RemoteServiceInfo().and_then(|buffer| bytes(&buffer)) else {
             continue;
         };
-        if let Ok(advertisement) = Advertisement::decode(&info, protocol) {
+        if let Ok(advertisement) = Advertisement::from_service_info(&info, protocol) {
             peers.push(Peer {
                 device: id.to_string(),
                 advertisement,

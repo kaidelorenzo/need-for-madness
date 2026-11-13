@@ -6,6 +6,7 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
+mod services;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Config {
@@ -14,6 +15,8 @@ struct Config {
     scan_seconds: u32,
     #[serde(default = "hold_default")]
     hold_seconds: u32,
+    /// Optional native ASP service discovery. This does not provision a group.
+    asp: Option<services::Config>,
 }
 fn scan_default() -> u32 {
     4
@@ -26,6 +29,12 @@ impl Config {
         let config: Self = toml::from_str(text)?;
         if !(1..=10).contains(&config.scan_seconds) || !(1..=300).contains(&config.hold_seconds) {
             return Err("scan_seconds must be 1–10 and hold_seconds must be 1–300".into());
+        }
+        if config.asp.is_some() && config.peer.is_some() {
+            return Err("ASP discovery cannot be combined with legacy PBC peer activation".into());
+        }
+        if let Some(asp) = &config.asp {
+            asp.validate()?;
         }
         Ok(config)
     }
@@ -43,6 +52,9 @@ struct Peer {
 }
 pub(super) fn run(path: &Path) -> crate::Result<()> {
     let config = Config::parse(&std::fs::read_to_string(path)?)?;
+    if let Some(asp) = &config.asp {
+        return services::run(asp, Duration::from_secs(u64::from(config.scan_seconds)));
+    }
     nfm_runtime::block_on(observe(config))?
 }
 async fn observe(config: Config) -> crate::Result<()> {
@@ -99,8 +111,16 @@ mod tests {
             "hold_seconds = 0",
             "hold_seconds = 301",
             "change_network_manager = true",
+            "[asp]\ncontrol_socket = 'relative'\nprotocol = 144",
+            "peer = '02:00:00:00:00:01'\n[asp]\ncontrol_socket = '/run/wpa_supplicant/p2p0'\nprotocol = 144",
         ] {
             assert!(Config::parse(text).is_err());
         }
+        assert!(
+            Config::parse(include_str!(
+                "../../../examples/networking/wifi-direct-services-probe.toml"
+            ))
+            .is_ok()
+        );
     }
 }

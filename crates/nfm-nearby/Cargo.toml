@@ -13,6 +13,7 @@ async-channel.workspace = true
 mdns-sd = "=0.21.7"
 thiserror.workspace = true
 tracing.workspace = true
+base64 = "=0.22.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 multipeerconnectivity = { package = "multipeerconnectivity-rs", version = "=0.5.2", features = ["async"] }
