@@ -4246,6 +4246,8 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "nfm-content",
+ "nfm-nearby",
+ "nfm-runtime",
  "nfm-sim",
  "serde",
  "toml",

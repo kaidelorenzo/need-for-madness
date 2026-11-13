@@ -28,6 +28,9 @@ impl Drop for Daemon {
     }
 }
 struct State {
+    p2p: bool,
+    changed_peer: AtomicBool,
+    finding: AtomicBool,
     active: AtomicBool,
     disconnected: AtomicBool,
     arrived: async_channel::Sender<()>,
@@ -59,6 +62,28 @@ impl Manager {
             "dbus-client"
         );
         assert!(!bool::try_from(&profile["connection"]["autoconnect"]).unwrap());
+        assert_eq!(
+            <&str>::try_from(&profile["connection"]["type"]).unwrap(),
+            if self.0.p2p {
+                "wifi-p2p"
+            } else {
+                "802-11-wireless"
+            }
+        );
+        if self.0.p2p {
+            assert_eq!(
+                <&str>::try_from(&profile["wifi-p2p"]["peer"]).unwrap(),
+                "02:00:00:00:00:01"
+            );
+            assert_eq!(
+                <&str>::try_from(&profile["ipv4"]["method"]).unwrap(),
+                "auto"
+            );
+            assert_eq!(
+                u32::try_from(&profile["wifi-p2p"]["wps-method"]).unwrap(),
+                2
+            );
+        }
         let _ = self.0.arrived.send(()).await;
         if let Some(gate) = &self.0.gate {
             let _ = gate.recv().await;
@@ -92,7 +117,15 @@ struct Device(Arc<State>);
 impl Device {
     #[zbus(property)]
     fn device_type(&self) -> u32 {
-        2
+        if self.0.p2p { 30 } else { 2 }
+    }
+    #[zbus(property)]
+    fn state(&self) -> u32 {
+        if self.0.active.load(Ordering::Acquire) {
+            100
+        } else {
+            30
+        }
     }
     #[zbus(property)]
     fn active_connection(&self) -> OwnedObjectPath {
@@ -123,6 +156,10 @@ impl Active {
         2
     }
     #[zbus(property)]
+    fn ip4_config(&self) -> OwnedObjectPath {
+        path("/org/nfm/ip4")
+    }
+    #[zbus(property)]
     fn connection(&self) -> OwnedObjectPath {
         path(if self.previous {
             "/org/nfm/previous_profile"
@@ -131,7 +168,68 @@ impl Active {
         })
     }
 }
-async fn exercise(cancel_during_rpc: bool, user_changed_network: bool) {
+struct Ip4;
+#[zbus::interface(name = "org.freedesktop.NetworkManager.IP4Config")]
+impl Ip4 {
+    #[zbus(property)]
+    fn address_data(&self) -> Vec<BTreeMap<String, Variant<'static>>> {
+        vec![
+            ([
+                ("address".into(), Variant::from("10.70.0.27")),
+                ("prefix".into(), Variant::from(24_u32)),
+            ])
+            .into_iter()
+            .collect(),
+        ]
+    }
+}
+
+struct P2p(Arc<State>);
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Device.WifiP2P")]
+impl P2p {
+    fn start_find(&self, options: BTreeMap<String, OwnedVariant>) {
+        assert!(
+            !self.0.active.load(Ordering::Acquire),
+            "discovery interfered with an active connection"
+        );
+        assert_eq!(i32::try_from(&options["timeout"]).unwrap(), 10);
+        self.0.finding.store(true, Ordering::Release);
+    }
+    fn stop_find(&self) {
+        panic!("a shared NetworkManager scan must not be stopped by this reader");
+    }
+    #[zbus(property)]
+    fn peers(&self) -> Vec<OwnedObjectPath> {
+        vec![path("/org/nfm/peer")]
+    }
+}
+struct Remote(Arc<State>);
+#[zbus::interface(name = "org.freedesktop.NetworkManager.WifiP2PPeer")]
+impl Remote {
+    #[zbus(property)]
+    fn hw_address(&self) -> String {
+        if self.0.changed_peer.load(Ordering::Acquire) {
+            "02:00:00:00:00:02"
+        } else {
+            "02:00:00:00:00:01"
+        }
+        .into()
+    }
+    #[zbus(property)]
+    fn name(&self) -> String {
+        "Nearby desktop".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Case {
+    Drop,
+    Cancel,
+    ExternalChange,
+    StalePeer,
+    BusyScan,
+    Close,
+}
+fn private_bus() -> (Daemon, String) {
     let mut child = Command::new("dbus-daemon")
         .args(["--session", "--nofork", "--print-address=1"])
         .stdout(Stdio::piped())
@@ -141,22 +239,70 @@ async fn exercise(cancel_during_rpc: bool, user_changed_network: bool) {
     BufReader::new(child.stdout.take().unwrap())
         .read_line(&mut address)
         .unwrap();
-    let _daemon = Daemon(child);
+    (Daemon(child), address)
+}
+async fn start(
+    bus: Connection,
+    credentials: Credentials,
+    state: &Arc<State>,
+    case: Case,
+    p2p: bool,
+) -> Option<nfm_runtime::Task<io::Result<Lease>>> {
+    if p2p {
+        let discovery = p2p::Discovery::on(bus.clone()).await.unwrap();
+        if case == Case::BusyScan {
+            state.active.store(true, Ordering::Release);
+            state.finding.store(false, Ordering::Release);
+            assert!(
+                matches!(discovery.refresh().await, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock)
+            );
+            assert!(!state.finding.load(Ordering::Acquire));
+            return None;
+        }
+        let peer = discovery.peers().await.unwrap().pop().unwrap();
+        assert_eq!(peer.name(), "Nearby desktop");
+        assert_eq!(peer.address(), "02:00:00:00:00:01");
+        assert!(state.finding.load(Ordering::Acquire));
+        if case == Case::StalePeer {
+            state.changed_peer.store(true, Ordering::Release);
+            assert!(
+                matches!(peer.connect_on(bus).await, Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+            );
+            return None;
+        }
+        Some(nfm_runtime::spawn(async move { peer.connect_on(bus).await }).unwrap())
+    } else {
+        Some(
+            nfm_runtime::spawn(async move { Lease::activate_on(bus, &credentials, true).await })
+                .unwrap(),
+        )
+    }
+}
+async fn exercise(case: Case, p2p: bool) {
+    static FIXTURE: futures::lock::Mutex<()> = futures::lock::Mutex::new(());
+    let _fixture = FIXTURE.lock().await;
+    let (_daemon, address) = private_bus();
     let (arrived, arriving) = async_channel::bounded(1);
     let (restored, restoring) = async_channel::bounded(1);
     let (release, gate) = async_channel::bounded(1);
     let state = Arc::new(State {
+        p2p,
+        changed_peer: AtomicBool::new(false),
+        finding: AtomicBool::new(false),
         active: AtomicBool::new(false),
         disconnected: AtomicBool::new(false),
         arrived,
         restored,
-        gate: cancel_during_rpc.then_some(gate),
+        gate: (case == Case::Cancel).then_some(gate),
     });
     let _server = zbus::connection::Builder::address(address.trim())
         .name(SERVICE)
         .serve_at(ROOT, Manager(state.clone()))
         .serve_at(DEVICE, Device(state.clone()))
         .serve_at(DEVICE, Wireless)
+        .serve_at("/org/nfm/ip4", Ip4)
+        .serve_at(DEVICE, P2p(state.clone()))
+        .serve_at("/org/nfm/peer", Remote(state.clone()))
         .serve_at(ACTIVE, Active { previous: false })
         .serve_at(PREVIOUS, Active { previous: true })
         .build()
@@ -170,16 +316,21 @@ async fn exercise(cancel_during_rpc: bool, user_changed_network: bool) {
         ssid: "NFM test".into(),
         password: "temporary-passphrase".into(),
     };
-    let operation =
-        nfm_runtime::spawn(async move { Lease::activate_on(bus, &credentials, true).await })
-            .unwrap();
+    let Some(operation) = start(bus, credentials, &state, case, p2p).await else {
+        assert!(arriving.try_recv().is_err());
+        return;
+    };
     arriving.recv().await.unwrap();
-    if cancel_during_rpc {
+    if case == Case::Cancel {
         drop(operation);
         release.send(()).await.unwrap();
     } else {
         let lease = operation.await.unwrap();
-        if user_changed_network {
+        assert_eq!(
+            lease.local_address().await.unwrap(),
+            "10.70.0.27".parse::<IpAddr>().unwrap()
+        );
+        if case == Case::ExternalChange {
             let observer = lease.owner.as_ref().unwrap().bus.clone();
             state.active.store(false, Ordering::Release);
             drop(lease);
@@ -197,9 +348,14 @@ async fn exercise(cancel_during_rpc: bool, user_changed_network: bool) {
                 restoring.try_recv().is_err(),
                 "a user-selected connection was overwritten"
             );
+            let _settled = super::ownership().lock_owned().await;
             return;
         }
-        drop(lease);
+        if case == Case::Close {
+            lease.close().await;
+        } else {
+            drop(lease);
+        }
     }
     let ready = restoring.recv();
     futures::pin_mut!(ready);
@@ -212,17 +368,45 @@ async fn exercise(cancel_during_rpc: bool, user_changed_network: bool) {
         "owned Wi-Fi activation was not restored"
     );
     assert!(!state.active.load(Ordering::Acquire));
+    let _settled = super::ownership().lock_owned().await;
 }
 #[test]
 fn dropping_an_active_lease_restores_the_previous_connection() {
-    nfm_runtime::block_on(exercise(false, false)).unwrap();
+    nfm_runtime::block_on(exercise(Case::Drop, false)).unwrap();
 }
 #[test]
 fn canceling_during_activation_still_restores_after_the_native_rpc_replies() {
-    nfm_runtime::block_on(exercise(true, false)).unwrap();
+    nfm_runtime::block_on(exercise(Case::Cancel, false)).unwrap();
 }
 
 #[test]
 fn cleanup_does_not_override_a_connection_changed_outside_the_game() {
-    nfm_runtime::block_on(exercise(false, true)).unwrap();
+    nfm_runtime::block_on(exercise(Case::ExternalChange, false)).unwrap();
+}
+
+#[test]
+fn p2p_negotiation_uses_native_discovery_and_restores_its_connection() {
+    nfm_runtime::block_on(exercise(Case::Drop, true)).unwrap();
+}
+#[test]
+fn canceled_p2p_activation_is_cleaned_after_its_rpc_finishes() {
+    nfm_runtime::block_on(exercise(Case::Cancel, true)).unwrap();
+}
+#[test]
+fn a_stale_p2p_peer_never_starts_activation() {
+    nfm_runtime::block_on(exercise(Case::StalePeer, true)).unwrap();
+}
+#[test]
+fn p2p_cleanup_leaves_an_externally_changed_connection_alone() {
+    nfm_runtime::block_on(exercise(Case::ExternalChange, true)).unwrap();
+}
+
+#[test]
+fn p2p_refresh_does_not_replace_a_known_active_connection_search() {
+    nfm_runtime::block_on(exercise(Case::BusyScan, true)).unwrap();
+}
+
+#[test]
+fn explicit_p2p_close_waits_for_native_cleanup() {
+    nfm_runtime::block_on(exercise(Case::Close, true)).unwrap();
 }

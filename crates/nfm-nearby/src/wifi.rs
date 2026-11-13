@@ -1,5 +1,6 @@
-//! `NetworkManager` owns temporary WPA2/IP setup. A dedicated D-Bus connection
+//! `NetworkManager` owns temporary Wi-Fi/P2P links and IP configuration. A dedicated D-Bus connection
 //! binds each volatile profile's lifetime to this operation, never a saved profile.
+pub mod p2p;
 use crate::bootstrap::Credentials;
 use std::{
     collections::BTreeMap,
@@ -11,6 +12,8 @@ use std::{
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy, Variant};
 const SERVICE: &str = "org.freedesktop.NetworkManager";
 const ROOT: &str = "/org/freedesktop/NetworkManager";
+const WIFI_DEVICE: u32 = 2;
+const P2P_DEVICE: u32 = 30;
 type Settings = BTreeMap<String, BTreeMap<String, Variant<'static>>>;
 fn failure(error: impl std::error::Error + Send + Sync + 'static) -> io::Error {
     io::Error::other(error)
@@ -29,11 +32,22 @@ async fn proxy<'a>(
         .await
         .map_err(failure)
 }
+enum Target {
+    Wireless { host: bool },
+    P2p(OwnedObjectPath),
+}
+fn ownership() -> Arc<futures::lock::Mutex<()>> {
+    static SETUP: OnceLock<Arc<futures::lock::Mutex<()>>> = OnceLock::new();
+    SETUP
+        .get_or_init(|| Arc::new(futures::lock::Mutex::new(())))
+        .clone()
+}
 struct Owner {
     bus: Connection,
     device: OwnedObjectPath,
     active: Option<OwnedObjectPath>,
     previous: Option<OwnedObjectPath>,
+    activation_timeout: Duration,
     _ownership: futures::lock::OwnedMutexGuard<()>,
 }
 /// Dropping a lease schedules native deactivation/restoration on the I/O executor.
@@ -52,16 +66,15 @@ impl Drop for Lease {
     }
 }
 impl Owner {
-    async fn new(bus: Connection, host: bool) -> io::Result<Self> {
-        static SETUP: OnceLock<Arc<futures::lock::Mutex<()>>> = OnceLock::new();
-        let ownership = SETUP
-            .get_or_init(|| Arc::new(futures::lock::Mutex::new(())))
-            .clone()
-            .lock_owned()
-            .await;
+    async fn new(bus: Connection, target: Target) -> io::Result<Self> {
+        let ownership = ownership().lock_owned().await;
         let manager = proxy(&bus, ROOT, SERVICE).await?;
         let devices: Vec<OwnedObjectPath> =
             manager.call("GetDevices", &()).await.map_err(failure)?;
+        let expected_type = match &target {
+            Target::Wireless { .. } => WIFI_DEVICE,
+            Target::P2p(_) => P2P_DEVICE,
+        };
         let mut chosen = None;
         for path in devices {
             let device =
@@ -70,11 +83,14 @@ impl Owner {
                 .get_property::<u32>("DeviceType")
                 .await
                 .map_err(failure)?
-                != 2
+                != expected_type
             {
                 continue;
             }
-            if host {
+            if matches!(&target, Target::P2p(selected) if selected != &path) {
+                continue;
+            }
+            if matches!(target, Target::Wireless { host: true }) {
                 let wifi = proxy(
                     &bus,
                     path.as_str(),
@@ -130,6 +146,10 @@ impl Owner {
             device,
             active: None,
             previous,
+            activation_timeout: match target {
+                Target::Wireless { .. } => Duration::from_secs(20),
+                Target::P2p(_) => Duration::from_secs(90),
+            },
             _ownership: ownership,
         })
     }
@@ -171,7 +191,7 @@ impl Owner {
                 )
                 .await;
             if let Ok(Some(active)) = restored {
-                let _ = wait_active(&self.bus, &active).await;
+                let _ = wait_active(&self.bus, &active, self.activation_timeout).await;
             }
         } else if let Some(active) = &self.active {
             let _: Result<Option<()>, _> = manager
@@ -186,6 +206,13 @@ impl Owner {
     }
 }
 impl Lease {
+    /// Finish the cleanup attempt before exiting a process. Restoration remains
+    /// best effort and respects an externally changed connection.
+    pub async fn close(mut self) {
+        if let Some(owner) = self.owner.take() {
+            owner.close().await;
+        }
+    }
     async fn activate(credentials: &Credentials, host: bool) -> io::Result<Self> {
         Self::activate_on(
             Connection::system().await.map_err(failure)?,
@@ -199,9 +226,15 @@ impl Lease {
         credentials: &Credentials,
         host: bool,
     ) -> io::Result<Self> {
-        credentials.validate()?;
-        let owner = Owner::new(bus, host).await?;
         let settings = settings(credentials, host)?;
+        Self::activate_profile(bus, Target::Wireless { host }, settings).await
+    }
+    async fn activate_profile(
+        bus: Connection,
+        target: Target,
+        settings: Settings,
+    ) -> io::Result<Self> {
+        let owner = Owner::new(bus, target).await?;
         let (reply, result) = futures::channel::oneshot::channel();
         let (_lifetime, canceled) = futures::channel::oneshot::channel::<()>();
         // Finish the activation RPC even if the caller cancels. Only its reply
@@ -254,7 +287,12 @@ impl Lease {
 
     async fn wait_ready(&self) -> io::Result<()> {
         let owner = self.owner.as_ref().unwrap();
-        wait_active(&owner.bus, owner.active.as_ref().unwrap()).await
+        wait_active(
+            &owner.bus,
+            owner.active.as_ref().unwrap(),
+            owner.activation_timeout,
+        )
+        .await
     }
     /// # Errors
     /// Reports denied association, incompatible hardware or activation failure.
@@ -272,14 +310,21 @@ impl Lease {
             password,
         };
         let lease = Self::activate(&credentials, true).await?;
-        let address = lease.address().await?;
+        let address = lease.local_address().await?;
         Ok((lease, credentials, SocketAddr::new(address, port)))
     }
-    async fn address(&self) -> io::Result<IpAddr> {
-        let owner = self.owner.as_ref().unwrap();
+    /// The local address is not an assumed remote game endpoint.
+    /// # Errors
+    /// Reports an inactive connection or missing native IP configuration.
+    pub async fn local_address(&self) -> io::Result<IpAddr> {
+        let owner = self.owner.as_ref().ok_or(io::ErrorKind::NotConnected)?;
         let active = proxy(
             &owner.bus,
-            owner.active.as_ref().unwrap().as_str(),
+            owner
+                .active
+                .as_ref()
+                .ok_or(io::ErrorKind::NotConnected)?
+                .as_str(),
             "org.freedesktop.NetworkManager.Connection.Active",
         )
         .await?;
@@ -301,14 +346,18 @@ impl Lease {
             .ok_or_else(|| io::Error::other("Hotspot has no usable IPv4 address"))
     }
 }
-async fn wait_active(bus: &Connection, path: &OwnedObjectPath) -> io::Result<()> {
+async fn wait_active(
+    bus: &Connection,
+    path: &OwnedObjectPath,
+    timeout: Duration,
+) -> io::Result<()> {
     let active = proxy(
         bus,
         path.as_str(),
         "org.freedesktop.NetworkManager.Connection.Active",
     )
     .await?;
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + timeout;
     loop {
         match active.get_property::<u32>("State").await.map_err(failure)? {
             2 => return Ok(()),
@@ -321,50 +370,28 @@ async fn wait_active(bus: &Connection, path: &OwnedObjectPath) -> io::Result<()>
         nfm_runtime::sleep(Duration::from_millis(100)).await;
     }
 }
-fn settings(credentials: &Credentials, host: bool) -> io::Result<Settings> {
-    credentials.validate()?;
+fn section(pairs: Vec<(&str, Variant<'static>)>) -> BTreeMap<String, Variant<'static>> {
+    pairs.into_iter().map(|(k, v)| (k.into(), v)).collect()
+}
+fn profile(kind: &'static str, name: &'static str, ipv4: &'static str) -> io::Result<Settings> {
     let mut entropy = [0; 16];
     getrandom::fill(&mut entropy).map_err(failure)?;
     let uuid = uuid::Builder::from_random_bytes(entropy)
         .into_uuid()
         .to_string();
-    let section = |pairs: Vec<(&str, Variant<'static>)>| {
-        pairs.into_iter().map(|(k, v)| (k.into(), v)).collect()
-    };
     Ok([
         (
             "connection".into(),
             section(vec![
-                ("id", Variant::from("Need for Madness temporary Wi-Fi")),
+                ("id", Variant::from(name)),
                 ("uuid", Variant::from(uuid)),
-                ("type", Variant::from("802-11-wireless")),
+                ("type", Variant::from(kind)),
                 ("autoconnect", Variant::from(false)),
             ]),
         ),
         (
-            "802-11-wireless".into(),
-            section(vec![
-                ("ssid", Variant::from(credentials.ssid.as_bytes().to_vec())),
-                (
-                    "mode",
-                    Variant::from(if host { "ap" } else { "infrastructure" }),
-                ),
-            ]),
-        ),
-        (
-            "802-11-wireless-security".into(),
-            section(vec![
-                ("key-mgmt", Variant::from("wpa-psk")),
-                ("proto", Variant::from(vec!["rsn"])),
-                ("psk", Variant::from(credentials.password.clone())),
-            ]),
-        ),
-        (
             "ipv4".into(),
-            section(vec![(
-                "method",
-                Variant::from(if host { "shared" } else { "auto" }),
-            )]),
+            section(vec![("method", Variant::from(ipv4))]),
         ),
         (
             "ipv6".into(),
@@ -374,6 +401,34 @@ fn settings(credentials: &Credentials, host: bool) -> io::Result<Settings> {
     .into_iter()
     .collect())
 }
+fn settings(credentials: &Credentials, host: bool) -> io::Result<Settings> {
+    credentials.validate()?;
+    let mut profile = profile(
+        "802-11-wireless",
+        "Need for Madness temporary Wi-Fi",
+        if host { "shared" } else { "auto" },
+    )?;
+    profile.insert(
+        "802-11-wireless".into(),
+        section(vec![
+            ("ssid", Variant::from(credentials.ssid.as_bytes().to_vec())),
+            (
+                "mode",
+                Variant::from(if host { "ap" } else { "infrastructure" }),
+            ),
+        ]),
+    );
+    profile.insert(
+        "802-11-wireless-security".into(),
+        section(vec![
+            ("key-mgmt", Variant::from("wpa-psk")),
+            ("proto", Variant::from(vec!["rsn"])),
+            ("psk", Variant::from(credentials.password.clone())),
+        ]),
+    );
+    Ok(profile)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

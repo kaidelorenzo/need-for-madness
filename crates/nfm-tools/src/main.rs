@@ -1,6 +1,8 @@
-//! Reference fixture verification and real-simulation development tools.
+//! Project development tools: reference fixtures, simulation and native links.
 mod ai_evaluation;
 mod audio_oracle;
+#[cfg(target_os = "linux")]
+mod wifi_direct_probe;
 use std::fmt::Write as _;
 use std::{
     error::Error,
@@ -22,6 +24,9 @@ struct Arguments {
 }
 #[derive(clap::Subcommand)]
 enum Action {
+    /// Exercise `NetworkManager` Wi-Fi Direct discovery/negotiation from a TOML file.
+    #[cfg(target_os = "linux")]
+    WifiDirectProbe { config: PathBuf },
     /// Run real AI simulations from a suite file; write a TOML report to stdout.
     AiEval { config: PathBuf },
     /// Verify audio gain fixtures against independently pinned original bytecode.
@@ -43,6 +48,8 @@ fn main() -> Result<()> {
     let action = Arguments::parse().action;
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let (reference, write) = match action {
+        #[cfg(target_os = "linux")]
+        Action::WifiDirectProbe { config } => return wifi_direct_probe::run(&config),
         Action::AiEval { config } => return ai_evaluation::run(&config),
         Action::AudioOracle { jar, write } => return audio_oracle::run(&jar, &root, write),
         Action::Oracle { reference, write } => (reference, write),

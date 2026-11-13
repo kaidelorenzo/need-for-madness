@@ -9,7 +9,7 @@ works on every operating system, or that radio latency has been qualified.
 | LAN with discovery | `mdns-sd`, TCP/UDP | Desktop LAN path; physical cross-OS qualification remains |
 | Bluetooth-only | BlueR/BlueZ BLE discovery and encrypted LE L2CAP streams | Linux; compatible controller/kernel and BlueZ required |
 | Bluetooth discovery for hotspot | Bluetooth setup service, NetworkManager-owned WPA2 group and association, then TCP/UDP | Linux; AP-capable hardware, NetworkManager and its shared-network dependencies required |
-| Wi-Fi Direct | Windows Wi-Fi Direct Services | Windows native Rust APIs checked; hardware qualification remains |
+| Wi-Fi Direct | Windows Wi-Fi Direct Services; Linux NetworkManager connection foundation | Windows menu integration; Linux native discovery/activation and hardware probe, with game integration still pending |
 | Apple Multipeer | `multipeerconnectivity-rs`, native reliable/unreliable messages | macOS adapter; native Swift linking/hardware qualification remains |
 
 Windows/macOS Bluetooth adapters and hotspot association adapters are still
@@ -177,8 +177,9 @@ check uses `DOCS_RS=1` to skip the vendor Swift build on Linux; it is explicitly
 
 ## Linux Wi-Fi Direct backend investigation
 
-Checked 2026-11-13. Linux Wi-Fi Direct is not implemented yet. The current
-Bluetooth-assisted NetworkManager hotspot is an ordinary AP, not Wi-Fi Direct.
+Checked 2026-11-13. The Linux NetworkManager connection foundation is implemented
+in `nfm-nearby::wifi::p2p`. It is not yet a playable game-menu mode. The existing
+Bluetooth-assisted NetworkManager hotspot remains an ordinary AP, not Wi-Fi Direct.
 
 NetworkManager exposes `Device.WifiP2P.StartFind`, `StopFind`, peers and activation
 of a `wifi-p2p` connection against a specified peer. That is useful peer-connection
@@ -198,12 +199,58 @@ API. This could reuse zbus and the existing IP lobby/controller without a custom
 DHCP server or privileged game process. Its peer/service interfaces are marked
 experimental and require qualification against the installed daemon.
 
-A ConnMan-only backend would not enable Wi-Fi Direct on an ordinary GNOME system
-using NetworkManager. Replacing the user's network manager is outside game setup;
-we must not start competing managers over the same radio. Supporting normal
-NetworkManager desktops needs a separate supported system integration rather than
-assuming that the hotspot lease can be reused unchanged. Backend scope must be
-chosen before implementing this path. Do not present either option as implemented.
+The selected architecture keeps NetworkManager as the primary owner. The new
+adapter uses its P2P discovery and `wifi-p2p` activation APIs through zbus. It
+shares the hotspot adapter's volatile profiles, bus-bound activation, serialized
+ownership, cancellation-safe RPC completion and restoration rules. Scans use a
+native ten-second timeout; this reader never calls global `StopFind`. Refresh
+rejects known active/activating devices and our owned connection operations,
+rather than replacing their search. Another application's simultaneous activity
+remains subject to the shared native API.
+
+A game lobby may exist before a physical group. Both endpoints participate in
+negotiation; the game's host need not become Wi-Fi group owner. IPv4 stays `auto`
+so NetworkManager chooses DHCP server/client configuration from the negotiated
+radio role. Local addresses are read from native IP configuration, not guessed
+from a standard subnet. Normal shutdown can explicitly await `Lease::close`;
+Drop remains the asynchronous best-effort fallback.
+
+The missing supplement is game-service discovery, incoming-request notification
+and enrollment of additional devices into an existing group. These must be
+separate from connection/IP ownership. wpa_supplicant exposes discovery and WPS
+APIs; ordinary NetworkManager wireless activation also supports WPS-PBC. Using
+a formed group's legacy-client enrollment is a candidate to qualify for later
+players, rather than renegotiating and destroying the group. It is not yet an
+implemented or verified multi-client solution.
+
+Upstream wpa_supplicant system-bus policy restricts both calls and signals to
+root by default; distributions may differ. A desktop game cannot simply assume
+access. The supplemental interface may need a narrow privileged helper, while
+NetworkManager keeps association/IP/DHCP ownership. Do not run the game as root,
+change the user's network manager, or call external `GroupAdd` behind NM's back.
+No such helper or permission-policy change is installed by this implementation.
+
+### Native link qualification probe
+
+```sh
+cargo run -p nfm-tools -- wifi-direct-probe examples/networking/wifi-direct-probe.toml
+```
+
+The default config lists physical P2P device names/addresses. On two Linux machines,
+run that scan on both, then set each config's `peer` to the other device's P2P
+address and run on both again. NetworkManager handles native authorization and
+negotiation; radio concurrency limits may interrupt an existing Wi-Fi connection. The probe prints its actual local address and holds the connection
+for `hold_seconds`, then awaits its cleanup attempt. Let the bounded hold finish
+for explicit restoration; forceful termination only guarantees loss of the
+bus-bound temporary activation, not completion of restoration. This is a native
+link probe, not a game/lobby session or pre-association game-service browser.
+
+Private D-Bus service tests cover native method signatures, role-neutral profiles,
+IP reads, stale discovery, cancellation during activation, explicit cleanup,
+external changes and refusing to refresh an active device. They emulate the OS
+boundary, not radio negotiation. The actual probe was retried outside the cloud
+sandbox and failed because `/var/run/dbus/system_bus_socket` does not exist here.
+Physical formation, additional-player admission and permissions remain unqualified.
 
 Linux UPnP/Bonjour P2P discovery also does not automatically interoperate with the
 Windows Wi-Fi Direct Services/ASP discovery path. Cross-platform wireless joining
@@ -214,6 +261,8 @@ Upstream references:
 - [NetworkManager Wi-Fi P2P API](https://github.com/NetworkManager/NetworkManager/blob/main/introspection/org.freedesktop.NetworkManager.Device.WifiP2P.xml)
 - [NetworkManager P2P activation/group handling](https://github.com/NetworkManager/NetworkManager/blob/main/src/core/devices/wifi/nm-device-wifi-p2p.c)
 - [NetworkManager supplicant peer negotiation](https://github.com/NetworkManager/NetworkManager/blob/main/src/core/supplicant/nm-supplicant-interface.c)
+- [NetworkManager WPS enrollment](https://github.com/NetworkManager/NetworkManager/blob/main/src/core/devices/wifi/nm-device-wifi.c)
+- [wpa_supplicant system-bus policy](https://github.com/latelee/hostapd/blob/master/wpa_supplicant/dbus/dbus-wpa_supplicant.conf)
 - [ConnMan manager peer-service API](https://github.com/jku/connman/blob/master/doc/manager-api.txt)
 - [ConnMan peer/IP API](https://github.com/jku/connman/blob/master/doc/peer-api.txt)
 - [ConnMan peer authorization API](https://github.com/jku/connman/blob/master/doc/agent-api.txt)
@@ -221,8 +270,8 @@ Upstream references:
 ## Remaining platform adapters
 
 - Windows/macOS Bluetooth discovery/data adapters and native hotspot association.
-- Linux Wi-Fi Direct and mixed-vendor service discovery (the Linux hotspot above
-  is a separate mode, not a Wi-Fi Direct implementation).
+- Complete Linux Wi-Fi Direct game discovery, incoming admission and multi-client
+  integration; the native NetworkManager connection foundation/probe is available.
 - Mobile game builds and Android/iOS native adapters.
 - Actual radio interoperability, connection-capacity and latency qualification.
 

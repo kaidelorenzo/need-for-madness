@@ -1,0 +1,7 @@
+# Linux-only native NetworkManager link diagnostic. No game/lobby is started.
+# First run on both devices to list P2P device addresses.
+# Then set each device's peer to the other one's address and run on both again.
+# peer = "02:00:00:00:00:01"
+scan_seconds = 4
+# Keep a negotiated connection alive for inspection, then await cleanup.
+hold_seconds = 60

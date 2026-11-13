@@ -12,5 +12,9 @@ nfm-sim.workspace = true
 serde.workspace = true
 toml.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+nfm-nearby.workspace = true
+nfm-runtime.workspace = true
+
 [lints]
 workspace = true

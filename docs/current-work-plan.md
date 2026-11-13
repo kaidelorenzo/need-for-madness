@@ -1,17 +1,28 @@
-# Linux Wi-Fi Direct
+# Linux Wi-Fi Direct — NetworkManager first
 
-- [x] Check NetworkManager and wpa_supplicant hosting, discovery and group ownership.
-- [x] Check a high-level alternative: ConnMan peer services, authorization and IP leases.
-- [ ] Resolve backend scope: ordinary NetworkManager desktops versus an optional
-  ConnMan-only implementation. No network-manager switch is part of game setup.
-- [ ] Implement the selected adapter using native/library-owned group/IP lifecycle.
-- [ ] Integrate hosting, browsing, join/spectate, progress and cancellation with
-  the shared nearby UI and IP lobby. Qualify multi-client group ownership.
-- [ ] Test native API boundaries and lifecycle, then qualify physical radios;
-  explicitly document Windows discovery-protocol interoperability.
+- [x] Select NetworkManager as the primary owner; no switch to ConnMan.
+- [x] Implement native P2P device discovery and negotiated peer activation using
+  zbus, sharing the existing volatile/bus-bound connection lease and cleanup.
+- [x] Separate game-host identity from Wi-Fi group-owner/DHCP roles. Native IPv4
+  `auto` lets NetworkManager configure either side of negotiated formation.
+- [x] Add API-boundary tests for discovery, stale peers, scan/activation exclusion,
+  cancellation, native IP lookup, explicit close and external connection changes.
+- [x] Add a config-driven native-link probe for actual hardware qualification.
+- [ ] Qualify group formation and existing-group admission on real devices.
+- [ ] Add the narrowly scoped discovery/incoming-request/enrollment supplement.
+  Verify system-bus permissions before choosing its deployment boundary.
+- [ ] Integrate complete hosting/joining/spectating into Nearby and qualify
+  multi-client groups and Windows discovery-protocol interoperability.
 
-[Research and upstream sources](local-casual-networking.md#linux-wi-fi-direct-backend-investigation).
-No Linux Wi-Fi Direct feature or unavailable-backend button has been added.
+Native adapter tests: 21 passed, one multicast test ignored. Probe-config test
+passes; all five project-tool tests pass. Strict Linux game/adapter/tools checks,
+Windows tools checks and macOS adapter Rust API checks pass (Swift linking skipped).
+Hardware probe was retried outside the sandbox: this environment has no
+system D-Bus socket, so no real NetworkManager/radio test is possible here.
+Linux Wi-Fi Direct is still not a playable menu mode; the connection foundation
+and probe are implemented without exposing an incomplete host button.
+
+[Implementation status, probe and upstream sources](local-casual-networking.md#linux-wi-fi-direct-backend-investigation).
 
 ---
 
