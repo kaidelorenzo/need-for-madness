@@ -2,6 +2,15 @@
 use super::*;
 use nfm_sim::{race::Snapshot, rollback::RollbackState};
 
+// These reports deliberately prescribe role slots, independently of automatic setup.
+fn mixed_profiles() -> Vec<nfm_sim::ai::config::Profile> {
+    nfm_content::ai::TrackAi::default()
+        .role_mix(6)
+        .into_iter()
+        .map(nfm_content::ai::Role::profile)
+        .collect()
+}
+
 fn stage_one(hz: u32) -> RaceDefinition {
     let base = RaceOptions {
         stage: "1".into(),
@@ -272,7 +281,7 @@ fn report_racing_threat_pack() {
     let hz = 120;
     let base = stage_one(hz);
     for unrestricted in [true, false] {
-        let mut profiles = nfm_content::ai::TrackAi::default().profiles(6);
+        let mut profiles = mixed_profiles();
         if unrestricted {
             for profile in &mut profiles {
                 if profile

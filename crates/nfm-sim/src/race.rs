@@ -963,6 +963,8 @@ mod timestep_tests;
 mod wall_contact_tests;
 
 #[cfg(test)]
+mod car_contact_tests;
+#[cfg(test)]
 mod contact_scaling_tests;
 
 #[cfg(test)]

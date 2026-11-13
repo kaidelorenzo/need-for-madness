@@ -851,16 +851,11 @@ impl Mad {
                 self.txz = body.xz;
                 let mut n29 = self.scx.iter().copied().sum::<f32>();
                 let mut n30 = self.scz.iter().copied().sum::<f32>();
-                let n39 = if n29 > 0.0 { -1.0 } else { 1.0 };
-                let horizontal = libm::sqrt(f64::from(n29 * n29 + n30 * n30));
-                self.mxz = step.source_double_integer(if horizontal == 0.0 {
-                    // Java narrows this NaN angle to zero. Keep the same stable
-                    // no-motion heading without introducing NaN into live state.
-                    0.0
-                } else {
-                    let cosine = (f64::from(n30) / horizontal).clamp(-1.0, 1.0);
-                    libm::acos(cosine) / 0.017_453_292_519_943_295 * n39
-                });
+                self.mxz = step.source_double_integer(chassis::motion_heading(
+                    n29,
+                    n30,
+                    step.java_bug_fixes(),
+                ));
                 if self.skid == 2 {
                     if !self.capsized {
                         n29 /= 4.0;

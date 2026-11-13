@@ -1,5 +1,7 @@
 //! Finalize random menu opponents once, before content agreement and simulation.
-use nfm_content::{RaceOptions, ai::Role};
+use nfm_content::RaceOptions;
+#[cfg(test)]
+use nfm_content::ai::Role;
 #[cfg(test)]
 use nfm_sim::ai::config::Profile;
 
@@ -27,20 +29,15 @@ pub(super) fn finalize(options: &mut RaceOptions) -> nfm_content::Result<()> {
         let mut roles = encounter.role_mix(count);
         fastrand::shuffle(&mut roles);
         let humans = options.cars.len().saturating_sub(count).max(1);
-        let weights = (0..count)
-            .map(|bot| {
-                let car = options
-                    .cars
-                    .get(humans + bot)
-                    .or_else(|| options.cars.first())
-                    .expect("validated car selection");
-                catalog.car_metadata(car).map(|m| m.ai.role_weights)
-            })
-            .collect::<nfm_content::Result<Vec<_>>>()?;
-        options.ai = nfm_content::ai_assignment::assign(&roles, &weights, options.seed)
-            .into_iter()
-            .map(Role::profile)
-            .collect();
+        let cars = (0..count).map(|bot| {
+            options
+                .cars
+                .get(humans + bot)
+                .or_else(|| options.cars.first())
+                .expect("validated car selection")
+                .as_str()
+        });
+        options.ai = nfm_content::ai_assignment::profiles(&catalog, &roles, cars, options.seed)?;
     }
     Ok(())
 }

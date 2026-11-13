@@ -180,6 +180,7 @@ The following additional source observations are independently pinned:
 | Wall contact consistency | `WallMotionRunner` / `wall_motion.csv` | Mixed wheel velocities can skip clearance; source per-wheel rebounds can leave shared translation inward; radius exceptions can apply outward/back-side impacts. |
 | Air-control guard and bounds | `BehaviorPolicyRunner` / `behavior_policy.csv` | Down release can test Up momentum, release can cross its stopping bound, and growth can overshoot the existing maximum. |
 | Exact collision tie-break | `BehaviorPolicyRunner` / `behavior_policy.csv` | Identical momentum/mass can leave both directed collision passes without a dominant car. |
+| Reverse-travel angle roundoff | `CarContactEpisodeRunner` / `car_contact_episode.csv` (Masheen, update 4) | Float squaring produces a cosine of about -1.0000000082. Java narrows `acos(NaN)` to zero while moving backward; the independent clamp repair returns 180 degrees. |
 
 Other policies under that flag remain **candidate repairs**, including shared
 support fitting and bounded speed handoff. Their classification and limitations

@@ -21,6 +21,32 @@ pub(super) fn eligible(ctx: &Context<'_>, config: &Combat, car: &Observation) ->
         && distance(ctx.me.position, [car.position[0], car.position[2]])
             <= f64::from(config.max_distance)
         && (config.target != TargetRule::RaceThreat || race_threat(ctx, car))
+        // A committed exchange can spend its configured damage budget.
+        // Reject an opponent that now outmatches even our undamaged capacity
+        // (e.g. after repair), without cancelling after each small scratch.
+        && (!matches!(
+            config.target,
+            TargetRule::Opportunity | TargetRule::RaceThreat
+        ) || exchange_with_damage(ctx.me, car, 0))
+}
+
+/// A symmetric exchange estimate, not a collision forecast: remaining damage
+/// capacity divided by received-damage multiplier, times outgoing push strength.
+/// Opportunistic policies should not deliberately trade a fragile car for a
+/// healthy heavy opponent. The same opponent can become worthwhile when damaged.
+/// Cross multiplication also handles custom zero damage multipliers finitely.
+pub(super) fn favorable_exchange(me: &Observation, other: &Observation) -> bool {
+    exchange_with_damage(me, other, me.damage)
+}
+fn exchange_with_damage(me: &Observation, other: &Observation, own_damage: u8) -> bool {
+    let capacity = |car: &Observation, damage: u8| {
+        f64::from(car.handling.maxmag)
+            * f64::from(100 - damage.min(100))
+            * f64::from(car.handling.moment)
+            * f64::from(car.handling.push).abs()
+    };
+    capacity(me, own_damage) * f64::from(other.handling.dammult)
+        >= capacity(other, other.damage) * f64::from(me.handling.dammult)
 }
 
 /// An admission estimate for a new pursuit. A committed attack or ambush has
@@ -42,6 +68,10 @@ pub(super) fn interceptible(ctx: &Context<'_>, config: &Combat, car: &Observatio
 }
 pub(super) fn acquire(ctx: &Context<'_>, config: &Combat, car: &Observation) -> bool {
     eligible(ctx, config, car)
+        && (!matches!(
+            config.target,
+            TargetRule::Opportunity | TargetRule::RaceThreat
+        ) || favorable_exchange(ctx.me, car))
         && heading_error(
             ctx.me.pose,
             [car.position[0] as i32, car.position[2] as i32],

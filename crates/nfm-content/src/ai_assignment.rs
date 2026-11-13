@@ -1,6 +1,32 @@
 //! Weighted setup-time matching, independent of AI execution and car physics.
 use crate::{ai::Role, car_metadata::RoleWeights};
 
+/// Resolve automatic profiles with the same car preferences in every play mode.
+/// Explicit profiles bypass this setup step.
+/// # Errors
+/// Reports unreadable or malformed car metadata.
+/// # Panics
+/// Requires one desired role per car, as in [`assign`].
+pub fn profiles<'a>(
+    catalog: &crate::Catalog,
+    roles: &[Role],
+    cars: impl IntoIterator<Item = &'a str>,
+    seed: u64,
+) -> crate::Result<Vec<nfm_sim::ai::config::Profile>> {
+    let weights = cars
+        .into_iter()
+        .map(|key| {
+            catalog
+                .car_metadata(key)
+                .map(|metadata| metadata.ai.role_weights)
+        })
+        .collect::<crate::Result<Vec<_>>>()?;
+    Ok(assign(roles, &weights, seed)
+        .into_iter()
+        .map(Role::profile)
+        .collect())
+}
+
 /// Assign desired encounter slots to compatible cars, preferring larger weights.
 /// Augmenting paths preserve a feasible role mix instead of letting an early
 /// racer assignment consume the only suitable hunter. If the requested mix is

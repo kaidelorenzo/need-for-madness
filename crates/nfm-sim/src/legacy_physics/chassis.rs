@@ -6,6 +6,24 @@ use super::{
     trig::{cos, sin},
 };
 
+/// [Mad.drive](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L853):
+/// the squared magnitude is rounded to float before sqrt.
+/// The resulting cosine can leave [-1, 1] by a few ULPs. Java then narrows
+/// acos(NaN) to zero, mistaking reverse travel for a forward heading.
+/// Keep that finite source result unless the independent numerical repair is on.
+pub(super) fn motion_heading(x: f32, z: f32, java_bug_fixes: bool) -> f64 {
+    let horizontal = libm::sqrt(f64::from(x * x + z * z));
+    if horizontal == 0.0 {
+        return 0.0;
+    }
+    let cosine = f64::from(z) / horizontal;
+    if !java_bug_fixes && !(-1.0..=1.0).contains(&cosine) {
+        return 0.0;
+    }
+    let sign = if x > 0.0 { -1.0 } else { 1.0 };
+    libm::acos(cosine.clamp(-1.0, 1.0)) / 0.017_453_292_519_943_295 * sign
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Orientation {
     pub heading: f32,
@@ -685,6 +703,28 @@ mod reconstruction_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(feature = "legacy-oracle")]
+    fn java_reverse_heading_roundoff_is_reproduced_and_repaired_independently() {
+        let row = include_str!("../../tests/fixtures/car_contact_episode.csv")
+            .lines()
+            .find(|line| line.starts_with("13,4,1,"))
+            .unwrap();
+        let values = row
+            .split(',')
+            .skip(3)
+            .take(48)
+            .map(|v| f32::from_bits(u32::from_str_radix(v, 16).unwrap()))
+            .collect::<Vec<_>>();
+        let x = values[12..16].iter().copied().sum::<f32>();
+        let z = values[20..24].iter().copied().sum::<f32>();
+        assert!(z < 0.0);
+        assert!(f64::from(z) / libm::sqrt(f64::from(x * x + z * z)) < -1.0);
+        assert_eq!(values[10], 0.0, "original Java reports a forward heading");
+        assert_eq!(motion_heading(x, z, false), 0.0);
+        assert_eq!(motion_heading(x, z, true), 180.0);
+    }
 
     #[test]
     fn per_wheel_support_distinguishes_landing_separation_and_clearance() {

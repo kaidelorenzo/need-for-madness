@@ -160,10 +160,18 @@ impl Profile {
         }
         profile
     }
-    /// Set up an ambush while ahead; otherwise use the same hunting/racing skills.
+    /// Set up an ambush while ahead; otherwise attack threats along the race route.
     #[must_use]
     pub fn advanced_ambusher() -> Self {
         let mut profile = Self::advanced_hunter();
+        for goal in &mut profile.goals {
+            if let Goal::Combat(combat) = goal {
+                // Backward attacks belong to the prepared ambush. Falling
+                // back to unrestricted pursuit turns through nearby traffic
+                // before a useful ambush site has even been reached.
+                combat.target = TargetRule::RaceThreat;
+            }
+        }
         let mut ambush = Ambush::default();
         ambush.attack.target_group = TargetGroup::PreferHumans;
         profile.goals.insert(2, Goal::Ambush(ambush));

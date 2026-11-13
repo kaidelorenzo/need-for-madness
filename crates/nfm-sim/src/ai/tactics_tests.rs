@@ -98,6 +98,179 @@ fn opportunity_targeting_rejects_unreachable_chases_and_breaks_ties_stably() {
         assert_eq!(goal(&sim), Some(GoalKind::Combat(PlayerId(1))));
     }
 }
+
+#[test]
+fn opportunistic_attacks_consider_both_cars_remaining_damage_capacity() {
+    for hz in [21, 120] {
+        let heavy = std::sync::Arc::new(
+            CarDefinition::from_rad(
+                include_str!("../../../../assets/models/masheen.rad"),
+                crate::car::BUILTIN_SPECS[13],
+            )
+            .unwrap(),
+        );
+        let definition = RaceDefinition::new(
+            Track {
+                trackers: vec![],
+                ..Track::default()
+            },
+            vec![heavy.clone(), CarDefinition::tornado()],
+            0,
+        )
+        .unwrap()
+        .with_bots(1)
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap()
+        .with_ai_planning_interval(Some(30))
+        .unwrap()
+        .with_ai_profiles(&[combat_profile(Combat {
+            target: TargetRule::Opportunity,
+            max_distance: 50000,
+            ..Combat::default()
+        })])
+        .unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        let mut state = sim.snapshot();
+        place(&mut state, 0, 0.0, 25000.0, 0.0);
+        place(&mut state, 1, 0.0, 0.0, 80.0);
+        sim.restore(&state);
+        sim.step([Input::NEUTRAL]);
+        assert_eq!(goal(&sim), Some(GoalKind::Race), "healthy heavy opponent");
+
+        state.cars[0].physics.hitmag = heavy.maximum_damage() * 99 / 100;
+        state.planning.reset();
+        sim.restore(&state);
+        sim.step([Input::NEUTRAL]);
+        assert_eq!(
+            goal(&sim),
+            Some(GoalKind::Combat(PlayerId(0))),
+            "vulnerable opponent"
+        );
+
+        // Reassess an existing engagement too; do not chase a repaired target
+        // using the old favorable decision or a stale frozen planning job.
+        let mut state = sim.snapshot();
+        state.cars[0].physics.hitmag = 0;
+        sim.restore(&state);
+        let saved = sim.snapshot();
+        let expected = (0..32)
+            .map(|_| {
+                sim.step([Input::NEUTRAL]);
+                assert_eq!(goal(&sim), Some(GoalKind::Race));
+                sim.snapshot()
+            })
+            .collect::<Vec<_>>();
+        sim.restore(&saved);
+        for expected in expected {
+            sim.step([Input::NEUTRAL]);
+            assert_eq!(sim.snapshot(), expected);
+        }
+    }
+}
+
+#[test]
+fn cached_combat_uses_its_own_profile_slot_and_cancels_on_live_damage() {
+    let mut profile = combat_profile(Combat {
+        target_player: Some(1),
+        max_damage: 90,
+        ..Combat::default()
+    });
+    profile.goals.insert(
+        0,
+        Goal::Combat(Combat {
+            target_player: Some(0),
+            max_damage: 10,
+            ..Combat::default()
+        }),
+    );
+    let definition = definition(profile, 2, 120)
+        .with_ai_planning_interval(Some(30))
+        .unwrap();
+    let mut sim = Simulation::from_definition(&definition);
+    let mut state = sim.snapshot();
+    place(&mut state, 0, -1000.0, 3000.0, 0.0);
+    place(&mut state, 1, 1000.0, 3000.0, 0.0);
+    place(&mut state, 2, 0.0, 0.0, 80.0);
+    state.cars[2].physics.hitmag = definition.cars()[2].maximum_damage() / 2;
+    sim.restore(&state);
+    sim.step([Input::NEUTRAL; 2]);
+    assert_eq!(goal(&sim), Some(GoalKind::Combat(PlayerId(1))));
+    sim.step([Input::NEUTRAL; 2]);
+    assert_eq!(goal(&sim), Some(GoalKind::Combat(PlayerId(1))));
+    let mut state = sim.snapshot();
+    state.cars[2].physics.hitmag = definition.cars()[2].maximum_damage() * 95 / 100;
+    sim.restore(&state);
+    sim.step([Input::NEUTRAL; 2]);
+    assert_eq!(goal(&sim), Some(GoalKind::Race));
+}
+
+#[test]
+fn racers_pass_heavier_traffic_and_wrecks_instead_of_ramming_them() {
+    for hz in [21, 120] {
+        for wreck in [false, true] {
+            let heavy = std::sync::Arc::new(
+                CarDefinition::from_rad(
+                    include_str!("../../../../assets/models/masheen.rad"),
+                    crate::car::BUILTIN_SPECS[13],
+                )
+                .unwrap(),
+            );
+            let definition = RaceDefinition::new(
+                Track {
+                    trackers: vec![],
+                    checkpoints: vec![Checkpoint {
+                        x: 0,
+                        y: 250,
+                        z: 100_000,
+                        axis: Axis::Z,
+                    }],
+                    ..Track::default()
+                },
+                vec![
+                    heavy.clone(),
+                    CarDefinition::tornado(),
+                    CarDefinition::tornado(),
+                ],
+                0,
+            )
+            .unwrap()
+            .with_bots(1)
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap()
+            .with_ai_profiles(&[Profile::advanced_racer()])
+            .unwrap();
+            let mut sim = Simulation::from_definition(&definition);
+            let mut start = sim.snapshot();
+            place(&mut start, 0, 0.0, 760.0, if wreck { 0.0 } else { 55.0 });
+            place(&mut start, 1, 20000.0, -20000.0, 0.0);
+            place(&mut start, 2, 350.0, 0.0, 120.0);
+            if wreck {
+                start.cars[0].physics.dest = true;
+                start.cars[0].physics.hitmag = heavy.maximum_damage();
+                start.cars[0].progress.eliminated_at = Some(0);
+            }
+            sim.restore(&start);
+            for _ in 0..hz * 6 {
+                sim.step([Input::from_bits(Input::UP).unwrap(), Input::NEUTRAL]);
+            }
+            let state = sim.snapshot();
+            let car = &state.cars[2];
+            assert!(
+                car.progress.eliminated_at.is_none(),
+                "{hz} Hz wreck={wreck}: wasted"
+            );
+            assert!(
+                car.body.z > state.cars[0].body.z + 500.0,
+                "{hz} Hz wreck={wreck}: failed to pass, z={} traffic_z={} damage={}",
+                car.body.z,
+                state.cars[0].body.z,
+                car.physics.hitmag
+            );
+        }
+    }
+}
 #[test]
 fn an_engaged_attacker_preserves_itself_during_repair_search_and_cooldown() {
     for hz in [21, 120] {
@@ -229,8 +402,10 @@ fn survival_supervision_respects_explicit_goal_order_and_opportunistic_repairs()
             if let Goal::Repair(config) = goal {
                 config.strategy = strategy;
             } else if let Goal::Combat(config) = goal {
-                // Isolate supervision/order from the preset's safer damage cap.
+                // Isolate supervision/order from opportunistic exchange
+                // admission and the preset's safer damage cap.
                 config.max_damage = 85;
+                config.target = TargetRule::Nearest;
             }
         }
         if combat_first {

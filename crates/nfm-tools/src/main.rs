@@ -270,6 +270,7 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
     for (class, arg, name) in cases {
         verify_case(temp, root, write, (class, arg.into_iter().collect(), name))?;
     }
+    verify_car_contact_episodes(temp, root, write, model_directory)?;
     verify_case(
         temp,
         root,
@@ -282,6 +283,21 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
     )?;
     verify_landing_phases(temp, root, write, model_path)?;
     verify_candidate_cases(temp, root, write)
+}
+
+fn verify_car_contact_episodes(temp: &Path, root: &Path, write: bool, models: &str) -> Result<()> {
+    for (name, arguments) in [
+        ("car_contact_episode", vec![models]),
+        ("car_contact_damage", vec![models, "damage"]),
+    ] {
+        verify_case(
+            temp,
+            root,
+            write,
+            ("CarContactEpisodeRunner", arguments, name),
+        )?;
+    }
+    Ok(())
 }
 
 fn verify_landing_phases(temp: &Path, root: &Path, write: bool, model_path: &str) -> Result<()> {
@@ -587,6 +603,10 @@ fn write_runners(temp: &Path) -> Result<()> {
         (
             "HalfpipeSeamRunner",
             include_str!("../oracle/HalfpipeSeamRunner.java"),
+        ),
+        (
+            "CarContactEpisodeRunner",
+            include_str!("../oracle/CarContactEpisodeRunner.java"),
         ),
         ("DamageRunner", include_str!("../oracle/DamageRunner.java")),
         (

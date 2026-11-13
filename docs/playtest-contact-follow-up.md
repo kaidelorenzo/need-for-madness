@@ -30,6 +30,9 @@ side-entry regression must continue to pass.
 
 ## Car-to-car launch and opening-pack reports
 
+The [moving contact comparison](car-contact-episodes.md) adds phase-by-phase
+Java motion/damage qualification and records the subsequent AI changes.
+
 The one-second contact report uses original Tornado Shark, Mighty Eight, Masheen
 and Radical One models, with a Tornado target. It separates the first velocity
 and damage changes from the later launch height. It is descriptive, not a golden

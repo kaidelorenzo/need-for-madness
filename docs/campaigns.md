@@ -42,11 +42,12 @@ custom tracks and unrestricted mixed opponents.
 Boss and rival car placements follow the original campaigns. Remaining opponents
 use reproducible seed-based selection from the appropriate car pool rather than
 Java's global random generator. AI roles come from each track's metadata unless the campaign stage overrides them;
-there are no car-ID rules in campaign AI assignment. Thus an encounter can pair
-M A S H E E N with ambusher or give that same role to La Vita Crab, while another
-slot uses a focused racing profile. Shared track ambush spots work with either
-car. Campaigns preserve the encounter role order; unrestricted menu races shuffle
-assignments. These are extensions of shared AI and still need gameplay balancing.
+there are no car-ID rules in campaign AI assignment. The reserved boss keeps the
+last authored role. Ordinary opponents use the same weighted car preferences as
+Freeplay, preserving a feasible encounter mix and replacing unsupported roles
+when necessary. Explicit profiles can still give any role to any car, including
+an ambusher La Vita Crab. Shared ambush spots work with either model. These are
+extensions of shared AI and still need gameplay balancing.
 
 NFM1 uses its original five-car grid: the fifth car (normally the boss) starts
 at the front center, rather than in the seven-car grid's left-hand slot. This
@@ -171,8 +172,10 @@ for track sidecars. Local soundtrack override/mute preferences still apply.
 the result detail, while retaining the result title, standings and Continue
 prompt. Omitted/empty messages use ordinary game messages.
 
-Omit `[ai]` to inherit the track encounter. Roles are independent of car models;
-assign them in bot order, boss last. Short role lists repeat. Stage ambush sites
+Omit `[ai]` to inherit the track encounter. Short role lists repeat to the bot
+count. The boss takes the final role; the remaining roles are assigned among
+ordinary cars using their preferences. Use explicit profiles for exact per-slot
+behavior. Stage ambush sites
 override track sites for this encounter and are included in the race definition.
 For finer control, supply one full composable profile for all bots, or one per
 bot, using top-level `[[profiles]]` entries:

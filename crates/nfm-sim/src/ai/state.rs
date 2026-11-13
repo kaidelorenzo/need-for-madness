@@ -33,6 +33,8 @@ pub struct AiState {
     controllers: Vec<ControlState>,
     goal: Option<GoalKind>,
     objective: Option<GoalKind>,
+    /// Profile slot owning the cached task, including repeated combat behaviors.
+    goal_owner: Option<usize>,
     controller: Option<ControllerKind>,
     active_plan: Option<super::TaskPlan>,
     plan_leg: Option<(u8, usize)>,
@@ -63,6 +65,7 @@ impl AiState {
                 .collect(),
             goal: None,
             objective: None,
+            goal_owner: None,
             controller: None,
             active_plan: None,
             plan_leg: None,
@@ -118,6 +121,7 @@ impl AiState {
         .entered();
         self.goal = None;
         self.objective = None;
+        self.goal_owner = None;
         let default_racing = config::Racing::default();
         let racing = profile
             .goals
@@ -146,7 +150,7 @@ impl AiState {
             }
         });
         let mut preserving_car = false;
-        for (config, state) in profile.goals.iter().zip(&mut self.goals) {
+        for (owner, (config, state)) in profile.goals.iter().zip(&mut self.goals).enumerate() {
             let goal = match (config, &mut *state) {
                 (Goal::Race(_), GoalState::Race) => Some(route.goal),
                 (Goal::Repair(config), GoalState::Repair(state)) => {
@@ -182,6 +186,7 @@ impl AiState {
                 };
                 self.goal = Some(goal.kind);
                 self.objective = Some(objective);
+                self.goal_owner = Some(owner);
                 let power_target = match (config, &*state) {
                     (Goal::Power(power), _) => Some(power.below),
                     (Goal::Repair(_), GoalState::Repair(memory)) if memory.building_power() => {
@@ -348,6 +353,7 @@ impl AiState {
         self.goals = planned.goals;
         self.goal = planned.goal;
         self.objective = planned.objective;
+        self.goal_owner = planned.goal_owner;
         self.active_plan = update.task;
         let leg = update.leg;
         self.plan_leg = Some(leg);
@@ -407,9 +413,20 @@ impl AiState {
         {
             let valid = match plan.movement.kind {
                 GoalKind::Repair(_) => ctx.me.damage > 0,
-                GoalKind::Combat(id) | GoalKind::Ambush(id) => {
-                    ctx.cars.iter().any(|car| car.id == id && car.active)
-                }
+                GoalKind::Combat(id) | GoalKind::Ambush(id) => self
+                    .goal_owner
+                    .and_then(|owner| profile.goals.get(owner))
+                    .and_then(|goal| match goal {
+                        Goal::Combat(config) => Some(config),
+                        Goal::Ambush(config) => Some(&config.attack),
+                        _ => None,
+                    })
+                    .is_some_and(|config| {
+                        super::targeting::available(ctx, config)
+                            && ctx.cars.iter().any(|car| {
+                                car.id == id && super::targeting::eligible(ctx, config, car)
+                            })
+                    }),
                 _ => true,
             };
             if valid {
@@ -429,6 +446,10 @@ impl AiState {
                 return Some(plan);
             }
         }
+        // Discard rejected intent so an old frozen result cannot keep an
+        // unsafe attack alive between strategic planning updates.
+        self.active_plan = None;
+        self.goal_owner = None;
         if !profile
             .goals
             .iter()
@@ -479,6 +500,10 @@ impl AiState {
                 })
     }
     pub(crate) fn digest(&self, d: &mut Digest) {
+        d.flag(self.goal_owner.is_some());
+        if let Some(owner) = self.goal_owner {
+            d.u64(owner as u64);
+        }
         d.flag(self.active_plan.is_some());
         if let Some(plan) = self.active_plan {
             plan.digest(d);

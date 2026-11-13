@@ -32,7 +32,8 @@ impl Role {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TrackAi {
-    /// Encounter roles in bot-slot order; menus shuffle the resolved assignments.
+    /// Desired automatic role mix. Campaigns reserve the final role for the
+    /// boss; other assignments honor car preferences. Explicit profiles are exact.
     pub roles: Vec<Role>,
     /// Canonical centimetres, shared by any ambusher using this track.
     pub ambush_spots: Vec<[i32; 3]>,
@@ -41,8 +42,8 @@ impl TrackAi {
     pub(crate) fn valid(&self) -> bool {
         self.roles.len() <= 16 && self.ambush_spots.len() <= 64
     }
-    /// Shared default encounter for menus and campaign stages. Authored
-    /// encounters retain their exact role slots; the menu may shuffle assignments.
+    /// Shared desired encounter for menus and campaign stages. Resolved
+    /// assignments depend on the chosen cars and retain a feasible role mix.
     #[must_use]
     pub fn role_mix(&self, count: usize) -> Vec<Role> {
         let roles = if self.roles.is_empty() {
@@ -58,13 +59,6 @@ impl TrackAi {
             &self.roles
         };
         roles.iter().copied().cycle().take(count).collect()
-    }
-    #[must_use]
-    pub fn profiles(&self, count: usize) -> Vec<Profile> {
-        self.role_mix(count)
-            .into_iter()
-            .map(Role::profile)
-            .collect()
     }
 }
 
@@ -84,10 +78,6 @@ mod tests {
         assert_eq!(
             mix.iter().filter(|role| **role == Role::Aggressive).count(),
             2
-        );
-        assert_eq!(
-            defaults.profiles(6),
-            mix.into_iter().map(Role::profile).collect::<Vec<_>>()
         );
         let authored = TrackAi {
             roles: vec![Role::Ambusher, Role::Hunter],
@@ -132,28 +122,73 @@ mod tests {
         ));
     }
     #[test]
-    fn campaign_roles_are_track_data_and_survive_different_car_choices() {
+    fn campaign_ordinary_roles_honor_car_preferences_and_boss_roles_stay_authored() {
         use crate::{RaceOptions, campaign::Edition};
-        for (edition, index) in [(Edition::Nfm1, 4), (Edition::Nfm2, 15)] {
-            let first = edition
-                .race(index, "2000tornados", &RaceOptions::default())
-                .unwrap();
-            let second = edition
-                .race(
-                    index,
-                    "king",
-                    &RaceOptions {
-                        seed: 42,
-                        ..Default::default()
-                    },
-                )
-                .unwrap();
-            assert_eq!(first.ai, second.ai);
-            let data = crate::Catalog::embedded()
-                .stage_metadata(&first.stage)
-                .unwrap();
-            assert_eq!(first.ai, data.ai.profiles(usize::from(first.bots)));
+        let catalog = crate::Catalog::embedded();
+        for edition in [Edition::Nfm1, Edition::Nfm2] {
+            for index in 0..edition.definition().stages.len() {
+                for seed in [0, 1, 2] {
+                    let options = RaceOptions {
+                        seed,
+                        ..RaceOptions::default()
+                    };
+                    let race = edition.race(index, "2000tornados", &options).unwrap();
+                    assert_eq!(
+                        race.ai,
+                        edition.race(index, "2000tornados", &options).unwrap().ai
+                    );
+                    let boss = edition.boss(index).is_some();
+                    let ordinary = race.ai.len() - usize::from(boss);
+                    for (car, profile) in race.cars[1..].iter().zip(&race.ai).take(ordinary) {
+                        let role = Role::ALL
+                            .into_iter()
+                            .find(|role| role.profile() == *profile)
+                            .unwrap();
+                        assert!(
+                            catalog
+                                .car_metadata(car)
+                                .unwrap()
+                                .ai
+                                .role_weights
+                                .weight(role)
+                                > 0,
+                            "edition={edition:?} stage={index} seed={seed} car={car} role={role:?}"
+                        );
+                    }
+                    if boss {
+                        let roles = catalog
+                            .stage_metadata(&race.stage)
+                            .unwrap()
+                            .ai
+                            .role_mix(race.ai.len());
+                        assert_eq!(race.ai.last().unwrap(), &roles.last().unwrap().profile());
+                    }
+                }
+            }
         }
+    }
+
+    #[test]
+    fn one_boss_campaign_and_explicit_profiles_do_not_need_an_ordinary_role_pool() {
+        let mut campaign = crate::campaign::Edition::Nfm2.definition().clone();
+        campaign.bots = 1;
+        campaign.grid.clear();
+        campaign.stages.truncate(1);
+        campaign.stages[0].boss = Some("masheen".into());
+        campaign.stages[0].ai = Some(TrackAi {
+            roles: vec![Role::Ambusher],
+            ..Default::default()
+        });
+        let race = campaign
+            .race(0, "2000tornados", &crate::RaceOptions::default())
+            .unwrap();
+        assert_eq!(race.cars, ["2000tornados", "masheen"]);
+        assert_eq!(race.ai, [Profile::advanced_ambusher()]);
+        campaign.stages[0].profiles = vec![Profile::focused_racer()];
+        let race = campaign
+            .race(0, "2000tornados", &crate::RaceOptions::default())
+            .unwrap();
+        assert_eq!(race.ai, [Profile::focused_racer()]);
     }
 }
 

@@ -15,11 +15,36 @@
 - [x] Linux native/tools tests, actual menu regressions, strict desktop API checks
   and documentation. Branch push follows review.
 
+## Current collision investigation
+
+- [x] Add moving Java collision episodes with original car geometry and damage
+  vertices, separating collision response from the following drive/contact pass.
+- [x] Trace short episodes at 21/120 Hz and qualify 290 source phase observations.
+- [x] Gate the independently reproduced reverse-heading roundoff repair under
+  `java_bug_fixes`; retain exact source comparisons without the repair.
+- [x] Test and remove the full-lift-on-transfer candidate: continuing contact's
+  small transfers are not fresh impacts. Keep collision forces unchanged.
+- [x] Share automatic campaign/Freeplay role matching, preserving the boss and
+  explicit profiles; honor ordinary cars' excluded roles.
+- [x] Qualify stronger-traffic/wreck passing and opportunistic exchange admission.
+- [x] Screen passing sides against additional traffic/walls without weakening
+  Garden-grid health or head-on evasion tests; bound queries by the traffic horizon.
+- [x] Recheck cached combat eligibility every tick using its owning profile slot;
+  test stale frozen plans, repeated goal configurations and snapshot replay.
+- [ ] Resolve dense Masheen opening-pack traffic. First-two-second casualty
+  cases at 120 Hz improve from 5/6 to 2/6. Stage 22 seed 2 at 21 Hz still loses
+  five cars by two seconds. Passing-space checks are not a complete multi-car
+  maneuver forecast, and later repeated contact remains destructive.
+- [ ] Establish a sound high-rate contact/launch adaptation from the overlap
+  exposure evidence, without a fitted multiplier or arbitrary impact threshold.
+
+See [moving car-contact evidence](car-contact-episodes.md).
+
 ## New playtest reports
 
 - [ ] Keep delayed/ghost rebounds open: current isolated tests have not resolved
   the remaining playtest reports. Trace complete landing/contact/rebuild episodes.
-- [ ] Reproduce early pack destruction on the Masheen stages (21/22), separating
+- [ ] Resolve early pack destruction on the Masheen stages (21/22), separating
   AI opening decisions from high-rate repeated collision damage.
 - [x] Move position/lap/wasted counters to the top row, secondary HUD below.
 - [x] Match Java look-behind acceleration, turn-speed cap and release behavior;

@@ -198,7 +198,7 @@ impl Campaign {
             .as_ref()
             .map_or_else(crate::Catalog::embedded, crate::Catalog::directory);
         options.ai = if stage.profiles.is_empty() {
-            match &stage.ai {
+            let encounter = match &stage.ai {
                 Some(ai) => ai.clone(),
                 None => {
                     catalog
@@ -206,8 +206,25 @@ impl Campaign {
                         .map_err(|e| e.to_string())?
                         .ai
                 }
-            }
-            .profiles(usize::from(self.bots))
+            };
+            let mut roles = encounter.role_mix(usize::from(self.bots));
+            // The reserved boss retains its authored encounter role. Ordinary
+            // randomized opponents use car preferences, just like Freeplay.
+            let boss_role = boss.and_then(|_| roles.pop());
+            let mut profiles = crate::ai_assignment::profiles(
+                &catalog,
+                &roles,
+                options
+                    .cars
+                    .iter()
+                    .skip(1)
+                    .take(roles.len())
+                    .map(String::as_str),
+                options.seed,
+            )
+            .map_err(|error| error.to_string())?;
+            profiles.extend(boss_role.map(crate::ai::Role::profile));
+            profiles
         } else {
             stage.profiles.clone()
         };

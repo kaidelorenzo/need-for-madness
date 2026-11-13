@@ -156,10 +156,11 @@ progress and duration. Reward comparison requires predictive admission; without
 it the direct controller uses list order. These are shared controller policies,
 not special cases for a car or preset name.
 
-Automatic menu role assignment also reads optional [car AI preferences](custom-content.md#car-ai-preferences).
+Automatic menu and ordinary campaign role assignment both read optional
+[car AI preferences](custom-content.md#car-ai-preferences).
 It preserves the requested role mix when the selected cars support it and uses
-allowed-role fallbacks when they do not. Explicit profiles/campaigns retain
-precedence. Car preferences affect setup only; finalized profiles are shared.
+allowed-role fallbacks when they do not. Campaign bosses retain their authored
+role, and explicit profiles retain precedence. Car preferences affect setup only; finalized profiles are shared.
 
 Select these skills without repeating their settings:
 
@@ -358,6 +359,30 @@ cargo test -p nfm-content --test ai_diagnostics report_damaged_driver_repair_att
 ```
 
 ### Combat
+
+Opportunistic and race-threat acquisition compare remaining damage capacity and
+car-specific push/momentum/damage coefficients before accepting an exchange.
+This is a symmetric risk estimate, not a damage forecast. It can reject a healthy
+heavy opponent and accept that same car when sufficiently damaged. Existing
+commitments tolerate self-damage up to their configured `max_damage`; they are
+not abandoned after every scratch. A repaired target that outmatches even the
+attacker's undamaged capacity invalidates that opportunity. Explicit nearest,
+leader and weakest-target policies retain their less selective admission.
+
+Cached attacks retain their owning profile slot, so repeated combat behaviors
+use their own settings. The fast loop checks current health, power and target
+eligibility every physics tick. It can discard unsafe intent without waiting
+for a slow route/planning result; frozen older results are checked again when
+applied. The owner is rollback state and is included in the deterministic hash.
+
+Traffic guidance passes stronger cars and physical wrecks rather than assuming
+they can be pushed. A matched following speed does not end that passing path;
+it remains until the lane is clear. Both sides are screened for additional
+traffic and walls; when neither has room the driver follows/brakes. This is
+bounded by the existing traffic horizon and uses no extra physics rollouts. Ordinary favorable contact remains allowed.
+Ambushers use racing-line attacks as fallback while a prepared ambush is
+unavailable, instead of immediately turning backward through the starting pack.
+These local improvements do not yet qualify dense multi-car pack navigation.
 
 `combat` selects `target = "nearest"`, `"leader"`, `"weakest"`, `"opportunity"`
 or `"race_threat"`. Race-threat targeting combines leader preference with

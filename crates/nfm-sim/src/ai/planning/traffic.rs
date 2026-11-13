@@ -1,4 +1,4 @@
-//! Hold parallel lanes and dodge oncoming cars; ordinary contact is part of racing.
+//! Hold lanes, dodge oncoming cars and pass traffic that cannot be pushed safely.
 use super::{Context, DriveGoal, GoalKind, Plan, TrafficGuidance, TrafficManeuver, aim, direction};
 use crate::{ai::config::Traffic, race::LEGACY_UPDATES_PER_SECOND};
 pub(super) fn apply(ctx: &Context<'_>, goal: DriveGoal, config: &Traffic, plan: &mut Plan) {
@@ -23,8 +23,7 @@ pub(super) fn apply(ctx: &Context<'_>, goal: DriveGoal, config: &Traffic, plan: 
     let mut conflict = None;
     for car in ctx.cars {
         if car.id == ctx.me.id
-            || !car.active
-            || goal.kind == GoalKind::Combat(car.id)
+            || matches!(goal.kind, GoalKind::Combat(id) | GoalKind::Ambush(id) if id == car.id)
             || (car.position[1] - ctx.me.position[1]).abs() > 400.0
         {
             continue;
@@ -39,7 +38,8 @@ pub(super) fn apply(ctx: &Context<'_>, goal: DriveGoal, config: &Traffic, plan: 
         }
         // Catching a slower car is an opportunity to push through, not a reason
         // to abandon the racing line. Dodge only cars moving predominantly
-        // against our intended travel (within 45 degrees of head-on).
+        // against our intended travel (within 45 degrees of head-on), or
+        // choose a passing lane around an unfavorable exchange/static wreck.
         let opposing =
             -(f64::from(car.velocity[0]) * forward[0] + f64::from(car.velocity[2]) * forward[1]);
         let crossing =
@@ -58,27 +58,68 @@ pub(super) fn apply(ctx: &Context<'_>, goal: DriveGoal, config: &Traffic, plan: 
             let speed = -opposing + (ahead - clearance).max(0.0) / horizon;
             plan.limit(speed as f32);
         }
-        if opposing <= crossing.abs() {
+        let oncoming = opposing > crossing.abs();
+        let closing = f64::from(ctx.me.velocity[0]) * forward[0]
+            + f64::from(ctx.me.velocity[2]) * forward[1]
+            + opposing;
+        let blocked_lane = lateral.abs() < clearance
+            && ahead <= clearance + closing.max(0.0) * horizon
+            && (!car.active || !super::super::targeting::favorable_exchange(ctx.me, car));
+        if !oncoming && !blocked_lane {
             continue;
         }
-        let relative = [
-            f64::from(car.velocity[0] - ctx.me.velocity[0]),
-            f64::from(car.velocity[2] - ctx.me.velocity[2]),
-        ];
-        if delta[0] * relative[0] + delta[1] * relative[1] >= 0.0 {
-            continue;
+        if oncoming {
+            let relative = [
+                f64::from(car.velocity[0] - ctx.me.velocity[0]),
+                f64::from(car.velocity[2] - ctx.me.velocity[2]),
+            ];
+            if delta[0] * relative[0] + delta[1] * relative[1] >= 0.0 {
+                continue;
+            }
+            let (_, separation) =
+                super::super::prediction::closest_approach(delta, relative, horizon);
+            if separation[0] * separation[0] + separation[1] * separation[1]
+                >= clearance * clearance
+            {
+                continue;
+            }
         }
-        let (_, separation) = super::super::prediction::closest_approach(delta, relative, horizon);
-        if separation[0] * separation[0] + separation[1] * separation[1] >= clearance * clearance {
-            continue;
-        }
-        if conflict.is_none_or(|(_, previous)| ahead < previous) {
-            conflict = Some((car, ahead));
+        // A blocked lane remains blocked when following-speed control has
+        // matched the other car. Do not abandon the passing path merely
+        // because that braking removed the immediate closing velocity.
+        if conflict.is_none_or(|(_, previous, _)| ahead < previous) {
+            conflict = Some((car, ahead, oncoming));
         }
     }
-    let Some((car, ahead)) = conflict else {
+    let Some((car, ahead, oncoming)) = conflict else {
         return;
     };
+    let Some(target) = passing_target(ctx, goal, config, plan, car, ahead) else {
+        if oncoming {
+            plan.limit(0.0);
+        }
+        return; // Keep the current lane; brake when no oncoming escape has room.
+    };
+    let resume = plan.arrival;
+    plan.target = target;
+    plan.traffic = Some(TrafficGuidance {
+        maneuver: TrafficManeuver::Avoid(car.id),
+        obstacle_corner,
+    });
+    plan.arrival = plan.target;
+    plan.next = Some(resume);
+}
+
+fn passing_target(
+    ctx: &Context<'_>,
+    goal: DriveGoal,
+    config: &Traffic,
+    plan: &Plan,
+    car: &crate::ai::Observation,
+    ahead: f64,
+) -> Option<[i32; 2]> {
+    let (forward, target_distance) = direction(ctx.me.position, plan.target);
+    let right = [-forward[1], forward[0]];
     let lateral = f64::from(car.position[0] - ctx.me.position[0]) * right[0]
         + f64::from(car.position[2] - ctx.me.position[2]) * right[1];
     let side = if lateral.abs() > 10.0 {
@@ -88,22 +129,71 @@ pub(super) fn apply(ctx: &Context<'_>, goal: DriveGoal, config: &Traffic, plan: 
         // world-space dodges separate rather than chasing the same opening.
         1.0
     };
-    let offset = f64::from(config.pass_offset) * side;
     let length = ahead.max(600.0).min(target_distance.max(1.0));
     let destination = aim(ctx.me.position, forward, length);
     // This is a path around traffic, not a transient wheel/slip correction.
     // Both the feedback controller and its forecast must follow that path.
-    let resume = plan.arrival;
-    plan.target = [
-        (f64::from(destination[0]) + right[0] * offset) as i32,
-        (f64::from(destination[1]) + right[1] * offset) as i32,
-    ];
-    plan.traffic = Some(TrafficGuidance {
-        maneuver: TrafficManeuver::Avoid(car.id),
-        obstacle_corner,
+    [side, -side].into_iter().find_map(|side| {
+        let offset = f64::from(config.pass_offset) * side;
+        let target = [
+            (f64::from(destination[0]) + right[0] * offset) as i32,
+            (f64::from(destination[1]) + right[1] * offset) as i32,
+        ];
+        passing_lane_clear(ctx, goal, config, plan, target, car.id).then_some(target)
+    })
+}
+
+/// Screen a candidate's space against additional traffic and walls. The
+/// primary conflict retains the existing steering/evasion policy; this linear
+/// estimate does not replace it with a collision proof. Grid footprints can overlap; allow
+/// paths which separate them, but never deepen that overlap to reach a lane.
+fn passing_lane_clear(
+    ctx: &Context<'_>,
+    goal: DriveGoal,
+    config: &Traffic,
+    plan: &Plan,
+    target: [i32; 2],
+    primary: crate::race::PlayerId,
+) -> bool {
+    let (direction, distance) = direction(ctx.me.position, target);
+    let speed = f64::from(plan.speed).max(libm::hypot(
+        f64::from(ctx.me.velocity[0]),
+        f64::from(ctx.me.velocity[2]),
+    ));
+    let velocity = [direction[0] * speed, direction[1] * speed];
+    let horizon = (f64::from(config.horizon_ms) * f64::from(LEGACY_UPDATES_PER_SECOND) / 1000.0)
+        .min(distance / speed.max(1.0));
+    let clear = ctx.cars.iter().all(|car| {
+        if car.id == ctx.me.id
+            || car.id == primary
+            || matches!(goal.kind, GoalKind::Combat(id) | GoalKind::Ambush(id) if id == car.id)
+            || (car.position[1] - ctx.me.position[1]).abs() > 400.0
+        {
+            return true;
+        }
+        let delta = [
+            f64::from(car.position[0] - ctx.me.position[0]),
+            f64::from(car.position[2] - ctx.me.position[2]),
+        ];
+        let relative = [
+            f64::from(car.velocity[0]) - velocity[0],
+            f64::from(car.velocity[2]) - velocity[1],
+        ];
+        let (_, separation) = super::super::prediction::closest_approach(delta, relative, horizon);
+        let clearance = f64::from(config.clearance) + f64::from(ctx.me.radius + car.radius);
+        let initial = delta[0] * delta[0] + delta[1] * delta[1];
+        separation[0] * separation[0] + separation[1] * separation[1]
+            >= initial.min(clearance * clearance)
     });
-    plan.arrival = plan.target;
-    plan.next = Some(resume);
+    clear
+        && ctx
+            .geometry()
+            .wall_clearance(
+                ctx.me.position,
+                [target[0] as f32, ctx.me.position[1], target[1] as f32],
+                ctx.me.radius,
+            )
+            .is_none()
 }
 
 /// Do not merge sideways into a parallel car while our footprints overlap
@@ -130,7 +220,6 @@ fn parallel_lane(
         + (f64::from(plan.target[1]) - f64::from(ctx.me.position[2])) * right[1];
     if !ctx.cars.iter().any(|car| {
         if car.id == ctx.me.id
-            || !car.active
             || (car.position[1] - ctx.me.position[1]).abs() > ctx.me.radius + car.radius
         {
             return false;

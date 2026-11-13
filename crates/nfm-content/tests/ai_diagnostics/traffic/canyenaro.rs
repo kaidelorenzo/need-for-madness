@@ -5,9 +5,7 @@ use super::*;
 #[ignore = "Canyenaro final-gate approach chronology and isolated continuation"]
 fn report_final_gate_approach() {
     let hz = 120;
-    let def = stage_one(hz)
-        .with_ai_profiles(&nfm_content::ai::TrackAi::default().profiles(6))
-        .unwrap();
+    let def = stage_one(hz).with_ai_profiles(&mixed_profiles()).unwrap();
     let mut sim = Simulation::from_definition(&def);
     let mut captured = None;
     for tick in 0..hz * 32 {
@@ -91,9 +89,7 @@ fn recorded_reverse_landing_rejoins_and_collects_the_final_gate() {
     ))
     .unwrap();
     for hz in [21, 120] {
-        let def = stage_one(hz)
-            .with_ai_profiles(&nfm_content::ai::TrackAi::default().profiles(6))
-            .unwrap();
+        let def = stage_one(hz).with_ai_profiles(&mixed_profiles()).unwrap();
         let mut start = Simulation::from_definition(&def).snapshot();
         recorded.apply(&mut start, 2);
         start.cars[2].progress.next_checkpoint = 1;
