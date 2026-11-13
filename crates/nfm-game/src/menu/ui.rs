@@ -112,17 +112,40 @@ pub(super) fn update_tips(
     (page, selection): (Res<Page>, Res<Selection>),
     network: Res<super::network::NetworkMenu>,
     information: Information,
+    nearby: Res<super::nearby::Nearby>,
+    focus: Res<bevy::input_focus::InputFocus>,
+    controls: Query<(
+        Entity,
+        &super::navigation::Control,
+        &bevy::picking::hover::Hovered,
+    )>,
     mut tips: Query<&mut Text, (With<StageTip>, Without<Label>)>,
 ) {
     let Information {
         campaigns,
         library,
         browser,
+        prompts,
         ..
     } = information;
     let empty = browser.empty(*page, &library, &campaigns, network.choice);
+    let hovered = prompts
+        .mouse()
+        .then(|| controls.iter().find(|(_, _, hover)| hover.get()))
+        .flatten();
+    let focused = focus.get().and_then(|e| controls.get(e).ok());
+    let host_help = hovered
+        .or(focused)
+        .and_then(|(_, control, _)| match control.intent {
+            super::navigation::Intent::Menu(action) => super::nearby::host_help(action),
+            _ => None,
+        });
     for mut tip in &mut tips {
-        tip.set_if_neq(Text::new(if *page == Page::Tracks && !empty {
+        tip.set_if_neq(Text::new(if *page == Page::NearbyHost {
+            host_help.unwrap_or("Games you host here are visible to nearby players. You can change visibility in the room.")
+        } else if *page == Page::NearbyDetails {
+            nearby.selected.as_ref().map_or("This game is no longer available.", super::nearby::Game::description)
+        } else if *page == Page::Tracks && !empty {
             campaigns
                 .intro(network.choice, *selection, &library)
                 .unwrap_or_else(|| super::tips::stage_tip(selection.stage))
@@ -182,8 +205,8 @@ pub(super) fn update(
             }));
             continue;
         }
-        if page.is_nearby() {
-            value.set_if_neq(Text::new(nearby_text(*page, label, &nearby, &network)));
+        if let Some(content) = nearby_text(*page, label, &nearby, &network) {
+            value.set_if_neq(Text::new(content));
             continue;
         }
         if let Some(content) = lobby_text(
@@ -621,10 +644,34 @@ fn nearby_text(
     label: &Label,
     nearby: &super::nearby::Nearby,
     network: &super::network::NetworkMenu,
-) -> String {
-    match label {
+) -> Option<String> {
+    if !page.is_nearby() {
+        #[cfg(target_os = "linux")]
+        if page == Page::Lobby && matches!(label, Label::Hint) {
+            return nearby.hotspot.host_notice();
+        }
+        return None;
+    }
+    Some(match label {
+        Label::Context if page == Page::NearbyDetails => nearby.selected.as_ref().map_or_else(
+            || "NEARBY GAME".into(),
+            |game| {
+                format!(
+                    "{} - {}/{} players - {}",
+                    game.transport_label(),
+                    game.info.players,
+                    game.info.capacity,
+                    if game.info.racing {
+                        "Race in progress"
+                    } else {
+                        "In lobby"
+                    }
+                )
+            },
+        ),
         Label::Context => "NEARBY GAMES".into(),
         Label::Title if page == Page::NearbyConnecting => "Connecting to nearby game...".into(),
+        Label::Title if page == Page::NearbyHost => "Host a public nearby game".into(),
         Label::Title if page == Page::NearbyDetails => nearby
             .selected
             .as_ref()
@@ -636,10 +683,18 @@ fn nearby_text(
             .error
             .as_deref()
             .or(nearby.error.as_deref())
-            .unwrap_or("No internet required. Private rooms are not listed.")
+            .unwrap_or_else(|| {
+                if page == Page::NearbyConnecting {
+                    nearby.connection_status()
+                } else if page == Page::NearbyHost {
+                    "Choose a connection. The game handles discovery and setup."
+                } else {
+                    "No internet required. Private rooms are not listed."
+                }
+            })
             .into(),
         Label::Mode => "MULTIPLAYER".into(),
-    }
+    })
 }
 
 fn update_title_font(page: Page, label: &Label, font: &mut TextFont) {

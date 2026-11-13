@@ -14,6 +14,7 @@ use std::{
 struct Status {
     ready: bool,
     error: Option<String>,
+    progress: Option<&'static str>,
 }
 struct Joined {
     addresses: Vec<SocketAddr>,
@@ -27,11 +28,21 @@ pub(in crate::menu) struct Controller {
     lease: Option<nfm_runtime::Task<()>>,
 }
 impl Controller {
+    pub fn progress(&self) -> Option<&'static str> {
+        self.status.lock().unwrap().progress
+    }
+    pub fn host_notice(&self) -> Option<String> {
+        self.host.as_ref()?;
+        let status = self.status.lock().unwrap();
+        status.error.clone().or_else(|| {
+            (self.host.is_some() && !status.ready).then(|| "Creating Wi-Fi hotspot...".into())
+        })
+    }
     pub fn ready(&self) -> bool {
         self.status.lock().unwrap().ready
     }
     pub fn host(&mut self, hub: nfm_net::nearby::Hub, port: u16) -> io::Result<()> {
-        *self.status.lock().unwrap() = Status::default();
+        self.status = Arc::default();
         let status = self.status.clone();
         self.host = Some(nfm_runtime::spawn(async move {
             let result = async {
@@ -62,6 +73,11 @@ impl Controller {
         spectating: bool,
     ) -> io::Result<()> {
         self.cancel();
+        self.status = Arc::new(Mutex::new(Status {
+            progress: Some("Getting Wi-Fi details over Bluetooth..."),
+            ..Status::default()
+        }));
+        let status = self.status.clone();
         let task = nfm_runtime::spawn(async move {
             struct Release(nfm_net::nearby::Hub);
             impl Drop for Release {
@@ -74,7 +90,9 @@ impl Controller {
                 let details =
                     nfm_net::nearby::bootstrap::request(&hub, address, nfm_net::protocol::VERSION)
                         .await?;
+                status.lock().unwrap().progress = Some("Joining the host's Wi-Fi network...");
                 let lease = nfm_nearby::wifi::Lease::join(&details.credentials).await?;
+                status.lock().unwrap().progress = Some("Connecting to game over Wi-Fi...");
                 let keep = nfm_runtime::spawn(async move {
                     let _lease = lease;
                     futures::future::pending::<()>().await;
@@ -101,6 +119,7 @@ impl Controller {
     pub fn cancel(&mut self) {
         self.joining = None;
         self.lease = None;
+        self.status.lock().unwrap().progress = None;
     }
 }
 pub(super) fn poll(
@@ -135,7 +154,7 @@ pub(super) fn poll(
     if page.as_deref() != Some(&Page::NearbyConnecting) && !active {
         controller.cancel();
         controller.host = None;
-        controller.status.lock().unwrap().ready = false;
+        *controller.status.lock().unwrap() = Status::default();
     }
     let error = controller.status.lock().unwrap().error.clone();
     if let Some(error) = error {

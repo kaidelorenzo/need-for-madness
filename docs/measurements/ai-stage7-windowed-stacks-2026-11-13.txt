@@ -1,0 +1,19 @@
+Stage 7, gprofng 2.44, requested 1 ms clock sampling.
+Exclusive samples across all recorded threads within retained raw-monotonic windows.
+Sparse samples do not account for the entire tick duration.
+
+frame=1469 filter=(TSTAMP >= 12306457181) && (TSTAMP <= 12312628958)
+exclusive_seconds inclusive_seconds function
+0.001 0.001 <Total>
+0.001 0.001 __vdso_clock_gettime
+
+frame=7168 filter=(TSTAMP >= 59807875187) && (TSTAMP <= 59813910532)
+exclusive_seconds inclusive_seconds function
+0.002 0.002 <Total>
+0.001 0.002 <bevy_ecs::schedule::executor::single_threaded::SingleThreadedExecutor as bevy_ecs::schedule::executor::SystemExecutor>::run
+0.001 0.001 <bevy_ecs::system::function_system::FunctionSystem<fn(bevy_ecs::change_detection::params::Res<nfm_sim::race::Frame>, bevy_ecs::change_detection::params::Res<nfm_sim::race::TickRate>, bevy_ecs::change_detection::params::Res<nfm_sim::race::Track>, bevy_ecs::change_detection::params::ResMut<nfm_sim::components::SimulationRandom>, bevy_ecs::change_detection::params::ResMut<nfm_sim::rules::RaceState>, bevy_ecs::system::query::Query<(&nfm_sim::race::PlayerId, &nfm_sim::components::VehicleBody, &nfm_sim::components::VehiclePhysics, &mut nfm_sim::race::Progress)>), (), (), nfm_sim::rules::update_results> as bevy_ecs::system::system::System>::run_unsafe
+
+frame=1535 filter=(TSTAMP >= 12857542187) && (TSTAMP <= 12861716213)
+exclusive_seconds inclusive_seconds function
+0.001 0.001 <Total>
+0.001 0.001 <static>@0x9fc63 (<libc.so.6>)

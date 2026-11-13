@@ -1,0 +1,63 @@
+{
+  "date": "2026-11-13",
+  "base_commit": "5796578",
+  "machine": "Cloud Linux x86_64, KVM, Intel Xeon Platinum 8573C; five virtual CPUs, four-CPU cgroup quota",
+  "ticks_per_run": 7200,
+  "runs": [
+    {
+      "run": "vm_profiled",
+      "gprofng_sampling": true,
+      "per_vcpu_counters": false,
+      "final_digest": "4e13abddf331ca2e"
+    },
+    {
+      "run": "vm_control",
+      "gprofng_sampling": false,
+      "per_vcpu_counters": false,
+      "final_digest": "4e13abddf331ca2e"
+    },
+    {
+      "run": "vcpu_profiled",
+      "gprofng_sampling": true,
+      "per_vcpu_counters": true,
+      "final_digest": "4e13abddf331ca2e"
+    },
+    {
+      "run": "vcpu_control",
+      "gprofng_sampling": false,
+      "per_vcpu_counters": true,
+      "final_digest": "4e13abddf331ca2e"
+    },
+    {
+      "run": "vcpu_repeat_1",
+      "gprofng_sampling": false,
+      "per_vcpu_counters": true,
+      "final_digest": "4e13abddf331ca2e"
+    },
+    {
+      "run": "vcpu_repeat_2",
+      "gprofng_sampling": false,
+      "per_vcpu_counters": true,
+      "final_digest": "4e13abddf331ca2e"
+    },
+    {
+      "run": "vcpu_repeat_3",
+      "gprofng_sampling": false,
+      "per_vcpu_counters": true,
+      "final_digest": "4e13abddf331ca2e"
+    }
+  ],
+  "user_hz": 100,
+  "window_clock": "CLOCK_MONOTONIC_RAW, nanoseconds; collector log.xml run.tstamp is the origin for TSTAMP filters",
+  "replays_per_retained_case": 9,
+  "replay_state_assertions": "All captured complete after-states match every replay; all final digests match the prior Stage 7 capture",
+  "limits": [
+    "Wall and thread-CPU lists overlap; rows are not independent samples",
+    "VM/global and per-vCPU steal counters are coarse USER_HZ accounting; do not subtract them from measured spans",
+    "Per-vCPU deltas are emitted only when task CPU and migration counter remain unchanged",
+    "Probe windows include counter reads around the timed simulation",
+    "A few sampled program counters do not account for every instruction or the whole timing interval",
+    "The exact historical 72.94 ms event remains unattributed; new host-contention cases do not retrospectively prove its cause",
+    "No AI, physics, planning cadence or rollback behavior changed"
+  ]
+}

@@ -18,10 +18,28 @@ API, so its Bluetooth-only adapter may need a GATT transport. Mobile game builds
 and mobile adapters remain future work. No unavailable backend is represented
 as a working button or simulated radio.
 
+## Nearby menu flow
+
+The browser lists discovered games, their connection type, occupancy and whether
+a race is running. Choose a game, then Join or Spectate. Full/running games only
+allow spectating. Choose **Host a public nearby game** to open a separate
+connection picker; it shows only modes implemented for this operating system.
+Descriptions follow keyboard/controller focus or mouse hover. LAN uses an
+existing network; the other choices explain which devices can connect and
+whether Wi-Fi will be changed. Public hosting is explicit; room visibility can
+still be changed inside the lobby.
+
+Connection progress distinguishes Bluetooth connection, obtaining hotspot details,
+joining Wi-Fi and opening the game lobby. Hotspot creation progress/errors also
+appear in the host's lobby. Back cancels the active join and returns to the game
+details; Back from the host picker returns to the browser. Re-entering the picker
+restores its first choice. Setup snapshots belong to individual attempts so a
+canceled task cannot overwrite a newer attempt's progress.
+
 ## Linux Bluetooth and hotspot paths
 
-Nearby Games scans Bluetooth alongside LAN discovery and offers **Host public
-Bluetooth game** and **Host public hotspot (Bluetooth)**. Permission, adapter
+Nearby Games scans Bluetooth alongside LAN discovery. Choose **Host a public
+nearby game**, then **Bluetooth** or **Wi-Fi hotspot**. Permission, adapter
 and daemon failures are displayed without blocking LAN discovery. The game uses
 BlueR (`bluer` 0.17.4), the official BlueZ Rust interface, for native scanning,
 advertising and encrypted LE credit-based L2CAP channels. BlueR handles negotiated
@@ -98,7 +116,7 @@ and localhost integration tests.
 ## Implemented native adapters
 
 **macOS:** Nearby Games browses Apple Multipeer Connectivity and offers
-“Host public Apple game.” The safe `multipeerconnectivity-rs` 0.5.2 wrapper owns
+“Host a public nearby game” → “Apple nearby.” The safe `multipeerconnectivity-rs` 0.5.2 wrapper owns
 advertising, browsing, encrypted native sessions and invitations on one native
 I/O thread per application (the SDK handles are not Send). All participants
 advertise presence so the race mesh can invite other participants; only a public
@@ -133,7 +151,7 @@ The selected wrapper is macOS-only. iOS needs its own supported native adapter
 and game build; do not infer iOS support from the framework's name.
 
 **Windows:** Nearby Games additionally scans Windows Wi-Fi Direct Services and
-offers “Host public Wi-Fi Direct game.” The host owns the native service advertiser and
+offers “Host a public nearby game” → “Wi-Fi Direct.” The host owns the native service advertiser and
 accepted sessions for the room/race lifetime. A joining player establishes the
 native group, retains its session lease, then connects to the actual IP endpoints
 reported by Windows, preserving IPv6 scope and address fallback. Discovery,

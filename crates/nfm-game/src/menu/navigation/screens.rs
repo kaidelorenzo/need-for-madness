@@ -683,31 +683,30 @@ fn nearby_specs(page: Page, nearby: &crate::menu::nearby::Nearby, back: Spec) ->
             })
             .collect();
         specs.push(Spec::new(
-            "Host public LAN game",
+            "Host a public nearby game",
+            Intent::Menu(Action::ChooseNearbyHost),
+        ));
+        specs.push(Spec::new("Refresh", Intent::Menu(Action::RefreshNearby)));
+        specs.push(back);
+        return specs;
+    }
+    if page == Page::NearbyHost {
+        let mut specs = vec![Spec::new(
+            "On this network (LAN)",
             Intent::Menu(Action::HostNearby),
-        ));
+        )];
         #[cfg(target_os = "macos")]
-        specs.push(Spec::new(
-            "Host public Apple game",
-            Intent::Menu(Action::HostApple),
-        ));
+        specs.push(Spec::new("Apple nearby", Intent::Menu(Action::HostApple)));
         #[cfg(target_os = "windows")]
-        specs.push(Spec::new(
-            "Host public Wi-Fi Direct game",
-            Intent::Menu(Action::HostDirect),
-        ));
+        specs.push(Spec::new("Wi-Fi Direct", Intent::Menu(Action::HostDirect)));
         #[cfg(target_os = "linux")]
         {
+            specs.push(Spec::new("Bluetooth", Intent::Menu(Action::HostBluetooth)));
             specs.push(Spec::new(
-                "Host public Bluetooth game",
-                Intent::Menu(Action::HostBluetooth),
-            ));
-            specs.push(Spec::new(
-                "Host public hotspot (Bluetooth)",
+                "Wi-Fi hotspot",
                 Intent::Menu(Action::HostHotspot),
             ));
         }
-        specs.push(Spec::new("Refresh", Intent::Menu(Action::RefreshNearby)));
         specs.push(back);
         return specs;
     }

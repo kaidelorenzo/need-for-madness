@@ -5,6 +5,10 @@ pub(super) struct Counters {
     tid: u64,
     values: [u64; 9],
     cgroup: Option<[u64; 2]>,
+    steal: Option<u64>,
+    processor: Option<u64>,
+    local_steal: Option<u64>,
+    migrations: Option<u64>,
 }
 const NAMES: [&str; 9] = [
     "minor_faults",
@@ -18,6 +22,9 @@ const NAMES: [&str; 9] = [
     "involuntary_switches",
 ];
 impl Counters {
+    pub fn tid(&self) -> u64 {
+        self.tid
+    }
     pub fn read() -> Option<Self> {
         #[cfg(target_os = "linux")]
         {
@@ -29,6 +36,17 @@ impl Counters {
             counters.cgroup = std::fs::read_to_string("/sys/fs/cgroup/cpu.stat")
                 .ok()
                 .and_then(|s| parse_cgroup(&s));
+            if let Ok(stat) = std::fs::read_to_string("/proc/stat") {
+                counters.steal = parse_steal(&stat);
+                counters.local_steal = counters.processor.and_then(|cpu| {
+                    stat.lines()
+                        .find(|line| line.starts_with(&format!("cpu{cpu} ")))
+                        .and_then(|line| line.split_whitespace().nth(8)?.parse().ok())
+                });
+            }
+            counters.migrations = std::fs::read_to_string("/proc/thread-self/sched")
+                .ok()
+                .and_then(|s| parse_migrations(&s));
             Some(counters)
         }
         #[cfg(not(target_os = "linux"))]
@@ -60,6 +78,10 @@ impl Counters {
         Some(Self {
             tid,
             cgroup: None,
+            steal: None,
+            processor: number(36),
+            local_steal: None,
+            migrations: None,
             values: [
                 number(7)?,
                 number(9)?,
@@ -76,6 +98,26 @@ impl Counters {
     pub fn since(&self, before: &Self) -> Option<Self> {
         (self.tid == before.tid).then(|| Self {
             tid: self.tid,
+            steal: self
+                .steal
+                .zip(before.steal)
+                .map(|(a, b)| a.saturating_sub(b)),
+            processor: self.processor.filter(|cpu| Some(*cpu) == before.processor),
+            migrations: self
+                .migrations
+                .zip(before.migrations)
+                .map(|(a, b)| a.saturating_sub(b)),
+            local_steal: self
+                .local_steal
+                .zip(before.local_steal)
+                .filter(|_| {
+                    self.processor == before.processor
+                        && self
+                            .migrations
+                            .zip(before.migrations)
+                            .is_some_and(|(a, b)| a == b)
+                })
+                .map(|(a, b)| a.saturating_sub(b)),
             cgroup: self
                 .cgroup
                 .zip(before.cgroup)
@@ -90,13 +132,36 @@ impl Counters {
             .map(|(name, value)| format!("{name}={value}"))
             .collect::<Vec<_>>()
             .join(" ");
-        self.cgroup.map_or_else(
+        let fields = self.cgroup.map_or_else(
             || fields.clone(),
             |[periods, micros]| {
                 format!("{fields} cgroup_nr_throttled={periods} cgroup_throttled_usec={micros}")
             },
+        );
+        let fields = self.steal.map_or_else(
+            || fields.clone(),
+            |steal| format!("{fields} vm_steal_ticks={steal}"),
+        );
+        self.local_steal.zip(self.processor).map_or_else(
+            || fields.clone(),
+            |(ticks, cpu)| format!("{fields} vcpu={cpu} vcpu_steal_ticks={ticks}"),
         )
     }
+}
+// VM-wide, coarse USER_HZ accounting. Correlation is not per-thread attribution.
+fn parse_steal(value: &str) -> Option<u64> {
+    let mut fields = value.lines().next()?.split_whitespace();
+    (fields.next()? == "cpu")
+        .then(|| fields.nth(7)?.parse().ok())
+        .flatten()
+}
+fn parse_migrations(value: &str) -> Option<u64> {
+    value.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        (name.trim() == "se.nr_migrations")
+            .then(|| value.trim().parse().ok())
+            .flatten()
+    })
 }
 fn parse_cgroup(value: &str) -> Option<[u64; 2]> {
     let field = |name| {
@@ -136,4 +201,40 @@ fn quota_throttling_is_reported_as_group_wide_not_thread_cpu() {
         Some([3, 2500])
     );
     assert_eq!(parse_cgroup("usage_usec 42\n"), None);
+}
+
+#[test]
+fn steal_time_is_optional_vm_wide_and_differenced_without_underflow() {
+    assert_eq!(
+        parse_steal("cpu 1 2 3 4 5 6 7 88 9 10\ncpu0 0 0 0 0 0 0 0 99"),
+        Some(88)
+    );
+    assert_eq!(parse_steal("cpu 1 2"), None);
+    assert_eq!(parse_steal("cpu0 1 2 3 4 5 6 7 88"), None);
+    let mut a = Counters::parse(
+        "123 (worker) R 0 0 0 0 0 0 5 0 2 0 7 3",
+        "1 2 3",
+        "voluntary_ctxt_switches: 1\nnonvoluntary_ctxt_switches: 2",
+    )
+    .unwrap();
+    a.steal = Some(10);
+    let mut b = a.clone();
+    b.steal = Some(13);
+    assert!(b.since(&a).unwrap().fields().contains("vm_steal_ticks=3"));
+    assert_eq!(a.since(&b).unwrap().steal, Some(0));
+    a.processor = Some(2);
+    b.processor = Some(2);
+    a.migrations = Some(5);
+    b.migrations = Some(5);
+    a.local_steal = Some(50);
+    b.local_steal = Some(52);
+    assert!(
+        b.since(&a)
+            .unwrap()
+            .fields()
+            .contains("vcpu=2 vcpu_steal_ticks=2")
+    );
+    b.migrations = Some(7);
+    assert_eq!(b.since(&a).unwrap().local_steal, None);
+    assert_eq!(parse_migrations("se.nr_migrations : 7\n"), Some(7));
 }

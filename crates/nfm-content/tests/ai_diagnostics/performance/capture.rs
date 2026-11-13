@@ -7,6 +7,8 @@ use thread_metrics::Counters;
 
 #[derive(Clone)]
 struct CapturedTick {
+    profile_window: Option<(Duration, Duration)>,
+    tid: Option<u64>,
     before: Arc<Snapshot>,
     after: Arc<Snapshot>,
     wall: Duration,
@@ -189,6 +191,37 @@ fn report_tail_inventory() {
     }
 }
 
+#[test]
+#[ignore = "one-minute Stage 7 capture with raw-monotonic windows for external CPU stack sampling"]
+fn report_stage7_profile_windows() {
+    capture_outliers(Sampling {
+        stage: 7,
+        instrumented: true,
+        retained: 3,
+        resources: true,
+        secondary: Metric::Cpu,
+    });
+}
+
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "The profiler clock is available only on Linux"
+)]
+fn profile_clock() -> Option<Duration> {
+    #[cfg(target_os = "linux")]
+    {
+        Some(
+            rustix::time::clock_gettime(rustix::time::ClockId::MonotonicRaw)
+                .try_into()
+                .unwrap(),
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
 fn score(
     metric: Metric,
     control: Option<Duration>,
@@ -237,9 +270,11 @@ fn capture_outliers(config: Sampling) {
             let resources_before = config.resources.then(Counters::read).flatten();
             let probe_before = probe_started.elapsed();
             let cpu_started = thread_cpu();
+            let profile_start = profile_clock();
             let start = Instant::now();
             sim.step([Input::NEUTRAL]);
             let wall = start.elapsed();
+            let profile_window = profile_start.zip(profile_clock());
             let cpu = thread_cpu()
                 .zip(cpu_started)
                 .map(|(end, start)| end.saturating_sub(start));
@@ -258,6 +293,8 @@ fn capture_outliers(config: Sampling) {
                 retain(
                     &mut worst,
                     &CapturedTick {
+                        profile_window,
+                        tid: resources.as_ref().map(Counters::tid),
                         before: Arc::new(before),
                         after: Arc::new(sim.snapshot()),
                         wall,
@@ -345,6 +382,14 @@ fn report_capture(
     stage: u8,
 ) {
     let frame = captured.before.frame;
+    if let Some((start, end)) = captured.profile_window {
+        println!(
+            "PROFILE_WINDOW stage={stage} frame={frame} kind={kind} start_ns={} end_ns={} tid={:?}",
+            start.as_nanos(),
+            end.as_nanos(),
+            captured.tid
+        );
+    }
     if let Some(phases) = &captured.phases {
         for (name, timing) in PHASES.into_iter().zip(phases) {
             if let Some(timing) = timing {

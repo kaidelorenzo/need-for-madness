@@ -1,3 +1,34 @@
+# Nearby UI and windowed spike profiling
+
+- [x] Separate the nearby browser from connection choices for hosting.
+- [x] Explain each platform's connection choices using the existing keyboard,
+  mouse and controller navigation; preserve back/cancel and initial focus.
+- [x] Show transport details and actual Bluetooth-to-Wi-Fi setup progress.
+- [x] Capture slow Stage 7 ticks with the profiler's raw-monotonic timebase,
+  inspect only their sampled CPU stacks and retain exact replay assertions.
+- [x] Distinguish sampler/clock limits, scheduler waits and actual computation;
+  do not tune simulation behavior to hide an unexplained duration.
+- [x] Run menu/adapter regression tests and platform checks; record results and
+  push the existing branch.
+
+
+Validation: all 305 active game tests pass with four workers, the four focused
+nearby-menu tests pass, and the explicit real-LAN discovery/join test passes.
+Three optional-counter parser/migration tests and all seven clean Stage 7 captures
+pass with exact-state replay. Strict Linux game/content tests Clippy, Windows
+game/tests Clippy, formatting and diff checks pass.
+
+The host picker uses ordinary Bevy buttons, focus/hover and existing input hints.
+Bluetooth-to-hotspot progress follows actual setup stages; canceled attempts own
+separate status snapshots. Nearby hosting remains explicitly public.
+
+[Windowed measurements](ai-testing.md#windowed-sampling-and-virtual-cpu-contention-2026-11-13)
+reproduce 17.4/29.7 ms spikes alongside steal increments on the simulation vCPU,
+without migration or cgroup throttling. Exact-state replays are fast. The original
+72.94 ms sample remains unproven; no speculative simulation tuning was added.
+
+---
+
 # Five networking paths and CPU tails — implementation plan
 
 - [x] Preserve LAN discovery and existing direct-IP joining.

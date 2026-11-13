@@ -114,6 +114,49 @@ fn nearby_browser_back_returns_to_the_casual_connection_menu() {
     assert_eq!(app.world().resource::<nearby::Nearby>().games, []);
 }
 
+#[test]
+fn nearby_host_choices_explain_connections_and_back_restores_initial_focus() {
+    use navigation::Intent;
+    let mut app = home_app();
+    *app.world_mut().resource_mut::<Page>() = Page::Nearby;
+    app.update();
+    activate(&mut app, Intent::Menu(Action::ChooseNearbyHost));
+    assert_eq!(*app.world().resource::<Page>(), Page::NearbyHost);
+    assert!(
+        app.world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .is_none()
+    );
+    let tip = |app: &mut App| {
+        app.world_mut()
+            .query_filtered::<&Text, With<ui::StageTip>>()
+            .single(app.world())
+            .unwrap()
+            .0
+            .clone()
+    };
+    assert!(tip(&mut app).contains("already connected"));
+    #[cfg(target_os = "linux")]
+    {
+        focus(&mut app, Intent::Menu(Action::HostHotspot));
+        app.update();
+        assert!(tip(&mut app).contains("interrupted"));
+        focus(&mut app, Intent::Menu(Action::HostBluetooth));
+        app.update();
+        assert!(tip(&mut app).contains("No Wi-Fi"));
+    }
+    action(&mut app, Action::Back);
+    assert_eq!(*app.world().resource::<Page>(), Page::Nearby);
+    activate(&mut app, Intent::Menu(Action::ChooseNearbyHost));
+    assert!(tip(&mut app).contains("already connected"));
+    activate(&mut app, Intent::Menu(Action::HostNearby));
+    assert_eq!(*app.world().resource::<Page>(), Page::Lobby);
+    let room = room_view(&app).unwrap();
+    assert!(room.listed);
+    assert_eq!(room.kind, nfm_net::lobby::Kind::Casual);
+}
+
 /// Drive the actual menu and lobby over native message I/O, without IP endpoints.
 #[test]
 fn native_nearby_menu_connects_and_back_cancels_without_address_entry() {
@@ -124,6 +167,10 @@ fn native_nearby_menu_connects_and_back_cancels_without_address_entry() {
     {
         *host.world_mut().resource_mut::<Page>() = Page::Nearby;
         host.update();
+        activate(
+            &mut host,
+            navigation::Intent::Menu(Action::ChooseNearbyHost),
+        );
         activate(&mut host, navigation::Intent::Menu(Action::HostBluetooth));
     }
     #[cfg(not(target_os = "linux"))]

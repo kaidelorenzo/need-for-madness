@@ -2291,3 +2291,62 @@ The historical 72.94 ms case was not reproduced or fixed. The current evidence
 supports separate investigation of late batches, control/hash computation and
 schedule/instrumentation gaps on target hardware, rather than one speculative
 runtime adjustment. The approximate 1 ms p99 goal remains unqualified here.
+
+
+## Windowed sampling and virtual-CPU contention, 2026-11-13
+
+Seven additional one-minute Stage 7 captures record 50,400 simulation ticks,
+retaining the three worst wall/CPU cases from each. See the [case table](measurements/ai-stage7-windowed-2026-11-13.csv),
+[run context](measurements/ai-stage7-windowed-2026-11-13.json) and
+[windowed CPU samples](measurements/ai-stage7-windowed-stacks-2026-11-13.txt).
+All exact-state replays pass; every final digest remains `4e13abddf331ca2e`.
+Wall/CPU lists overlap, so retained rows are not independent samples.
+
+The environment identifies itself as KVM. The optional Linux probe now reads
+VM-wide and per-vCPU steal accounting from `/proc/stat`, the thread's processor
+from `/proc/thread-self/stat`, and `se.nr_migrations` from its scheduler counters.
+Per-vCPU deltas are omitted when the CPU changed or any migration was reported;
+missing data is not treated as zero. Counter parsing/migration rejection is tested.
+
+Two useful reproduced cases:
+
+| Run / frame | Tick wall / thread CPU | Steal counter on simulation vCPU | Whole-tick replay median |
+| --- | --- | --- | --- |
+| repeat 1 / 4651 | 17.41 / 17.41 ms | +2 ticks on vCPU 1 | 0.281 ms |
+| repeat 2 / 1504 | 29.74 / 29.73 ms | +3 ticks on vCPU 0 | 0.215 ms |
+
+Both retain the same vCPU with no migrations and zero cgroup throttling. The
+first records no guest run-queue wait; the second records only 0.016 ms. The slow
+interval is driving in one case and steering in the other. These are strong
+host-contention leads rather than evidence for one consistently expensive state.
+An earlier control's 28.85 ms maximum also coincides with +2 VM-wide steal ticks,
+but it predates per-vCPU attribution. Other clean runs peak around 3–6 ms.
+
+`USER_HZ` is 100 here: one steal tick is nominally 10 ms, but these are coarse
+accounting counters. Probe intervals include reads around the timed step;
+aggregate and per-vCPU rounding/update boundaries differ. Do not subtract these
+counters from spans or call them exact lost milliseconds. A thread-CPU duration
+alone does not establish how much useful game work ran in this virtual machine.
+
+The diagnostic's `PROFILE_WINDOW` records `CLOCK_MONOTONIC_RAW` endpoints, the
+clock used by GNU's collector. Subtract the collector's `log.xml` run-event
+`tstamp` (in nanoseconds) to form `TSTAMP` filters. `Instant`/`CLOCK_MONOTONIC`
+have a different epoch here and cannot be used directly. The saved stack table
+includes all threads inside each time window, not an assumed OS-TID mapping.
+The profiled run has sparse samples: one catches `__vdso_clock_gettime` inside
+the tracing collector's exit callback; others catch ordinary ECS/libc work.
+They do not establish a large instruction loop or account for an entire tick.
+
+```sh
+cargo test --release -p nfm-content --test ai_diagnostics --no-run
+gprofng collect app -p 1 -j off -o /tmp/nfm-stage7.er \
+  target/release/deps/ai_diagnostics-<build hash> \
+  performance::scheduling::capture::report_stage7_profile_windows --ignored --exact --nocapture --test-threads=1
+# Use the captured raw endpoints minus the collector origin:
+gprofng display text -filters '(TSTAMP >= START_NS) && (TSTAMP <= END_NS)' -functions /tmp/nfm-stage7.er
+```
+
+The historical 72.94 ms event itself was not recaptured, so its cause remains
+unproven. The newer cases support host contention as one source of the tails;
+remaining application costs still need target-hardware evidence. No simulation,
+AI cadence, physics or rollback behavior was changed to chase these measurements.

@@ -170,6 +170,7 @@ pub(crate) enum Page {
     Multiplayer,
     Connection,
     Nearby,
+    NearbyHost,
     NearbyDetails,
     NearbyConnecting,
     Rooms,
@@ -191,7 +192,7 @@ impl Page {
     fn is_nearby(self) -> bool {
         matches!(
             self,
-            Self::Nearby | Self::NearbyDetails | Self::NearbyConnecting
+            Self::Nearby | Self::NearbyHost | Self::NearbyDetails | Self::NearbyConnecting
         )
     }
 
@@ -229,6 +230,7 @@ enum Action {
     CycleCategory,
     Confirm,
     Nearby,
+    ChooseNearbyHost,
     RefreshNearby,
     SelectNearby(u64),
     JoinNearby(bool),
@@ -305,6 +307,7 @@ impl Action {
         matches!(
             self,
             Self::Nearby
+                | Self::ChooseNearbyHost
                 | Self::RefreshNearby
                 | Self::SelectNearby(_)
                 | Self::JoinNearby(_)
@@ -363,6 +366,7 @@ fn music(
         | Page::Multiplayer
         | Page::Connection
         | Page::Nearby
+        | Page::NearbyHost
         | Page::NearbyConnecting
         | Page::NearbyDetails
         | Page::Rooms

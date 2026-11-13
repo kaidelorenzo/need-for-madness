@@ -20,6 +20,27 @@ pub(super) struct Game {
     pub info: nfm_nearby::direct::Advertisement,
 }
 impl Game {
+    pub fn description(&self) -> &'static str {
+        match self.target {
+            Target::Lan(_) => "Play over your existing local network. No internet required.",
+            #[cfg(target_os = "linux")]
+            Target::Native(_) => {
+                "Play directly over Bluetooth. Keep devices nearby; no Wi-Fi needed."
+            }
+            #[cfg(not(target_os = "linux"))]
+            Target::Native(_) => {
+                "Apple devices connect directly over their available nearby radios."
+            }
+            #[cfg(target_os = "linux")]
+            Target::Hotspot(_) => {
+                "Bluetooth finds the host, then the game joins its temporary Wi-Fi network. Your current Wi-Fi connection may be interrupted."
+            }
+            #[cfg(target_os = "windows")]
+            Target::Direct { .. } => {
+                "Connect directly over Wi-Fi Direct. No router or internet required."
+            }
+        }
+    }
     pub fn transport_label(&self) -> &'static str {
         match &self.target {
             Target::Lan(_) => "LAN",
@@ -60,6 +81,22 @@ pub(super) struct Nearby {
     pub selected: Option<Game>,
 }
 impl Nearby {
+    pub fn connection_status(&self) -> &'static str {
+        match self.selected.as_ref().map(|game| &game.target) {
+            #[cfg(target_os = "linux")]
+            Some(Target::Hotspot(_)) => self
+                .hotspot
+                .progress()
+                .unwrap_or("Connecting to game over Wi-Fi..."),
+            #[cfg(target_os = "linux")]
+            Some(Target::Native(_)) => "Connecting over Bluetooth...",
+            #[cfg(not(target_os = "linux"))]
+            Some(Target::Native(_)) => "Connecting through Apple nearby...",
+            #[cfg(target_os = "windows")]
+            Some(Target::Direct { .. }) => "Establishing Wi-Fi Direct connection...",
+            _ => "Connecting over the local network...",
+        }
+    }
     pub fn retry(&mut self) {
         #[cfg(target_os = "windows")]
         self.direct.refresh();
@@ -135,6 +172,32 @@ impl Nearby {
     }
 }
 
+pub(super) fn host_help(action: super::Action) -> Option<&'static str> {
+    use super::Action;
+    match action {
+        Action::HostNearby => {
+            Some("Use a network everyone is already connected to. No internet required.")
+        }
+        #[cfg(target_os = "linux")]
+        Action::HostBluetooth => {
+            Some("Connect nearby Linux devices directly over Bluetooth. No Wi-Fi or router needed.")
+        }
+        #[cfg(target_os = "linux")]
+        Action::HostHotspot => Some(
+            "Create temporary Wi-Fi for nearby Linux devices. Bluetooth handles discovery and joining. Your current Wi-Fi connection may be interrupted.",
+        ),
+        #[cfg(target_os = "macos")]
+        Action::HostApple => Some(
+            "Connect nearby Macs using Apple's nearby networking. No router or internet required.",
+        ),
+        #[cfg(target_os = "windows")]
+        Action::HostDirect => Some(
+            "Connect nearby Windows devices over Wi-Fi Direct. No router or internet required.",
+        ),
+        _ => None,
+    }
+}
+
 pub(super) fn install(app: &mut App) {
     #[cfg(target_os = "windows")]
     app.add_systems(Update, direct::poll.before(super::network::poll));
@@ -179,7 +242,7 @@ fn update(
     let browsing = page.as_deref().is_some_and(|p| {
         matches!(
             p,
-            Page::Nearby | Page::NearbyDetails | Page::NearbyConnecting
+            Page::Nearby | Page::NearbyHost | Page::NearbyDetails | Page::NearbyConnecting
         )
     });
     let active = network

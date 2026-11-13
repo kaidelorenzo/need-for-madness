@@ -33,6 +33,9 @@ pub(crate) struct Prompts {
     glyphs: bool,
 }
 impl Prompts {
+    pub fn mouse(self) -> bool {
+        matches!(self.device, Device::Mouse)
+    }
     pub fn controller(self) -> bool {
         matches!(self.device, Device::Controller { .. })
     }

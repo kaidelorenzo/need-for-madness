@@ -225,6 +225,7 @@ impl Control<'_> {
                 *page = Page::Nearby;
             }
             Action::RefreshNearby if *page == Page::Nearby => self.nearby.retry(),
+            Action::ChooseNearbyHost if *page == Page::Nearby => *page = Page::NearbyHost,
             Action::SelectNearby(id) if *page == Page::Nearby => {
                 self.nearby.selected = Some(
                     self.nearby
@@ -275,25 +276,25 @@ impl Control<'_> {
                 *page = Page::NearbyConnecting;
             }
             #[cfg(target_os = "macos")]
-            Action::HostApple if *page == Page::Nearby => {
+            Action::HostApple if *page == Page::NearbyHost => {
                 self.network.native_host = Some(self.nearby.apple()?);
                 self.host_public_nearby(selection)?;
                 *page = Page::Lobby;
             }
             #[cfg(target_os = "windows")]
-            Action::HostDirect if *page == Page::Nearby => {
+            Action::HostDirect if *page == Page::NearbyHost => {
                 self.host_public_nearby(selection)?;
                 self.nearby.direct.host();
                 *page = Page::Lobby;
             }
             #[cfg(target_os = "linux")]
-            Action::HostBluetooth if *page == Page::Nearby => {
+            Action::HostBluetooth if *page == Page::NearbyHost => {
                 self.network.native_host = Some(self.nearby.bluetooth()?);
                 self.host_public_nearby(selection)?;
                 *page = Page::Lobby;
             }
             #[cfg(target_os = "linux")]
-            Action::HostHotspot if *page == Page::Nearby => {
+            Action::HostHotspot if *page == Page::NearbyHost => {
                 let hub = self.nearby.bluetooth()?;
                 self.host_public_nearby(selection)?;
                 let port = self
@@ -306,7 +307,7 @@ impl Control<'_> {
                 self.nearby.hotspot.host(hub, port)?;
                 *page = Page::Lobby;
             }
-            Action::HostNearby if *page == Page::Nearby => {
+            Action::HostNearby if *page == Page::NearbyHost => {
                 self.host_public_nearby(selection)?;
                 *page = Page::Lobby;
             }
@@ -338,6 +339,7 @@ impl Control<'_> {
             Page::Cars => self.car_parent(),
             Page::Paint => Page::Cars,
             Page::Nearby => Page::Connection,
+            Page::NearbyHost => Page::Nearby,
             Page::NearbyDetails => {
                 self.nearby.selected = None;
                 Page::Nearby
