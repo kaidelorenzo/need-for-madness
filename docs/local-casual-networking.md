@@ -16,6 +16,12 @@ Direct uses a separate, exclusive wpa_supplicant owner. Windows still uses ASP;
 its native session protocol is not yet aligned with the Linux WPS backend.
 Mobile game builds and adapters remain future work.
 
+[Wi-Fi Aware](wifi-aware.md) is an additional requested transport, not yet
+implemented. Android and iOS/iPadOS expose public APIs; current Linux hostap
+sources also include NAN data paths, with additional native-stack and radio
+ownership requirements. The examined Apple SDK excludes macOS. Existing Wi-Fi
+Direct and Apple Multipeer choices do not imply Wi-Fi Aware support.
+
 ## Nearby menu flow
 
 The browser lists discovered games, their connection type, occupancy and whether

@@ -1,3 +1,14 @@
+# Wi-Fi Aware
+
+- [x] Inspect public Android/Apple SDK interfaces and current Linux NAN data-path
+  implementation; distinguish actual data paths from discovery-only support.
+- [x] Record platform prerequisites and integration boundaries in
+  [Wi-Fi Aware implementation scope](wifi-aware.md).
+- [ ] Set the initial implementation scope: mobile builds/adapters, Linux's new
+  NAN stack, or both. Existing desktop transports remain available.
+- [ ] Implement and qualify selected native adapters before adding them to the
+  nearby menu. Wi-Fi Aware is not currently a playable transport.
+
 # Cross-platform Bluetooth and native Wi-Fi Direct
 
 - [x] Replace incompatible RFCOMM/L2CAP bearers with one BLE GATT protocol.
