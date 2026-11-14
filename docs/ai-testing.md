@@ -171,6 +171,32 @@ repair counters, not selecting a repair goal. `repair_waiting_seconds` and
 `unresolved_repair_seconds` rather than disappearing from successful averages.
 Incidental repairs without a request increase `repairs`, not completed decisions.
 
+For an elevated repair, strategic proximity uses the stable **run-up entry**.
+The active steering target may already be the crest; using it for proximity
+would let racing consume the alignment distance before repair takes control.
+Ground-level repairs still use the ring itself. The repair planner chooses when
+to hand over; the shared driving controller continues to own steering.
+
+The moving low-power regression starts Tornado Shark at 70% damage, 40 power,
+speed 160, and a 600-unit lateral offset. Its entry is within the ordinary
+opportunity radius while its crest is farther away. Previously the 120 Hz car
+waited until update 109, lost run-up speed and failed to repair in ten seconds.
+Claiming the entry on update one repairs in approximately 2.82 seconds, with no
+change to physics, lift strength, power requirements or execution timeouts.
+These timings are observations; the tests require the decision and actual repair,
+not a fitted launch speed or timestamp.
+
+```sh
+cargo test -p nfm-sim --all-features a_nearby_repair_runway
+cargo test -p nfm-sim --all-features repair_run_up_keeps_its_corridor
+cargo test -p nfm-sim --all-features report_moving_low_power_repair -- --ignored
+```
+
+The optional report writes `nfm-moving-repair.csv` and
+`nfm-moving-repair-states.txt` under the system temporary directory. The complete
+resource suite also checks strategic waiting, urgent repairs, power preparation
+and per-tick rollback replay at 21/120 Hz.
+
 The resource study uses six mixed models, seeds 0/1, 60 seconds at 21/120 Hz on
 stages 1/3/7, focused racers on 26, and reserved stage 16. The runnable
 [evaluation suite](../examples/ai/evaluation.toml) includes those cases; set its

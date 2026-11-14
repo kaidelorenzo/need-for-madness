@@ -72,6 +72,10 @@ impl Approach {
             })
             .filter(|limit| f32::from(*limit) < me.max_speed())
     }
+    /// Stable start of the usable runway, independent of its active steering target.
+    pub fn entry(&self) -> [i32; 3] {
+        self.entry
+    }
     pub fn checkpoint(&self) -> [i32; 3] {
         if self.running { self.exit } else { self.entry }
     }

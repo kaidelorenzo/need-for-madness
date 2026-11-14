@@ -2,7 +2,7 @@
 
 The existing horizontal-contact capture adaptation remains under
 `experimental_scaling`. Both `experimental_scaling` and `java_bug_fixes` default
-to true. Race agreement is v100 and the wire protocol is 146. Agreement includes
+to true. Race agreement is v101 and the wire protocol is 146. Agreement includes
 collision-credit rule v1. `[race] wheel_rotation` defaults to
 `"compression_with_stretch"` for playtesting by explicit user choice. Set it to
 `"compression"` for the source compression response and existing timestep

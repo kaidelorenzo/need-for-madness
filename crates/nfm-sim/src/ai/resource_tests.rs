@@ -1,4 +1,5 @@
 //! Complete ground approach -> jump -> resource objective through real inputs.
+mod repair_trace;
 use super::{GoalKind, config};
 use crate::{
     definition::RaceDefinition,

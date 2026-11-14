@@ -1,3 +1,31 @@
+# Moving low-power repair approach
+
+- [x] Reproduce the failing 120 Hz, 40-power, speed-160 repair run-up and trace
+  selection, strategic waiting, ground input, takeoff and ring interception.
+- [x] Add a failing focused test for a nearby runway being deferred because
+  the current steering target is its distant crest.
+- [x] Use the approach's stable entry for strategic proximity and waiting
+  revalidation. Preserve shared steering, investment checks and ground-ring waiting.
+- [x] Verify the original entry-speed/power matrix with real repairs and rollback;
+  the entire simulation suite passes (605 unit plus 36 integration tests).
+- [x] Record broader content qualification: AI diagnostics 36 pass / two existing
+  power-maintenance failures; navigation six pass / one pillar-approach failure.
+- [ ] Continue the remaining power-maintenance and Lead Oxide obstacle work.
+
+The reported 120 Hz case now takes control on update one instead of 109. Its
+takeoff driving speed is about 136 instead of 70, and it repairs after 2.82 s at
+about 39.4 power. The 21 Hz control repairs after 2.76 s. These are observations,
+not replacement assertions or calibration targets. Physics, controller gains,
+search cadence, flight budgets and power-preparation policy are unchanged.
+No per-car or track-specific rule or new configuration was added.
+
+See [the repair testing workflow](ai-testing.md#resource-planning-and-race-aware-repair-qualification).
+Race agreement is v101 for the shared AI behavior change; wire protocol stays
+146 because packet/settings formats are unchanged. Stretch remains the default.
+
+Validation also includes all 13 content-agreement tests, strict all-target/
+all-feature Clippy for sim/content/tools, formatting and whitespace checks.
+
 # Stage-26 touchdown approach qualification
 
 - [x] Trace both independent full-track approaches and compare each stretch

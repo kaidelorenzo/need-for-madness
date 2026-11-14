@@ -56,7 +56,7 @@ impl RepairMemory {
         {
             let point = self.approach.as_ref().map_or_else(
                 || crate::world::position(ctx.track.repairs[station].position),
-                super::Approach::checkpoint,
+                super::Approach::entry,
             );
             if !opportunity(ctx, point, config) {
                 self.waiting = false;
@@ -84,12 +84,17 @@ impl RepairMemory {
         if self.preparation.is_none()
             && let Some(goal) = self.goal(ctx, config)
         {
+            // A running approach steers at the crest. Strategic proximity is
+            // instead measured to its stable entry: waiting for the crest
+            // spends the alignment/run-up distance before taking control.
+            let entry = self
+                .approach
+                .as_ref()
+                .map_or(goal.target, super::Approach::entry);
             self.waiting = ctx.grounded()
                 && ctx.me.damage < config.urgent_damage_percent
-                && distance(
-                    ctx.me.position,
-                    [goal.target[0] as f32, goal.target[2] as f32],
-                ) > f64::from(config.opportunity_radius);
+                && distance(ctx.me.position, [entry[0] as f32, entry[2] as f32])
+                    > f64::from(config.opportunity_radius);
             if self.waiting {
                 self.stalled = 0;
                 return Some(racing_goal);
