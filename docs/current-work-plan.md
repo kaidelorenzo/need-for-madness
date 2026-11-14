@@ -1,3 +1,50 @@
+# Default negative-compression playtest
+
+- [x] Restore the earlier compression-with-stretch implementation, including
+  its later free-motion-only correction, and make it the ordinary default.
+- [x] Retain `wheel_rotation = "compression"` for direct comparison; restore
+  content agreement, lobby/server ownership, rollback and AI cache wiring.
+- [x] Keep the native Java oracle and diagnostic baselines explicitly on
+  compression. The separating-contact guard remains withdrawn.
+- [x] Provide matched stage-26 Tornado launch files for both responses.
+- [x] Run automated qualification and retain the failures listed below.
+- [ ] Playtest the new default; previous mixed measurements remain relevant
+  and are not grounds for silently disabling it.
+
+This supersedes the stretch-removal decision below. The option is now explicitly
+requested for playtesting, with stretching response enabled by default. Race
+agreement is v99 and wire protocol is 146. No compatibility aliases are added.
+
+Automated qualification: game/test-target compilation, strict Clippy across
+sim/content/net/server/game/tools, the fresh pinned Java oracle, all 36 simulation
+integration tests (including default-model GGRS replay at 21/120/240 Hz), content
+default/round-trip/hash tests and scheduled roughness pass. The simulation unit
+suite has 597 passes and two failures under the new default. Saved compression
+strain/minimum-turn and native-alarm diagnostics explicitly select compression;
+general gameplay tests continue to exercise the new default.
+
+Nine gameplay checks remain failing, without changed thresholds or ignored tests:
+
+- A natural ramp jump is rejected for a detour in the 240 Hz obstacle scenario.
+- The standard/table ramp-entry matrix overturns on ramp 26 at 20 Hz, speed 100.
+- The throttle-only continuity sweep sees a 90.1-degree Nimi step on stage 26 at
+  20 Hz. This accompanies the ramp-entry problem; it is not another fitted target.
+- Tornado's on-route power maintenance drops below 80%, and the saved earned-refill
+  continuation no longer reaches its expected airborne state.
+- A short power launch misses its max-power award, and damaged low-power Nimi
+  misses the stage-3 repair window.
+- The stage-7 power approach misses its required gate, and displaced Lead Oxide
+  pillar approaches no longer all remain damage-free.
+
+These are qualification follow-ups, not reasons to change the selected default
+without player feedback. The race-start log names the actual wheel response.
+Real-UDP match/content convergence passes with serial test execution on both
+routes (nine tests); the physics-choice ownership check and all eleven dedicated
+server unit/integration tests also pass. Parallel test load produced
+input/deadline-sensitive comparisons, and
+one broader successive-lobby-recovery run timed out; these timing observations
+are recorded rather than presented as all networking tests passing.
+
 # Physics policy and current cleanup
 
 - [x] Preserve Java's separating-contact exchange; remove the approach guard.

@@ -293,6 +293,10 @@ fn launch_at(world: &mut World, initial: bool) {
     key.flag(timing.experimental_scaling);
     key.flag(timing.scheduled_roughness);
     key.flag(timing.java_bug_fixes);
+    key.byte(match timing.wheel_rotation {
+        crate::legacy_physics::WheelRotation::Compression => 0,
+        crate::legacy_physics::WheelRotation::CompressionWithStretch => 1,
+    });
     let observations = {
         let _span =
             tracing::trace_span!(target: super::diagnostics::TARGET, "planning_observations")

@@ -1,15 +1,17 @@
 # Extending negative compression
 
-**Archived experiment, removed from the game.** The implementation, selectable
-race/lobby/server option and dedicated demo/evaluation files have been removed.
-This document records historical work, not supported configuration. Commit
-`41a98e7` retains the demo and its original reproduction commands.
+**Restored and enabled by default for playtesting.** The user explicitly chose
+this comparison after clarifying that normal menu play had never enabled it.
+Set `[race] wheel_rotation = "compression"` for the original compression path.
+The implementation uses the later free-motion correction described below;
+the separating-car-contact guard remains withdrawn. Historical measurements
+below are not a claim that all remaining issues are resolved.
 
 `[race] wheel_rotation = "compression_with_stretch"` keeps the existing
-compression response and extends only its negative domain. The default remains
-`"compression"`. This supersedes the transverse-only `"motion"` experiment;
+compression response and extends only its negative domain. The default is now
+`"compression_with_stretch"`. This supersedes the transverse-only `"motion"` experiment;
 that value is removed rather than retained as a compatibility mode. Race
-agreement is v97 and wire protocol is 144.
+agreement is v99 and wire protocol is 146.
 
 ```sh
 cargo run --release -p nfm-game -- examples/races/compression-stretch.toml

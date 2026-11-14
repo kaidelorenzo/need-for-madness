@@ -2,10 +2,12 @@
 
 The existing horizontal-contact capture adaptation remains under
 `experimental_scaling`. Both `experimental_scaling` and `java_bug_fixes` default
-to true. Race agreement is v98 and the wire protocol is 145. Agreement includes
-collision-credit rule v1. Wheel-pair rotation uses the source compression model
-and its existing timestep adaptations. The speculative stretch option and its
-configuration/network plumbing have been removed; there is no compatibility alias.
+to true. Race agreement is v99 and the wire protocol is 146. Agreement includes
+collision-credit rule v1. `[race] wheel_rotation` defaults to
+`"compression_with_stretch"` for playtesting by explicit user choice. Set it to
+`"compression"` for the source compression response and existing timestep
+adaptations. Both choices are shared with peers and included in content agreement.
+The earlier transverse-only `"motion"` model remains unsupported.
 See the [contact-skin study](contact-skin-clock.md) and
 [current work plan](current-work-plan.md) for evidence and open observations.
 
@@ -29,6 +31,11 @@ See the [contact-skin study](contact-skin-clock.md) and
 - `java_bug_fixes` repairs independently reproduced source defects. An operation
   can need adaptation at small timesteps without being a demonstrated Java bug.
   The removed unsupported fitting, grip-budget and weak-turn policies stay removed.
+- `wheel_rotation` is the explicitly approved handling comparison. Its default
+  retains positive compression and adds transverse free-motion response for
+  negative compression. It is not classified as a proven Java bug fix. The
+  source oracle always uses compression; disabling experimental scaling alone
+  does not disable the selected wheel response.
 - `scheduled_roughness` selects the existing authored disturbance clock. It
   does not replace source roughness targets or collision rules.
 

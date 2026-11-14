@@ -18,7 +18,8 @@ fn replay(
         .unwrap()
         .with_experimental_scaling(def.experimental_scaling())
         .with_java_bug_fixes(def.java_bug_fixes())
-        .with_scheduled_roughness(def.scheduled_roughness());
+        .with_scheduled_roughness(def.scheduled_roughness())
+        .with_wheel_rotation(def.wheel_rotation());
     // Retain complete physical state and RNG. Replace bots with explicitly
     // recorded inputs so changed geometry cannot change the control decision.
     let initial = Simulation::from_definition(&def).snapshot();

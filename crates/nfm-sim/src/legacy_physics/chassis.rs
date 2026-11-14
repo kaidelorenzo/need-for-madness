@@ -197,6 +197,7 @@ pub(super) fn horizontal_contact(height: f32, surface: f32) -> bool {
 
 #[derive(Clone, Copy)]
 pub(super) struct AlignmentFrame {
+    pub wheel_rotation: super::WheelRotation,
     pub orientation: Orientation,
     /// Map source candidates onto physical pitch/roll, including inverted poses.
     pub signs: [f32; 2],
@@ -287,8 +288,9 @@ pub(super) fn physical_axes(orientation: Orientation) -> [[f64; 3]; 2] {
 /// squared-shortening units; do not fit a replacement support orientation.
 /// The impact branch retains its velocity guard, weak response, pair selection
 /// and existing geometric-direction policy. Magnitude and its shortening gate
-/// share the same scalar clock; direction stays geometric. Negative compression
-/// retains the source weak response. See docs/grapefruit-playtest.md.
+/// share the same scalar clock; direction stays geometric. The optional stretch
+/// response extends only a negative scalar; the nonnegative curve is unchanged.
+/// See docs/grapefruit-playtest.md and docs/stretch-response.md.
 #[allow(
     clippy::float_cmp,
     reason = "Source velocity guard and exact identity when projection changes no edge"
@@ -339,9 +341,21 @@ pub(super) fn experimental_alignment(
         {
             sign = c.direction.signum() as f32 * frame.signs[axis];
         }
-        #[cfg(test)]
         let combined_shortening = contact.as_ref().map_or(free_shortening, |c| c.shortening);
-        let applied = magnitude * sign;
+        let source = magnitude * sign;
+        let applied = if frame.wheel_rotation == super::WheelRotation::CompressionWithStretch {
+            let edge = |points: [[f32; 4]; 3]| points.map(|p| f64::from(p[j]) - f64::from(p[i]));
+            super::wheel_rotation::stretch_response(
+                source,
+                combined_shortening,
+                edge(frame.start),
+                edge(free),
+                axes[axis],
+                frame.signs[axis],
+            )
+        } else {
+            source
+        };
         #[cfg(test)]
         super::contact_trace::record_alignment(super::contact_trace::AlignmentSample {
             axis,
@@ -353,6 +367,7 @@ pub(super) fn experimental_alignment(
             motion: (contact_change - h * contact.as_ref().map_or(0.0, |c| c.geometric_rate))
                 .to_degrees()
                 * f64::from(sign * frame.signs[axis]),
+            stretch: f64::from((applied - source) * frame.signs[axis]),
             applied: f64::from(applied * frame.signs[axis]),
             free_shortening,
             combined_shortening,
@@ -536,6 +551,25 @@ pub(super) fn corrected_source_alignment(
             if direction != 0.0 {
                 *candidate = candidate.abs() * direction.signum() as f32 * frame.signs[axis];
             }
+        }
+        if frame.wheel_rotation == super::WheelRotation::CompressionWithStretch
+            && candidate.abs() > 0.0
+        {
+            let key = if axis == 0 {
+                geometry.keyz
+            } else {
+                geometry.keyx
+            };
+            let rest = f64::from(key[i].abs() + key[j].abs());
+            let shortening = 1.0 - squared(corrected_edge) / (rest * rest);
+            *candidate = super::wheel_rotation::stretch_response(
+                *candidate,
+                shortening,
+                edge(frame.start),
+                free_edge,
+                axes[axis],
+                frame.signs[axis],
+            );
         }
     }
     strongest_candidates(candidates)
@@ -817,6 +851,7 @@ mod tests {
             start: free,
             geometric: projected,
             java_bug_fixes: true,
+            wheel_rotation: crate::legacy_physics::WheelRotation::Compression,
         };
         let reference = experimental_alignment(
             geometry,
@@ -884,6 +919,7 @@ mod tests {
                     start: free,
                     geometric: projected,
                     java_bug_fixes: true,
+                    wheel_rotation: crate::legacy_physics::WheelRotation::Compression,
                 },
             );
             assert!(
@@ -960,6 +996,7 @@ mod policy_tests {
                 start,
                 geometric: start,
                 java_bug_fixes: false,
+                wheel_rotation: crate::legacy_physics::WheelRotation::Compression,
             },
         )
     }

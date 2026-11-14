@@ -1,6 +1,8 @@
 //! Matched Java/native and configured-rate observations. No parity targets for
 //! different rates, and no classification of sampled reversals as gameplay bugs.
 use super::*;
+use crate::legacy_physics::WheelRotation;
+mod candidate;
 
 const JAVA: &str = include_str!("../../../../../tests/fixtures/landing_manifestation.csv");
 const LIMIT: u32 = 42;
@@ -11,6 +13,7 @@ struct Mode {
     authored: bool,
     fixes: bool,
     scaling: bool,
+    rotation: WheelRotation,
 }
 const MODES: [Mode; 7] = [
     Mode {
@@ -19,6 +22,7 @@ const MODES: [Mode; 7] = [
         authored: true,
         fixes: false,
         scaling: false,
+        rotation: WheelRotation::Compression,
     },
     Mode {
         name: "authored-fixed",
@@ -26,6 +30,7 @@ const MODES: [Mode; 7] = [
         authored: true,
         fixes: true,
         scaling: false,
+        rotation: WheelRotation::Compression,
     },
     Mode {
         name: "authored-adapted",
@@ -33,6 +38,7 @@ const MODES: [Mode; 7] = [
         authored: true,
         fixes: true,
         scaling: true,
+        rotation: WheelRotation::Compression,
     },
     Mode {
         name: "21",
@@ -40,6 +46,7 @@ const MODES: [Mode; 7] = [
         authored: false,
         fixes: true,
         scaling: true,
+        rotation: WheelRotation::Compression,
     },
     Mode {
         name: "120",
@@ -47,6 +54,7 @@ const MODES: [Mode; 7] = [
         authored: false,
         fixes: true,
         scaling: true,
+        rotation: WheelRotation::Compression,
     },
     Mode {
         name: "21-unfixed",
@@ -54,6 +62,7 @@ const MODES: [Mode; 7] = [
         authored: false,
         fixes: false,
         scaling: true,
+        rotation: WheelRotation::Compression,
     },
     Mode {
         name: "120-unfixed",
@@ -61,6 +70,7 @@ const MODES: [Mode; 7] = [
         authored: false,
         fixes: false,
         scaling: true,
+        rotation: WheelRotation::Compression,
     },
 ];
 impl Mode {
@@ -133,7 +143,8 @@ fn advance(sim: &mut Simulation, mode: Mode) {
             &[Input::NEUTRAL],
             crate::legacy_physics::Step::SOURCE
                 .with_java_bug_fixes(mode.fixes)
-                .with_experimental_scaling(mode.scaling),
+                .with_experimental_scaling(mode.scaling)
+                .with_wheel_rotation(mode.rotation),
         );
     } else {
         sim.step([Input::NEUTRAL]);
@@ -152,7 +163,8 @@ fn run_observed(
     })
 }
 fn run_snapshots(case: Case, mode: Mode, observer: impl FnMut(&Snapshot, f32)) -> Metrics {
-    let sim = rotation::simulation(mode.hz, mode.fixes, mode.scaling, case);
+    let sim =
+        rotation::simulation_with_rotation(mode.hz, mode.fixes, mode.scaling, mode.rotation, case);
     observe_simulation(sim, mode, observer)
 }
 fn observe_simulation(
@@ -392,7 +404,13 @@ fn report_selected_landing_impulse_budget() {
     );
     for (name, case) in selected() {
         for mode in MODES {
-            let mut sim = rotation::simulation(mode.hz, mode.fixes, mode.scaling, case);
+            let mut sim = rotation::simulation_with_rotation(
+                mode.hz,
+                mode.fixes,
+                mode.scaling,
+                mode.rotation,
+                case,
+            );
             let mut seen = 0_u8;
             for tick in 1..=mode.frames() {
                 let phases = contact_trace::capture(|| advance(&mut sim, mode));

@@ -21,8 +21,24 @@ pub(super) fn road() -> Track {
     .unwrap()
 }
 fn landing(hz: u32, roll: f32, speed: f32, random_seed: u64) -> Simulation {
+    landing_with_rotation(
+        hz,
+        roll,
+        speed,
+        random_seed,
+        crate::legacy_physics::WheelRotation::Compression,
+    )
+}
+fn landing_with_rotation(
+    hz: u32,
+    roll: f32,
+    speed: f32,
+    random_seed: u64,
+    rotation: crate::legacy_physics::WheelRotation,
+) -> Simulation {
     let definition = RaceDefinition::new(road(), vec![CarDefinition::tornado()], random_seed)
         .unwrap()
+        .with_wheel_rotation(rotation)
         .with_experimental_scaling(true)
         .with_tick_hz(hz)
         .unwrap();
@@ -48,43 +64,48 @@ fn landing(hz: u32, roll: f32, speed: f32, random_seed: u64) -> Simulation {
 #[test]
 #[ignore = "rough landing recovery investigation; prints contact/timer observations"]
 fn report_rough_landing_recovery() {
-    for hz in [21, 120, 240] {
-        for roll in [135.0, 180.0] {
-            for speed in [0.0, 25.0, 50.0] {
-                for seed in 0..3 {
-                    let mut sim = landing(hz, roll, speed, seed);
-                    let mut support = 0;
-                    let mut partial = 0;
-                    let mut max_clock = 0.0_f32;
-                    let mut stable = 0;
-                    let mut max_stable = 0;
-                    for _ in 0..hz * 6 {
-                        sim.step([Input::NEUTRAL]);
+    for rotation in [
+        crate::legacy_physics::WheelRotation::Compression,
+        crate::legacy_physics::WheelRotation::CompressionWithStretch,
+    ] {
+        for hz in [21, 120, 240] {
+            for roll in [135.0, 180.0] {
+                for speed in [0.0, 25.0, 50.0] {
+                    for seed in 0..3 {
+                        let mut sim = landing_with_rotation(hz, roll, speed, seed, rotation);
+                        let mut support = 0;
+                        let mut partial = 0;
+                        let mut max_clock = 0.0_f32;
+                        let mut stable = 0;
+                        let mut max_stable = 0;
+                        for _ in 0..hz * 6 {
+                            sim.step([Input::NEUTRAL]);
+                            let s = sim.snapshot();
+                            let car = &s.cars[0];
+                            support += u32::from(car.physics.wtouch);
+                            partial += u32::from(car.physics.wtouch && !car.physics.mtouch);
+                            max_clock = max_clock.max(car.integration.capsized_time);
+                            let up = crate::legacy_physics::cos(car.physics.pzy)
+                                * crate::legacy_physics::cos(car.physics.pxy);
+                            stable = if up > 0.5 && car.physics.wtouch {
+                                stable + 1
+                            } else {
+                                0
+                            };
+                            max_stable = max_stable.max(stable);
+                        }
                         let s = sim.snapshot();
                         let car = &s.cars[0];
-                        support += u32::from(car.physics.wtouch);
-                        partial += u32::from(car.physics.wtouch && !car.physics.mtouch);
-                        max_clock = max_clock.max(car.integration.capsized_time);
-                        let up = crate::legacy_physics::cos(car.physics.pzy)
-                            * crate::legacy_physics::cos(car.physics.pxy);
-                        stable = if up > 0.5 && car.physics.wtouch {
-                            stable + 1
-                        } else {
-                            0
-                        };
-                        max_stable = max_stable.max(stable);
+                        println!(
+                            "ROUGH_LAND rotation={rotation:?} hz={hz} roll={roll} speed={speed} seed={seed} stable_s={:.3} support={support} partial={partial} max_clock={max_clock:.3} final_pitch={} final_roll={} y={} z={} vy={:?}",
+                            max_stable as f32 / hz as f32,
+                            car.physics.pzy,
+                            car.physics.pxy,
+                            car.body.y,
+                            car.body.z,
+                            car.physics.scy
+                        );
                     }
-                    let s = sim.snapshot();
-                    let car = &s.cars[0];
-                    println!(
-                        "ROUGH_LAND hz={hz} roll={roll} speed={speed} seed={seed} stable_s={:.3} support={support} partial={partial} max_clock={max_clock:.3} final_pitch={} final_roll={} y={} z={} vy={:?}",
-                        max_stable as f32 / hz as f32,
-                        car.physics.pzy,
-                        car.physics.pxy,
-                        car.body.y,
-                        car.body.z,
-                        car.physics.scy
-                    );
                 }
             }
         }

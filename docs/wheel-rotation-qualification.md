@@ -1,8 +1,9 @@
 # Broader qualification of direct wheel-pair rotation
 
-**Archived interface.** Selectable wheel-pair models and their evaluation axis
-have been removed. Commands/configuration below refer to historical revisions,
-including `41a98e7`, rather than the current game.
+**Archived transverse-only experiment.** The `"motion"` model and its evaluation
+axis remain removed. The supported options are now `"compression"` and
+`"compression_with_stretch"` (the default); see [current response](stretch-response.md).
+Commands below describe the historical prototype.
 
 **Historical experiment.** This describes the transverse-only prototype from
 `cf25cd6` and its qualification at `cf62d8d`; its mode and example commands apply

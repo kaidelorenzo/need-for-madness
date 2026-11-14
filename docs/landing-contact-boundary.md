@@ -2,7 +2,10 @@
 
 This follows the [identical-state handoff study](landing-state-handoffs.md).
 It adds a focused component reproduction and an exact-duration partition report.
-Runtime physics, flags, restitution and contact rules are unchanged.
+This report explicitly selects `wheel_rotation = "compression"`. The ordinary
+game now defaults to `"compression_with_stretch"`; the table below is not a
+measurement of that default. The investigation itself changes no runtime physics,
+flags, restitution or contact rules.
 
 ## Start from independently verified Java state
 

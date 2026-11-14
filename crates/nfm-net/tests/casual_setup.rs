@@ -96,6 +96,7 @@ fn host_distributes_all_settings_and_waits_for_loaded_guests_before_udp_handoff(
 fn options() -> RaceOptions {
     RaceOptions {
         experimental_scaling: true,
+        wheel_rotation: nfm_sim::legacy_physics::WheelRotation::Compression,
         scheduled_roughness: true,
         java_bug_fixes: true,
         ambush_spots: None,

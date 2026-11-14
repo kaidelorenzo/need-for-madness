@@ -17,6 +17,7 @@
 #[derive(Clone, Copy, bevy_ecs::prelude::Resource)]
 pub(crate) struct PhysicsOptions {
     pub experimental_scaling: bool,
+    pub wheel_rotation: super::WheelRotation,
     pub scheduled_roughness: bool,
     pub java_bug_fixes: bool,
 }
@@ -24,6 +25,7 @@ impl Default for PhysicsOptions {
     fn default() -> Self {
         Self {
             experimental_scaling: true,
+            wheel_rotation: super::WheelRotation::default(),
             scheduled_roughness: true,
             java_bug_fixes: true,
         }
@@ -35,6 +37,7 @@ pub(crate) struct Step {
     /// Elapsed authored updates, not an impulse-strength multiplier.
     pub authored_dt: f32,
     pub experimental_scaling: bool,
+    pub wheel_rotation: super::WheelRotation,
     pub scheduled_roughness: bool,
     pub java_bug_fixes: bool,
 }
@@ -43,6 +46,7 @@ impl Step {
     pub const SOURCE: Self = Self {
         authored_dt: 1.0,
         experimental_scaling: false,
+        wheel_rotation: super::WheelRotation::Compression,
         scheduled_roughness: false,
         java_bug_fixes: false,
     };
@@ -58,6 +62,10 @@ impl Step {
             authored_dt: crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32,
             ..Self::SOURCE
         }
+    }
+    pub fn with_wheel_rotation(mut self, rotation: super::WheelRotation) -> Self {
+        self.wheel_rotation = rotation;
+        self
     }
     pub fn with_scheduled_roughness(mut self, enabled: bool) -> Self {
         self.scheduled_roughness = enabled;
@@ -106,6 +114,9 @@ impl<'a> MotionStep<'a> {
 
     pub fn java_bug_fixes(&self) -> bool {
         self.timing.java_bug_fixes
+    }
+    pub fn wheel_rotation(&self) -> super::WheelRotation {
+        self.timing.wheel_rotation
     }
     pub fn experimental(&self) -> bool {
         self.timing.experimental_scaling

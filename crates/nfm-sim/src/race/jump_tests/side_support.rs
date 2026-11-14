@@ -5,7 +5,27 @@ use super::{
 };
 
 fn check_edge_landing(hz: u32, roll: f32, pitch: f32, heading: f32, origin: [f32; 2]) {
-    let definition = definition().with_tick_hz(hz).unwrap();
+    check_edge_landing_with_rotation(
+        hz,
+        roll,
+        pitch,
+        heading,
+        origin,
+        crate::legacy_physics::WheelRotation::Compression,
+    );
+}
+fn check_edge_landing_with_rotation(
+    hz: u32,
+    roll: f32,
+    pitch: f32,
+    heading: f32,
+    origin: [f32; 2],
+    rotation: crate::legacy_physics::WheelRotation,
+) {
+    let definition = definition()
+        .with_tick_hz(hz)
+        .unwrap()
+        .with_wheel_rotation(rotation);
     let mut simulation = Simulation::from_definition(&definition);
     let mut initial = before_contact(&definition, roll, pitch);
     initial.cars[0].body.xz = heading;
@@ -192,4 +212,102 @@ fn stable_upright(car: &CarSnapshot) -> bool {
         && flat_ground_wheel_heights(car)
             .iter()
             .all(|height| (250.0 - height).abs() < 5.0)
+}
+
+#[test]
+#[ignore = "paired six-second recovery observations around the exact vertical degeneracy"]
+fn report_wheel_rotation_edge_recovery() {
+    use crate::legacy_physics::WheelRotation;
+    use std::fmt::Write as _;
+    let mut csv = String::from(
+        "rotation,hz,roll,pitch,heading,settled_seconds,final_roll,final_pitch,capsized,contact,accepted_recovery_buttons\n",
+    );
+    for rotation in [
+        WheelRotation::Compression,
+        WheelRotation::CompressionWithStretch,
+    ] {
+        for hz in [21, 120, 240] {
+            for angle in [85.0, 89.0, 90.0, 91.0, 95.0] {
+                for (roll, pitch) in [(angle, 0.0), (0.0, angle)] {
+                    for heading in [0.0, 37.0, 90.0] {
+                        let definition = definition()
+                            .with_tick_hz(hz)
+                            .unwrap()
+                            .with_wheel_rotation(rotation);
+                        let mut simulation = Simulation::from_definition(&definition);
+                        let mut initial = before_contact(&definition, roll, pitch);
+                        initial.cars[0].body.xz = heading;
+                        simulation.restore(&initial);
+                        let mut stable = 0;
+                        let mut settled = None;
+                        for tick in 1..=hz * 6 {
+                            simulation.step([Input::NEUTRAL]);
+                            let snapshot = simulation.snapshot();
+                            if stable_upright(&snapshot.cars[0]) {
+                                stable += 1;
+                            } else {
+                                stable = 0;
+                            }
+                            if stable >= hz / 2 {
+                                settled = Some(f64::from(tick) / f64::from(hz));
+                                break;
+                            }
+                        }
+                        let snapshot = simulation.snapshot();
+                        let car = &snapshot.cars[0];
+                        let allowed = match crate::air_control::AerialControl::for_vehicle(
+                            &car.physics,
+                            car.body.y,
+                        ) {
+                            crate::air_control::AerialControl::Recovery { allowed } => allowed,
+                            _ => 0,
+                        };
+                        writeln!(
+                            csv,
+                            "{rotation:?},{hz},{roll},{pitch},{heading},{},{},{},{},{},{allowed}",
+                            settled.map_or_else(String::new, |s| s.to_string()),
+                            car.physics.pxy,
+                            car.physics.pzy,
+                            car.physics.capsized,
+                            car.physics.wtouch
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+        }
+    }
+    std::fs::write(
+        std::env::temp_dir().join("nfm-wheel-edge-recovery.csv"),
+        csv,
+    )
+    .unwrap();
+}
+
+#[test]
+fn compression_with_stretch_exact_side_landing_recovers() {
+    for hz in [21, 120, 240] {
+        check_edge_landing_with_rotation(
+            hz,
+            90.0,
+            0.0,
+            0.0,
+            [0.0; 2],
+            crate::legacy_physics::WheelRotation::CompressionWithStretch,
+        );
+    }
+}
+
+#[test]
+fn compression_with_stretch_exact_vertical_landing_recovers() {
+    for hz in [21, 120, 240] {
+        check_edge_landing_with_rotation(
+            hz,
+            0.0,
+            90.0,
+            0.0,
+            [0.0; 2],
+            crate::legacy_physics::WheelRotation::CompressionWithStretch,
+        );
+    }
 }

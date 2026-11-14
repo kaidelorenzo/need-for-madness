@@ -54,6 +54,7 @@ fn experimental_corrections_and_noise_use_separate_scalings() {
     let timing = Step {
         authored_dt: 0.25,
         experimental_scaling: true,
+        wheel_rotation: crate::legacy_physics::WheelRotation::Compression,
         scheduled_roughness: false,
         java_bug_fixes: false,
     };

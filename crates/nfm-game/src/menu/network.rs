@@ -262,6 +262,7 @@ impl NetworkMenu {
                         .then(|| library.stages[selection.stage].key.clone()),
                     tick_hz: defaults.tick_hz,
                     experimental_scaling: defaults.experimental_scaling,
+                    wheel_rotation: defaults.wheel_rotation,
                     scheduled_roughness: defaults.scheduled_roughness,
                     ai_planning_interval_ticks: defaults.ai_planning_interval_ticks,
                     java_bug_fixes: defaults.java_bug_fixes,
@@ -349,6 +350,7 @@ impl NetworkMenu {
         options.laps = view.settings.laps;
         options.tick_hz = view.settings.tick_hz;
         options.experimental_scaling = view.settings.experimental_scaling;
+        options.wheel_rotation = view.settings.wheel_rotation;
         options.scheduled_roughness = view.settings.scheduled_roughness;
         options.ai_planning_interval_ticks = view.settings.ai_planning_interval_ticks;
         options.java_bug_fixes = view.settings.java_bug_fixes;
