@@ -1,5 +1,8 @@
 # Wi-Fi Aware
 
+Mobile nearby networking is paused at the user's request. Keep the SDK findings
+for later; current work is collisions, dense-pack traffic and delayed rebounds.
+
 - [x] Inspect public Android/Apple SDK interfaces and current Linux NAN data-path
   implementation; distinguish actual data paths from discovery-only support.
 - [x] Record platform prerequisites and integration boundaries in
@@ -48,6 +51,16 @@
   maneuver forecast, and later repeated contact remains destructive.
 - [ ] Establish a sound high-rate contact/launch adaptation from the overlap
   exposure evidence, without a fitted multiplier or arbitrary impact threshold.
+- [x] Account for every directed probe-pair transfer, lift contribution and damage
+  increment; verify observation leaves state/RNG unchanged and constant exposure
+  integrates correctly under subdivision.
+- [x] Compare campaign openings with combat goals removed while preserving the
+  same cars and remaining profile settings; deliberate attacks alone do not
+  explain the pack losses.
+- [x] Include the primary obstruction in overtaking-space checks, while retaining
+  improving oncoming escapes when full preferred clearance is unavailable.
+- [x] Reproduce the delayed second rise as a late single-corner reflection and
+  exclude a deferred reconstruction impulse with a focused active regression.
 
 See [moving car-contact evidence](car-contact-episodes.md).
 

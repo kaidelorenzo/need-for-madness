@@ -81,7 +81,20 @@ pub fn collide(
         for k in 0..4 {
             if (distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) as f32) < radius {
                 contact = true;
+                #[cfg(test)]
+                let before = [
+                    [a.scx[j], a.scy[j], a.scz[j]],
+                    [b.scx[k], b.scy[k], b.scz[k]],
+                ];
+                #[cfg(test)]
+                let damage = [a.hitmag, b.hitmag];
+                #[cfg(test)]
+                let mut transfers = 0;
                 if (a.scx[j] * cd.moment).abs() > (b.scx[k] * target_spec.moment).abs() {
+                    #[cfg(test)]
+                    {
+                        transfers |= 1;
+                    }
                     let n6 = (b.scx[k] * cd.revpush as f32).clamp(-300.0, 300.0);
                     let n7 = (a.scx[j] * cd.push as f32).clamp(-300.0, 300.0);
                     b.scx[k] += n7;
@@ -93,6 +106,10 @@ pub fn collide(
                     let _spark = rng.random() > rng.random();
                 }
                 if (a.scz[j] * cd.moment).abs() > (b.scz[k] * target_spec.moment).abs() {
+                    #[cfg(test)]
+                    {
+                        transfers |= 2;
+                    }
                     let n12 = (b.scz[k] * cd.revpush as f32).clamp(-300.0, 300.0);
                     let n13 = (a.scz[j] * cd.push as f32).clamp(-300.0, 300.0);
                     b.scz[k] += n13;
@@ -104,6 +121,19 @@ pub fn collide(
                     let _spark = rng.random() > rng.random();
                 }
                 b.scy[k] -= contact_lift;
+                #[cfg(test)]
+                super::collision_trace::record(super::collision_trace::Sample {
+                    ids,
+                    wheels: [j, k],
+                    before,
+                    after: [
+                        [a.scx[j], a.scy[j], a.scz[j]],
+                        [b.scx[k], b.scy[k], b.scz[k]],
+                    ],
+                    damage: [a.hitmag - damage[0], b.hitmag - damage[1]],
+                    transfers,
+                    lift: contact_lift,
+                });
             }
         }
     }

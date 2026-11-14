@@ -94,7 +94,7 @@ pub(super) fn apply(ctx: &Context<'_>, goal: DriveGoal, config: &Traffic, plan: 
     let Some((car, ahead, oncoming)) = conflict else {
         return;
     };
-    let Some(target) = passing_target(ctx, goal, config, plan, car, ahead) else {
+    let Some(target) = passing_target(ctx, goal, config, plan, car, ahead, oncoming) else {
         if oncoming {
             plan.limit(0.0);
         }
@@ -117,6 +117,7 @@ fn passing_target(
     plan: &Plan,
     car: &crate::ai::Observation,
     ahead: f64,
+    oncoming: bool,
 ) -> Option<[i32; 2]> {
     let (forward, target_distance) = direction(ctx.me.position, plan.target);
     let right = [-forward[1], forward[0]];
@@ -139,13 +140,13 @@ fn passing_target(
             (f64::from(destination[0]) + right[0] * offset) as i32,
             (f64::from(destination[1]) + right[1] * offset) as i32,
         ];
-        passing_lane_clear(ctx, goal, config, plan, target, car.id).then_some(target)
+        passing_lane_clear(ctx, goal, config, plan, target, oncoming.then_some(car.id))
+            .then_some(target)
     })
 }
 
-/// Screen a candidate's space against additional traffic and walls. The
-/// primary conflict retains the existing steering/evasion policy; this linear
-/// estimate does not replace it with a collision proof. Grid footprints can overlap; allow
+/// Screen a candidate's space against traffic and walls, including the car
+/// being passed. This linear estimate is not a collision proof. Grid footprints can overlap; allow
 /// paths which separate them, but never deepen that overlap to reach a lane.
 fn passing_lane_clear(
     ctx: &Context<'_>,
@@ -153,19 +154,18 @@ fn passing_lane_clear(
     config: &Traffic,
     plan: &Plan,
     target: [i32; 2],
-    primary: crate::race::PlayerId,
+    escape: Option<crate::race::PlayerId>,
 ) -> bool {
-    let (direction, distance) = direction(ctx.me.position, target);
+    let (travel, distance) = direction(ctx.me.position, target);
     let speed = f64::from(plan.speed).max(libm::hypot(
         f64::from(ctx.me.velocity[0]),
         f64::from(ctx.me.velocity[2]),
     ));
-    let velocity = [direction[0] * speed, direction[1] * speed];
+    let velocity = [travel[0] * speed, travel[1] * speed];
     let horizon = (f64::from(config.horizon_ms) * f64::from(LEGACY_UPDATES_PER_SECOND) / 1000.0)
         .min(distance / speed.max(1.0));
     let clear = ctx.cars.iter().all(|car| {
         if car.id == ctx.me.id
-            || car.id == primary
             || matches!(goal.kind, GoalKind::Combat(id) | GoalKind::Ambush(id) if id == car.id)
             || (car.position[1] - ctx.me.position[1]).abs() > 400.0
         {
@@ -182,8 +182,24 @@ fn passing_lane_clear(
         let (_, separation) = super::super::prediction::closest_approach(delta, relative, horizon);
         let clearance = f64::from(config.clearance) + f64::from(ctx.me.radius + car.radius);
         let initial = delta[0] * delta[0] + delta[1] * delta[1];
-        separation[0] * separation[0] + separation[1] * separation[1]
-            >= initial.min(clearance * clearance)
+        let gap = separation[0] * separation[0] + separation[1] * separation[1];
+        if gap >= initial.min(clearance * clearance) {
+            return true;
+        }
+        // When an oncoming impact is already inside the preferred envelope,
+        // do not replace a useful dodge with straight-line braking merely
+        // because neither side promises full clearance. Require the escape
+        // to improve the predicted miss distance over staying on this path.
+        if escape != Some(car.id) {
+            return false;
+        }
+        let (straight, _) = direction(ctx.me.position, plan.target);
+        let relative = [
+            f64::from(car.velocity[0]) - straight[0] * speed,
+            f64::from(car.velocity[2]) - straight[1] * speed,
+        ];
+        let (_, baseline) = super::super::prediction::closest_approach(delta, relative, horizon);
+        gap > baseline[0] * baseline[0] + baseline[1] * baseline[1]
     });
     clear
         && ctx
@@ -195,6 +211,9 @@ fn passing_lane_clear(
             )
             .is_none()
 }
+
+#[cfg(test)]
+mod tests;
 
 /// Do not merge sideways into a parallel car while our footprints overlap
 /// along the road. Keeping a lane is cheaper and safer than dodging around

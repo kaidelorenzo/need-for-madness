@@ -3,6 +3,8 @@
 mod adaptation;
 mod chassis;
 mod collision;
+#[cfg(test)]
+pub(crate) mod collision_trace;
 mod damage;
 mod impacts;
 mod wheel_rotation;

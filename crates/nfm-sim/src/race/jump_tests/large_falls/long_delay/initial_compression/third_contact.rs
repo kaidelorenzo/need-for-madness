@@ -169,6 +169,60 @@ fn third_reflection_reverses_the_mean_while_the_pending_channel_stays_downward()
     );
 }
 
+#[test]
+fn late_second_rise_is_the_pending_corner_reflection_not_a_deferred_body_impulse() {
+    // Reproduce the current Compression model's known manifestation, not a
+    // desired cross-rate outcome. Revisit this control if that model changes.
+    let mut sim = high_fall();
+    let mut seen = 0_u8;
+    let mut third = None;
+    let mut falling_again = false;
+    for tick in 1..=240 {
+        let (phases, _) = observe(&mut sim, false, true, true);
+        let incoming = phase(&phases, "collision");
+        let projected = phase(&phases, "projected");
+        let rebuilt = phase(&phases, "reconstructed");
+        let reflected = mask(&phases);
+        seen |= reflected;
+        if seen == 0b1110 && third.is_none() {
+            assert!(mean(incoming.velocity) > 0.0 && mean(projected.velocity) < 0.0);
+            third = Some(tick);
+        } else if let Some(third) = third {
+            falling_again |= mean(incoming.velocity) > 0.0;
+            if reflected == 1 {
+                assert!(
+                    falling_again,
+                    "trace the return from the earlier, smaller rise"
+                );
+                assert!(
+                    tick - third > 12,
+                    "reproduce the visibly delayed second rise at 120 Hz"
+                );
+                assert!(
+                    incoming.points[1][0] > 245.0,
+                    "the pending corner actually reaches the floor band"
+                );
+                assert!(incoming.velocity[0] > 0.0 && projected.velocity[0] < 0.0);
+                assert!(mean(incoming.velocity) > 0.0 && mean(projected.velocity) < 0.0);
+                assert_eq!(&incoming.velocity[1..], &projected.velocity[1..]);
+                let mean_impulse = mean(projected.velocity) - mean(incoming.velocity);
+                let corner_impulse = (projected.velocity[0] - incoming.velocity[0]) / 4.0;
+                assert!((mean_impulse - corner_impulse).abs() < 0.001);
+                assert_eq!(
+                    projected.velocity, rebuilt.velocity,
+                    "reconstruction adds no kick"
+                );
+                return;
+            }
+            assert_eq!(
+                incoming.velocity, projected.velocity,
+                "no intermediate contact impulse"
+            );
+        }
+    }
+    panic!("saved high fall must reproduce the late single-corner reflection");
+}
+
 fn anchor_points(car: &CarSnapshot) -> [[f32; 4]; 3] {
     contact_trace::capture(|| {
         contact_trace::record(

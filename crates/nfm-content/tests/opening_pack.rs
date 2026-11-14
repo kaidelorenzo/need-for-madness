@@ -3,6 +3,89 @@ use nfm_content::{RaceOptions, campaign::Edition};
 use nfm_sim::{input::Input, race::Simulation, roster::PlayerCount};
 
 #[test]
+#[ignore = "separate deliberate combat from pack navigation with the same campaign cars"]
+fn report_opening_combat_ablation() {
+    use nfm_sim::ai::config::Goal;
+    for stage in [21, 22] {
+        for seed in [0, 1, 2] {
+            let options = Edition::Nfm2
+                .race(
+                    Edition::Nfm2.index(stage).unwrap(),
+                    "2000tornados",
+                    &RaceOptions {
+                        seed,
+                        ..RaceOptions::default()
+                    },
+                )
+                .unwrap();
+            let loaded = options.load(PlayerCount::new(1).unwrap()).unwrap();
+            for hz in [21, 120] {
+                for combat in [true, false] {
+                    let mut definition = loaded.as_ref().clone().with_tick_hz(hz).unwrap();
+                    if !combat {
+                        let profiles = definition
+                            .ai_profiles()
+                            .iter()
+                            .map(|profile| {
+                                let mut profile = profile.as_ref().clone();
+                                profile.goals.retain(|goal| {
+                                    !matches!(goal, Goal::Combat(_) | Goal::Ambush(_))
+                                });
+                                profile
+                            })
+                            .collect::<Vec<_>>();
+                        definition = definition.with_ai_profiles(&profiles).unwrap();
+                    }
+                    let mut sim = Simulation::from_definition(&definition);
+                    let mut deaths = [0; 4];
+                    let mut first = None;
+                    let mut peak_damage = (0, 0, 0);
+                    let mut previous = sim.snapshot();
+                    for tick in 0..hz * 4 {
+                        sim.step([Input::from_bits(Input::UP).unwrap()]);
+                        let current = sim.snapshot();
+                        for (id, (before, after)) in
+                            previous.cars.iter().zip(&current.cars).enumerate()
+                        {
+                            let damage = after.physics.hitmag - before.physics.hitmag;
+                            if damage > peak_damage.0 {
+                                peak_damage = (damage, tick, id);
+                            }
+                            if before.progress.eliminated_at.is_none()
+                                && after.progress.eliminated_at.is_some()
+                                && first.is_none()
+                            {
+                                first = Some((
+                                    tick,
+                                    id,
+                                    before.ai.as_ref().and_then(nfm_sim::ai::AiState::goal),
+                                ));
+                            }
+                        }
+                        if (tick + 1).is_multiple_of(hz) {
+                            deaths[(tick / hz) as usize] = current
+                                .cars
+                                .iter()
+                                .filter(|c| c.progress.eliminated_at.is_some())
+                                .count();
+                        }
+                        previous = current;
+                    }
+                    let damage = previous
+                        .cars
+                        .iter()
+                        .map(|c| c.physics.hitmag)
+                        .collect::<Vec<_>>();
+                    println!(
+                        "COMBAT_ABLATION stage={stage} seed={seed} hz={hz} combat={combat} deaths={deaths:?} first={first:?} peak_damage_tick_slot={peak_damage:?} damage={damage:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 #[ignore = "short first-contact trace for the saved Masheen opening failures"]
 fn report_masheen_opening_contacts() {
     for (stage, seed) in [(21, 1), (22, 0)] {

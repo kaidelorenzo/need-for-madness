@@ -2,6 +2,7 @@
 use super::*;
 use crate::{definition::RaceDefinition, legacy_physics::Step};
 use bevy_ecs::system::RunSystemOnce;
+mod exposure;
 
 fn attacker(slot: usize) -> Arc<CarDefinition> {
     let source = match slot {

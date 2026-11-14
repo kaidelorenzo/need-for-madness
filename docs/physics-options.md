@@ -2,7 +2,7 @@
 
 The existing horizontal-contact capture adaptation remains under
 `experimental_scaling`. Both `experimental_scaling` and `java_bug_fixes` default
-to true. Race agreement is v95 and the wire protocol is 144. Agreement includes
+to true. Race agreement is v96 and the wire protocol is 144. Agreement includes
 collision-credit rule v1 and the optional `wheel_rotation` choice.
 The default `"compression"` keeps existing handling. `"compression_with_stretch"`
 [extends negative compression](stretch-response.md) without replacing the
