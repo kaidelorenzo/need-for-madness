@@ -1,5 +1,10 @@
 # Extending negative compression
 
+**Archived experiment, removed from the game.** The implementation, selectable
+race/lobby/server option and dedicated demo/evaluation files have been removed.
+This document records historical work, not supported configuration. Commit
+`41a98e7` retains the demo and its original reproduction commands.
+
 `[race] wheel_rotation = "compression_with_stretch"` keeps the existing
 compression response and extends only its negative domain. The default remains
 `"compression"`. This supersedes the transverse-only `"motion"` experiment;

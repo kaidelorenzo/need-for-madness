@@ -989,11 +989,11 @@ defects; it remains separate from these adaptations. Unsupported fitting,
 grip-budget and weak-turn replacements stay removed. See the
 [physics option audit](docs/physics-options.md) for ownership and evidence. Set both flags to false for ordinary configured-rate
 comparisons. Physics choices are shared with multiplayer peers.
-An opt-in `[race] wheel_rotation = "compression_with_stretch"` extends only the
-negative-compression domain, retaining the existing compressive response. See the
-[stretch-response study](docs/stretch-response.md) for the calculation, tests and
-remaining gameplay regressions. The default stays `"compression"`; keep it for
-source comparisons.
+Java handling mechanics remain the baseline, including unusual contact behavior.
+A source reproduction establishes origin; it does not by itself justify a change.
+Adaptations need a demonstrated timestep problem, while deliberate handling
+changes require an explicit gameplay decision. Speculative alternatives belong
+in temporary experiments, not supported race settings.
 The [floor-rebuild repair](docs/floor-rebuild-repair.md) corrects physical position
 without adding a bounce impulse; ramp takeoff differences remain under investigation.
 

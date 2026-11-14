@@ -210,10 +210,10 @@ against the pinned source and verifies the existing fixtures without rewriting
 them. The descriptive exposure/combat reports and three existing landing/clock
 reports were also executed; they are not counted as gameplay acceptance tests.
 
-## Separating-contact repair, v97
+## Separating-contact proposal (withdrawn)
 
-The subsequent [independent Java reproduction and repair](separating-car-contact.md)
-identify a source defect behind repeated impacts. The source comparison now
-qualifies 370 phase observations. The repair remains separate from the optional
-[free-motion stretch correction](stretch-response.md); neither result establishes
-that every high-rate launch or delayed rebound is resolved.
+The [independent reproduction](separating-car-contact.md) adds 80 source phase
+observations, bringing the source comparison to 370. It establishes origin,
+not that this handling should change. The proposed guard and optional stretch
+model were removed after policy review. Native behavior and the reproduction
+remain; previous v97 improvement measurements are historical.

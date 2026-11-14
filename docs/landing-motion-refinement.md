@@ -1,5 +1,9 @@
 # Direct wheel-pair rotation experiment
 
+**Archived interface.** Selectable wheel-pair models have been removed. The
+configuration and prototype below are historical; use commit `41a98e7` for the
+experiment rather than adding a permanent product option.
+
 **Historical experiment.** This describes the transverse-only prototype from
 `cf25cd6` and its qualification at `cf62d8d`; its mode and example commands apply
 to those revisions. The current option retains compression and

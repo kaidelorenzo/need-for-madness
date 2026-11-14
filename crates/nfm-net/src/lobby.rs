@@ -37,7 +37,6 @@ pub struct Settings {
     /// Shared slow-loop period; omitted targets approximately 20 Hz.
     pub ai_planning_interval_ticks: Option<u16>,
     pub experimental_scaling: bool,
-    pub wheel_rotation: nfm_sim::legacy_physics::WheelRotation,
     pub scheduled_roughness: bool,
     pub java_bug_fixes: bool,
     pub capacity: PlayerCount,
@@ -52,7 +51,6 @@ impl Default for Settings {
             tick_hz: nfm_sim::race::TICK_HZ,
             ai_planning_interval_ticks: None,
             experimental_scaling: true,
-            wheel_rotation: nfm_sim::legacy_physics::WheelRotation::Compression,
             scheduled_roughness: true,
             java_bug_fixes: true,
             capacity: PlayerCount::new(7).expect("valid default"),
@@ -71,8 +69,7 @@ impl Settings {
             ));
         }
         if view.kind == Kind::Authoritative
-            && (self.wheel_rotation != view.settings.wheel_rotation
-                || self.experimental_scaling != view.settings.experimental_scaling
+            && (self.experimental_scaling != view.settings.experimental_scaling
                 || self.scheduled_roughness != view.settings.scheduled_roughness
                 || self.java_bug_fixes != view.settings.java_bug_fixes)
         {

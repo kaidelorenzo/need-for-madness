@@ -7,8 +7,6 @@ mod collision;
 pub(crate) mod collision_trace;
 mod damage;
 mod impacts;
-mod wheel_rotation;
-pub use wheel_rotation::WheelRotation;
 mod movement;
 mod random;
 mod rates;

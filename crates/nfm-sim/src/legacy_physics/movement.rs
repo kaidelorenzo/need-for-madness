@@ -1241,7 +1241,6 @@ impl Mad {
             start: free_start_points,
             geometric: geometric_projection,
             java_bug_fixes: step.java_bug_fixes(),
-            wheel_rotation: step.wheel_rotation(),
         };
         #[cfg(test)]
         if step.experimental() {
@@ -1256,9 +1255,7 @@ impl Mad {
                 dt,
                 alignment_frame,
             )
-        } else if step.java_bug_fixes()
-            || step.wheel_rotation() == super::WheelRotation::CompressionWithStretch
-        {
+        } else if step.java_bug_fixes() {
             chassis::corrected_source_alignment(
                 body.geometry,
                 self.scy,

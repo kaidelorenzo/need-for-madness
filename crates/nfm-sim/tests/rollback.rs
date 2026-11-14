@@ -193,26 +193,3 @@ fn experimental_scaling_replays_every_tick_and_is_distinct_from_baseline() {
         );
     }
 }
-
-#[test]
-fn wheel_pair_motion_replays_every_tick_at_each_rate() {
-    use nfm_sim::{definition::RaceDefinition, legacy_physics::WheelRotation, roster::PlayerCount};
-    for hz in [21, 120, 240] {
-        let base = RaceDefinition::practice(PlayerCount::new(2).unwrap())
-            .with_tick_hz(hz)
-            .unwrap();
-        assert_eq!(base.wheel_rotation(), WheelRotation::Compression);
-        let definition = base
-            .clone()
-            .with_wheel_rotation(WheelRotation::CompressionWithStretch);
-        assert_ne!(base.fingerprint(), definition.fingerprint());
-        let mut reference = Simulation::from_definition(&definition);
-        let mut replay = SyncTest::new(Simulation::from_definition(&definition)).unwrap();
-        for frame in 0..hz * 4 {
-            reference.step(controls(frame));
-            replay.step(controls(frame)).unwrap();
-            assert_eq!(reference.snapshot(), replay.snapshot());
-        }
-        assert!(replay.state.rollbacks > 0);
-    }
-}

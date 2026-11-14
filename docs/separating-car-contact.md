@@ -1,5 +1,11 @@
 # Separating car-contact transfers
 
+**Archived repair proposal, withdrawn.** Java's separating-contact exchange is
+preserved, including with `java_bug_fixes` enabled. The native reproduction
+remains, but physical implausibility and lower casualty counts do not establish
+that the mechanic should change. The guard described below is historical;
+commit `41a98e7` retains it for comparison.
+
 ## Independent reproduction
 
 Original `Mad.colide` chooses momentum transfers by absolute wheel momentum.

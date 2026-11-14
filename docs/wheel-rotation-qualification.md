@@ -1,5 +1,9 @@
 # Broader qualification of direct wheel-pair rotation
 
+**Archived interface.** Selectable wheel-pair models and their evaluation axis
+have been removed. Commands/configuration below refer to historical revisions,
+including `41a98e7`, rather than the current game.
+
 **Historical experiment.** This describes the transverse-only prototype from
 `cf25cd6` and its qualification at `cf62d8d`; its mode and example commands apply
 to those revisions. The current option retains compression and

@@ -25,22 +25,16 @@ fn separating_centers_do_not_hide_an_individual_closing_corner() {
         sim.world.run_system_once(collide).unwrap();
     });
     assert!(
-        samples
-            .iter()
-            .any(|s| s.ids == [0, 1] && s.wheels[0] == 3 && s.transfers != 0),
+        samples.iter().any(|s| s.ids == [0, 1]
+            && s.wheels[0] == 3
+            && s.transfers != 0
+            && s.pair_separation < 0.0),
         "a closing corner must still transfer momentum when the mean motion separates"
-    );
-    assert!(
-        samples
-            .iter()
-            .filter(|s| s.transfers != 0)
-            .all(|s| s.pair_separation <= 0.0),
-        "only the incoming closing pairs can apply a new impact"
     );
 }
 
 #[test]
-fn approach_guard_keeps_the_complete_first_impact_and_separating_contact_lift() {
+fn closing_contact_and_sustained_lift_retain_source_strength() {
     for slot in [0, 12, 13, 14, 15] {
         let mut source = fixture(slot, Step::SOURCE, true);
         let mut fixed = fixture(slot, Step::SOURCE.with_java_bug_fixes(true), true);
@@ -116,7 +110,7 @@ fn separating_contact_replays_through_full_motion_and_rollback() {
 }
 
 #[test]
-fn separating_contact_cannot_pull_the_centers_back_together_or_add_impact_damage() {
+fn separating_contact_preserves_the_independently_reproduced_java_exchange() {
     for hz in [21, 120, 240] {
         for fixes in [false, true] {
             let timing = Step::at(hz)
@@ -132,38 +126,26 @@ fn separating_contact_cannot_pull_the_centers_back_together_or_add_impact_damage
             assert!(before.cars[1].physics.scz[0] - before.cars[0].physics.scz[0] > 0.0);
             sim.world.run_system_once(collide).unwrap();
             let after = sim.snapshot();
-            if fixes {
-                for (a, b) in before.cars.iter().zip(&after.cars) {
-                    assert_eq!(
-                        a.physics.scz, b.physics.scz,
-                        "a separating car needs no new horizontal impact"
-                    );
-                    assert_eq!(a.physics.hitmag, b.physics.hitmag);
-                }
-            } else {
-                // The independently generated Java fixture confirms this
-                // exact first-call reversal, not merely a high-rate mismatch.
-                let speed = |id: usize| after.cars[id].physics.scz.iter().sum::<f32>() / 4.0;
-                assert!(
-                    speed(1) - speed(0) < 0.0,
-                    "source response pulls the cars together"
-                );
-                assert_eq!(
-                    [after.cars[0].physics.hitmag, after.cars[1].physics.hitmag],
-                    [5073, 6157]
-                );
-            }
+
+            // The independently generated Java fixture confirms this
+            // exact first-call reversal, not merely a high-rate mismatch.
+            let speed = |id: usize| after.cars[id].physics.scz.iter().sum::<f32>() / 4.0;
+            assert!(
+                speed(1) - speed(0) < 0.0,
+                "source response pulls the cars together"
+            );
+            assert_eq!(
+                [after.cars[0].physics.hitmag, after.cars[1].physics.hitmag],
+                [5073, 6157]
+            );
+
             sim.world.run_system_once(drive).unwrap();
             let moved = sim.snapshot();
             let initial_gap = before.cars[1].body.z - before.cars[0].body.z;
             let moved_gap = moved.cars[1].body.z - moved.cars[0].body.z;
             assert!(
-                if fixes {
-                    moved_gap > initial_gap
-                } else {
-                    moved_gap < initial_gap
-                },
-                "{hz} Hz fixes={fixes}: actual car travel must expose the original reversal, {initial_gap} -> {moved_gap}"
+                moved_gap < initial_gap,
+                "{hz} Hz fixes={fixes}: actual car travel must expose the native response, {initial_gap} -> {moved_gap}"
             );
         }
     }

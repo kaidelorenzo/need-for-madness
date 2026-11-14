@@ -282,8 +282,6 @@ pub struct RaceOptions {
     pub ai_planning_interval_ticks: Option<u16>,
     /// Shared timestep adaptations; enabled by default, independently of Java bug fixes.
     pub experimental_scaling: bool,
-    /// Optional wheel-pair rotation model; independent of Java repairs.
-    pub wheel_rotation: nfm_sim::legacy_physics::WheelRotation,
     /// Whole roughness bursts at the authored cadence; enabled by default.
     pub scheduled_roughness: bool,
     /// Source behavior repairs, including candidates; see docs/physics-options.md.
@@ -312,7 +310,6 @@ impl Default for RaceOptions {
             tick_hz: nfm_sim::race::TICK_HZ,
             ai_planning_interval_ticks: None,
             experimental_scaling: true,
-            wheel_rotation: nfm_sim::legacy_physics::WheelRotation::Compression,
             scheduled_roughness: true,
             java_bug_fixes: true,
             laps: None,
@@ -458,7 +455,6 @@ impl RaceOptions {
                 .with_tick_hz(self.tick_hz)?
                 .with_ai_planning_interval(self.ai_planning_interval_ticks)?
                 .with_experimental_scaling(self.experimental_scaling)
-                .with_wheel_rotation(self.wheel_rotation)
                 .with_scheduled_roughness(self.scheduled_roughness)
                 .with_java_bug_fixes(self.java_bug_fixes)
                 .with_bots(usize::from(self.bots))?

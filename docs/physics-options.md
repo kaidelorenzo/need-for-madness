@@ -2,17 +2,22 @@
 
 The existing horizontal-contact capture adaptation remains under
 `experimental_scaling`. Both `experimental_scaling` and `java_bug_fixes` default
-to true. Race agreement is v97 and the wire protocol is 144. Agreement includes
-collision-credit rule v1 and the optional `wheel_rotation` choice.
-The default `"compression"` keeps existing handling. `"compression_with_stretch"`
-[extends negative compression](stretch-response.md) without replacing the
-nonnegative response. The earlier transverse-only `"motion"` option is removed.
-This remains an intentional alternative, separate from source fixes and scaling.
+to true. Race agreement is v98 and the wire protocol is 145. Agreement includes
+collision-credit rule v1. Wheel-pair rotation uses the source compression model
+and its existing timestep adaptations. The speculative stretch option and its
+configuration/network plumbing have been removed; there is no compatibility alias.
 See the [contact-skin study](contact-skin-clock.md) and
 [current work plan](current-work-plan.md) for evidence and open observations.
 
 ## Rules
 
+- Preserve Java handling unless a demonstrated timestep-dependent problem needs
+  adaptation or an intentional gameplay change is explicitly requested. Physical
+  plausibility and closer endpoint metrics alone do not authorize replacements.
+- Reproducing behavior in Java establishes its origin, not that it is a defect.
+  The separating-contact exchange is preserved; its proposed guard was withdrawn.
+- Speculative handling alternatives belong in temporary experiments or explicit
+  demo builds, not permanent selectable race features.
 - The base port follows Java's source structure, with deterministic math,
   fractional live coordinates and obvious elapsed-time conversions. A porting
   mistake is corrected directly: the source behavior is the baseline.
@@ -47,8 +52,8 @@ decision rule.
 | Wall geometry, whole-patch projection, pressure/impact separation and mean rebound | Java bug fixes | `WallMotionRunner` reproduces Java's separating-velocity, radius exception and inward-mean defects. The replacement policy still needs gameplay qualification; source failure evidence does not prove every detail of the replacement |
 | Down-release guard and integrated air-control bounds | Java bug fixes | `BehaviorPolicyRunner` reproduces the wrong-component guard, release overshoot and growth overshoot in original Java. Bounds use existing source limits |
 | Equal-mass/equal-momentum collision tie-break | Java bug fixes | `BehaviorPolicyRunner` reproduces neither car acquiring dominance. Stable player ID is our explicit repair policy; determinism alone did not require changing Java's already deterministic no-response result |
+| Separating car-contact transfers | Source behavior preserved | The native fixture establishes the exchange; the withdrawn approach guard is not part of `java_bug_fixes` |
 | Reverse-travel angle roundoff | Java bug fixes | `CarContactEpisodeRunner` reproduces an out-of-range cosine narrowing to a forward heading. Clamp only under this flag; unmodified source comparisons preserve Java’s finite zero result |
-| Separating car-contact transfers | Java bug fixes | `car_contact_separating.csv` reproduces already-separating cars being pulled back together and damaged. Check each pair's incoming horizontal channels along the center line, frozen at call entry. Retain closing corners, source transfer strength, overlap attribution and sustained lift |
 | Five-unit horizontal contact skin | Base / experimental adaptation | Source retains original capture. Experimental contact preserves the spatial band but excludes exterior departing probes, so smaller outward steps accumulate. Penetration, resting/approaching capture and impulse magnitude remain unchanged. This is justified by subdivision, not classified as a Java defect |
 | Historical whole-car support latch | Base | Original lifetime retained. The qualified per-wheel grip guard prevents unsupported-channel correction without prematurely clearing this latch |
 | Full shared-plane orientation fit | Removed | Native evidence establishes rebuild overlap, not a need for an orientation replacement. Keep the focused floor-clearance repair |

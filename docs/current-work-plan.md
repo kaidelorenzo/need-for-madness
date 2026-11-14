@@ -1,3 +1,23 @@
+# Physics policy and current cleanup
+
+- [x] Preserve Java's separating-contact exchange; remove the approach guard.
+- [x] Remove the speculative stretch implementation, race/lobby/server setting,
+  protocol field and dedicated evaluation/demo configuration.
+- [x] Retain independent native contact fixtures and source/rate diagnostics.
+- [ ] Continue investigating rate-dependent manifestations without treating
+  unusual native mechanics or physically implausible results as automatic bugs.
+
+Speculative handling models belong in temporary experiments or explicit demo
+builds, not permanent optional product features. Source changes need a concrete
+timestep problem or an explicit gameplay decision. This supersedes the earlier
+experiment/repair recommendations below.
+
+Validation: 747 simulation/content/tool tests and 108 networking/server tests
+pass. The game and all its test targets compile; strict Clippy passes across
+sim/content/net/server/game/tools. The pinned Java oracle verifies the retained
+fixtures, including the separating-contact episodes. Race agreement is v98 and
+wire protocol 145 after removing the setting; no compatibility path is retained.
+
 # Wi-Fi Aware
 
 Mobile nearby networking is paused at the user's request. Keep the SDK findings
@@ -45,10 +65,9 @@ for later; current work is collisions, dense-pack traffic and delayed rebounds.
   Garden-grid health or head-on evasion tests; bound queries by the traffic horizon.
 - [x] Recheck cached combat eligibility every tick using its owning profile slot;
   test stale frozen plans, repeated goal configurations and snapshot replay.
-- [ ] Continue dense Masheen opening-pack work. The separating-transfer repair
-  reduces saved four-second casualties from 15 to 3 at 21 Hz and 10 to 4 at
-  120 Hz. No saved 21 Hz case loses a car in the first two seconds; two of six
-  120 Hz cases still do. These small fixed controls do not qualify all traffic.
+- [ ] Continue dense Masheen opening-pack work. Improvements observed with the
+  withdrawn separating-transfer guard are historical results, not the current
+  behavior or sufficient justification for replacing the native exchange.
 - [ ] Establish a sound high-rate contact/launch adaptation from the overlap
   exposure evidence, without a fitted multiplier or arbitrary impact threshold.
 - [x] Account for every directed probe-pair transfer, lift contribution and damage
@@ -61,14 +80,11 @@ for later; current work is collisions, dense-pack traffic and delayed rebounds.
   improving oncoming escapes when full preferred clearance is unavailable.
 - [x] Reproduce the delayed second rise as a late single-corner reflection and
   exclude a deferred reconstruction impulse with a focused active regression.
-- [x] Independently reproduce separating car contact in original Java, qualify
-  80 additional phase observations, and gate the minimal transfer guard under
-  `java_bug_fixes`. Preserve closing-impact snapshots, lift and collision credit.
-- [x] Isolate projection-only angular amplification in the optional stretch
-  response. Use free relative motion there; retain the source compression domain.
-- [x] Qualify the optional change with the full landing matrix, rough-road and
-  edge recoveries, and saved delayed-rebound controls. Keep it optional: low-rate
-  slope alarms and broader handling questions remain.
+- [x] Independently reproduce separating car contact and retain 80 additional
+  native phase observations. Withdraw the proposed guard and preserve the source
+  behavior; evidence of origin does not establish an unwanted mechanic.
+- [x] Investigate stretch, then remove it from maintained product code.
+  Historical measurements remain available in source control and archived docs.
 
 See [moving car-contact evidence](car-contact-episodes.md).
 

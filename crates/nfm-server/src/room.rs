@@ -377,7 +377,6 @@ impl HostedRoom {
             let humans = view.players()?;
             let options = Manifest::decode(&bytes, humans)?.local_options()?;
             if options.tick_hz != view.settings.tick_hz
-                || options.wheel_rotation != view.settings.wheel_rotation
                 || options.experimental_scaling != view.settings.experimental_scaling
                 || options.scheduled_roughness != view.settings.scheduled_roughness
                 || options.ai_planning_interval_ticks != view.settings.ai_planning_interval_ticks
@@ -444,7 +443,7 @@ mod tests {
             false,
         )
         .unwrap();
-        let address = lobby.host_addr();
+        let address = lobby.host_addr().socket().unwrap();
         let room = RoomHandle::spawn(1, 1, address, lobby, MatchConfig::default()).unwrap();
         drop(room);
         nfm_runtime::block_on(async {

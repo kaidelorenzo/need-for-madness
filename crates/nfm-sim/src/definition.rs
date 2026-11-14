@@ -27,7 +27,6 @@ pub struct RaceDefinition {
     tick_hz: u32,
     ai_planning_interval_ticks: Option<u16>,
     experimental_scaling: bool,
-    wheel_rotation: crate::legacy_physics::WheelRotation,
     scheduled_roughness: bool,
     java_bug_fixes: bool,
     fingerprint: [u8; 32],
@@ -59,7 +58,6 @@ impl RaceDefinition {
             tick_hz: crate::race::TICK_HZ,
             ai_planning_interval_ticks: None,
             experimental_scaling: true,
-            wheel_rotation: crate::legacy_physics::WheelRotation::Compression,
             scheduled_roughness: true,
             java_bug_fixes: true,
             fingerprint: [0; 32],
@@ -252,17 +250,6 @@ impl RaceDefinition {
     pub fn experimental_scaling(&self) -> bool {
         self.experimental_scaling
     }
-    /// Optional wheel-pair rotation model; compression remains the default.
-    #[must_use]
-    pub fn with_wheel_rotation(mut self, rotation: crate::legacy_physics::WheelRotation) -> Self {
-        self.wheel_rotation = rotation;
-        self.fingerprint = self.hash();
-        self
-    }
-    #[must_use]
-    pub fn wheel_rotation(&self) -> crate::legacy_physics::WheelRotation {
-        self.wheel_rotation
-    }
     /// Authored-cadence roughness bursts; enabled by default, independent of timestep scaling.
     #[must_use]
     pub fn with_scheduled_roughness(mut self, enabled: bool) -> Self {
@@ -337,7 +324,7 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v97");
+        hash.bytes(b"NFM race content v98");
         hash.bytes(b"collision credit v1");
         hash.bytes(b"physical navigation surfaces v1");
         self.hash_drivers(&mut hash);
@@ -345,10 +332,6 @@ impl RaceDefinition {
         hash.bytes(&self.tick_hz.to_le_bytes());
         hash.bytes(&self.ai_planning_interval_ticks().to_le_bytes());
         hash.int(i64::from(self.experimental_scaling));
-        hash.int(match self.wheel_rotation {
-            crate::legacy_physics::WheelRotation::Compression => 0,
-            crate::legacy_physics::WheelRotation::CompressionWithStretch => 1,
-        });
         hash.int(i64::from(self.scheduled_roughness));
         hash.int(i64::from(self.java_bug_fixes));
         let track = &self.track;
