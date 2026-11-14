@@ -42,6 +42,30 @@ failures; the real-track checks protect the integration. A failing broad race
 should lead to a saved state or focused scenario, rather than a track-specific
 steering exception or a relaxed finish budget.
 
+## Banking an earned refill
+
+The Lead Oxide stage-1 check locates an airborne pending reward sufficient for
+strict max-power overflow on the return leg, then requires the actual award and
+countdown. It runs the ordinary game from the grid and compares every tick with
+rollback at 21 and 120 Hz. The original five-second landing budget starts at
+the actual takeoff, not when the pending reward becomes sufficient. An ended
+stunt without the award fails immediately; a later jump cannot rescue the test.
+
+This replaces an obsolete assumption that update 252 is airborne. The current
+21 Hz run is still on the ramp then, departs at 254, earns a sufficient pending
+award at 265 and banks it at 314 without damage. The former failure was in the
+test setup, before it reached the banking decision. No AI or award logic was
+changed to preserve that old timestamp.
+
+```sh
+cargo test -p nfm-content --test ai_diagnostics an_earned_refill
+cargo test -p nfm-content --test ai_diagnostics report_earned_refill_timeline -- --ignored
+```
+
+The optional low-rate trace writes `nfm-earned-refill.csv` and
+`nfm-earned-refill-states.txt` under the system temporary directory. These retain
+pending reward, controls, landing state, actual power/countdown and race progress.
+
 ## Full-physics prediction checks
 
 [Motion prediction](ai-prediction.md) describes branch isolation and current

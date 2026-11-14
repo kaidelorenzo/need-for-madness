@@ -1,3 +1,20 @@
+# Earned-refill banking qualification
+
+- [x] Trace the actual Lead Oxide stage-1 flights, pending rewards and source
+  awards before changing the stunt controller.
+- [x] Confirm that the old failure occurs at a stale update-252 takeoff assertion;
+  the actual second jump earns at 265 and banks at 314 in the 21 Hz run.
+- [x] Locate the earned reward by airborne state and return-leg progress, retain
+  the original five-second budget from actual takeoff, and reject a discarded
+  stunt rather than allowing another jump to satisfy the test.
+- [x] Check both 21 and 120 Hz with complete per-tick rollback comparison.
+- [ ] Investigate the separate usable-jump power-maintenance failure.
+
+The focused banking test passes at both rates. The broad content AI diagnostics
+now report 37 passes, one power-maintenance failure and 58 ignored diagnostics.
+No AI, physics, award, default, race agreement or protocol behavior changes.
+See [the banking workflow](ai-testing.md#banking-an-earned-refill).
+
 # Moving low-power repair approach
 
 - [x] Reproduce the failing 120 Hz, 40-power, speed-160 repair run-up and trace

@@ -174,30 +174,61 @@ fn report_low_rate_power_flights() {
 
 #[test]
 fn an_earned_refill_is_landed_instead_of_starting_a_partial_navigation_roll() {
-    let def = definition(1, "leadoxide", 21);
+    for hz in [21, 120] {
+        assert_second_leg_refill(hz);
+    }
+}
+
+fn assert_second_leg_refill(hz: u32) {
+    let def = definition(1, "leadoxide", hz);
     let mut sim = Simulation::from_definition(&def);
     let mut replay = nfm_sim::rollback::SyncTest::new(Simulation::from_definition(&def)).unwrap();
-    for _ in 0..252 {
+    let mut earned = None;
+    let mut takeoff = None;
+    // Find the actual earned reward on the return leg. Earlier physics changes
+    // can legitimately move takeoff by a few ticks; a fixed timestamp does not
+    // establish that this test has reached its banking decision.
+    for _ in 0..hz * 20 {
         sim.step([Input::NEUTRAL]);
         replay.step([Input::NEUTRAL]).unwrap();
+        let snapshot = sim.snapshot();
+        assert_eq!(snapshot, replay.snapshot());
+        let car = &snapshot.cars[1];
+        if car.progress.completed_laps > 0 {
+            break;
+        }
+        if car.progress.next_checkpoint == 1 && !car.physics.wtouch && !car.physics.mtouch {
+            takeoff.get_or_insert(snapshot.frame);
+            if car.physics.power + car.physics.stunt_progress().pending_power() > 98.0 {
+                earned = Some(snapshot);
+                break;
+            }
+        }
     }
-    let launch = sim.snapshot();
-    assert_eq!(launch, replay.snapshot());
-    assert!(!launch.cars[1].physics.wtouch && !launch.cars[1].physics.mtouch);
+    let earned = earned.expect("earn a max-power refill while airborne on the second leg");
+    // Keep the original five-second landing budget from actual takeoff,
+    // rather than granting another five seconds after earning the reward.
+    let remaining = (hz * 5)
+        .checked_sub(earned.frame - takeoff.unwrap())
+        .expect("earn the refill within the original flight budget");
     let mut awarded = false;
-    for tick in 0..21 * 5 {
+    for tick in 0..remaining {
         sim.step([Input::NEUTRAL]);
         replay.step([Input::NEUTRAL]).unwrap();
         let snapshot = sim.snapshot();
         assert_eq!(snapshot, replay.snapshot(), "second jump tick={tick}");
         let car = &snapshot.cars[1];
-        if car.physics.xtpower > launch.cars[1].physics.xtpower {
+        if car.physics.xtpower > earned.cars[1].physics.xtpower {
             assert_eq!(car.physics.power, 98.0);
-            assert_eq!(car.physics.hitmag, launch.cars[1].physics.hitmag);
+            assert_eq!(car.physics.hitmag, earned.cars[1].physics.hitmag);
             assert!(!car.physics.capsized);
             awarded = true;
             break;
         }
+        assert!(
+            car.physics.stunt_progress().pending,
+            "the earned stunt ended without banking; a later jump cannot satisfy this check"
+        );
     }
     assert!(
         awarded,
@@ -388,4 +419,65 @@ fn report_power_exposure_by_leg() {
             previous = sim.snapshot();
         }
     }
+}
+
+#[test]
+#[ignore = "trace actual flight starts, pending refill and banked max-power awards"]
+fn report_earned_refill_timeline() {
+    use std::fmt::Write;
+    let hz = 21;
+    let def = definition(1, "leadoxide", hz);
+    let mut sim = Simulation::from_definition(&def);
+    let mut csv = String::from(
+        "tick,x,y,z,pitch,roll,power,reserve,pending,grounded,trcnt,input,controller,damage,next_checkpoint,lap\n",
+    );
+    let mut states = String::new();
+    let mut previous = (true, false, 0);
+    for tick in 1..=hz * 35 {
+        sim.step([Input::NEUTRAL]);
+        let state = sim.snapshot();
+        let c = &state.cars[1];
+        let p = &c.physics;
+        let ai = c.ai.as_ref().unwrap();
+        let pending = p.stunt_progress().pending_power();
+        let grounded = p.wtouch || p.mtouch;
+        let full = p.power + pending >= 98.0;
+        writeln!(
+            csv,
+            "{tick},{},{},{},{},{},{},{},{pending},{grounded},{},{},{:?},{},{},{}",
+            c.body.x,
+            c.body.y,
+            c.body.z,
+            p.pzy,
+            p.pxy,
+            p.power,
+            p.xtpower,
+            p.trcnt,
+            sim.last_inputs()[1].bits(),
+            ai.controller(),
+            p.hitmag,
+            c.progress.next_checkpoint,
+            c.progress.completed_laps
+        )
+        .unwrap();
+        let now = (grounded, full, p.xtpower);
+        if grounded != previous.0 || full != previous.1 || p.xtpower > previous.2 {
+            writeln!(
+                states,
+                "tick={tick} pos={:?} power={} pending={pending} reserve={} input={} {ai:?}",
+                c.world_pose().position,
+                p.power,
+                p.xtpower,
+                sim.last_inputs()[1].bits()
+            )
+            .unwrap();
+        }
+        previous = now;
+    }
+    std::fs::write(std::env::temp_dir().join("nfm-earned-refill.csv"), csv).unwrap();
+    std::fs::write(
+        std::env::temp_dir().join("nfm-earned-refill-states.txt"),
+        states,
+    )
+    .unwrap();
 }
