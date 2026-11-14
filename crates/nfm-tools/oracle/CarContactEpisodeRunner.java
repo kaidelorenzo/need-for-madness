@@ -15,6 +15,7 @@ class CarContactEpisodeRunner {
  }
  public static void main(String[] args) throws Exception {
   boolean deformation=args.length>1;
+  boolean separating=args.length>2;
   int[] slots={0,12,13,14,15};
   String[] names={"2000tornados","audir8","masheen","radicalone","drmonster"};
   for(int scenario=0;scenario<slots.length;scenario++) {
@@ -45,7 +46,7 @@ class CarContactEpisodeRunner {
      body.p=faces.toArray(new Plane[0]);body.npl=body.p.length;
     }
     Mad car=new Mad(new CarDefine(),medium,new Record(),xt,i);car.cn=i==0?slot:0;
-    car.speed=i==0?120:-45;java.util.Arrays.fill(car.scz,car.speed);
+    car.speed=(i==0?120:-45)*(separating?-1:1);java.util.Arrays.fill(car.scz,car.speed);
     float distances=0;for(int k=0;k<4;k++)distances+=(float)Math.sqrt(body.keyz[k]*body.keyz[k]+body.keyx[k]*body.keyx[k]);
     car.forca=distances/10000.0f*(float)(car.cd.bounce[car.cn]-0.3);cars[i]=car;
    }

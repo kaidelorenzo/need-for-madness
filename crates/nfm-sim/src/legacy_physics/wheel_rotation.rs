@@ -54,6 +54,9 @@ fn stretch_turn(start: [f64; 3], target: [f64; 3], axis: [f64; 3]) -> f64 {
 
 /// Extend only the part of the compression curve outside its original domain.
 /// Keep positive/zero compression and the original weak unequal-channel minimum.
+/// `target` is the freely predicted edge, before positional contact projection:
+/// clipping a probe is not extra relative channel motion. The existing source
+/// compression/contact response remains responsible for that projection.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "The bounded f64 turn returns to source f32 storage"
@@ -354,6 +357,37 @@ mod tests {
             preserved > 0 && extended > 0,
             "exercise both compression and extension"
         );
+    }
+
+    #[test]
+    fn projection_only_stretch_does_not_create_additional_angular_motion() {
+        use crate::legacy_physics::chassis;
+        for elapsed in [1.0, 0.173, 0.087] {
+            let mut f = flat(37.0);
+            f.free_velocity = [20.0; 4];
+            f.geometric[1][0] -= 200.0;
+            let mut free = f.start;
+            for y in &mut free[1] {
+                *y += 20.0 * elapsed;
+            }
+            let mut projected = free;
+            projected[1][0] = f.geometric[1][0];
+            let outgoing = [-20.0, 20.0, 20.0, 20.0];
+            let baseline =
+                chassis::experimental_alignment(GEOMETRY, outgoing, free, projected, elapsed, f);
+            let ordinary =
+                chassis::corrected_source_alignment(GEOMETRY, outgoing, free, projected, f);
+            f.wheel_rotation = WheelRotation::CompressionWithStretch;
+            assert_eq!(
+                baseline,
+                chassis::experimental_alignment(GEOMETRY, outgoing, free, projected, elapsed, f),
+                "positional projection did not add relative free-wheel motion"
+            );
+            assert_eq!(
+                ordinary,
+                chassis::corrected_source_alignment(GEOMETRY, outgoing, free, projected, f)
+            );
+        }
     }
 
     #[test]

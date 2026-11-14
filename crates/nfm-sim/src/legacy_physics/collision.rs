@@ -77,10 +77,25 @@ pub fn collide(
     let n3 = ((dz * dz + dx * dx) / 16.0) as i32;
     // Multiplayer collision envelope and multiplier from the original engine.
     let radius = n3.wrapping_add(28000) as f32 * (target_spec.comprad + cd.comprad);
+    #[cfg(test)]
+    let center_separation =
+        (other.x - body.x) * relative(b.scx, a.scx) + (other.z - body.z) * relative(b.scz, a.scz);
+    // Original absolute-momentum eligibility can pull already-separating cars
+    // back together and repeatedly damage them. CarContactEpisodeRunner's
+    // separating mode independently reproduces this in unmodified Java.
+    // Freeze incoming wheel channels for this directed call, preserving the
+    // source iteration within each closing impact. A rotating corner can still
+    // approach even when the centers separate; do not classify it by the mean.
+    // Physical contact attribution and sustained lift remain independent.
+    let incoming = [a.scx, a.scz, b.scx, b.scz];
+    let delta = [other.x - body.x, other.z - body.z];
     for j in 0..4 {
         for k in 0..4 {
             if (distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) as f32) < radius {
                 contact = true;
+                let pair_separation = delta[0] * (incoming[2][k] - incoming[0][j])
+                    + delta[1] * (incoming[3][k] - incoming[1][j]);
+                let separating = timing.java_bug_fixes && pair_separation > 0.0;
                 #[cfg(test)]
                 let before = [
                     [a.scx[j], a.scy[j], a.scz[j]],
@@ -90,7 +105,9 @@ pub fn collide(
                 let damage = [a.hitmag, b.hitmag];
                 #[cfg(test)]
                 let mut transfers = 0;
-                if (a.scx[j] * cd.moment).abs() > (b.scx[k] * target_spec.moment).abs() {
+                if !separating
+                    && (a.scx[j] * cd.moment).abs() > (b.scx[k] * target_spec.moment).abs()
+                {
                     #[cfg(test)]
                     {
                         transfers |= 1;
@@ -105,7 +122,9 @@ pub fn collide(
                     b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
                     let _spark = rng.random() > rng.random();
                 }
-                if (a.scz[j] * cd.moment).abs() > (b.scz[k] * target_spec.moment).abs() {
+                if !separating
+                    && (a.scz[j] * cd.moment).abs() > (b.scz[k] * target_spec.moment).abs()
+                {
                     #[cfg(test)]
                     {
                         transfers |= 2;
@@ -133,6 +152,8 @@ pub fn collide(
                     damage: [a.hitmag - damage[0], b.hitmag - damage[1]],
                     transfers,
                     lift: contact_lift,
+                    center_separation,
+                    pair_separation,
                 });
             }
         }

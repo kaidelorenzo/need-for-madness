@@ -10,6 +10,9 @@ pub(crate) struct Sample {
     pub damage: [i32; 2],
     pub transfers: u8,
     pub lift: f32,
+    /// Positive means the horizontal center distance was growing at call entry.
+    pub center_separation: f32,
+    pub pair_separation: f32,
 }
 
 thread_local! {

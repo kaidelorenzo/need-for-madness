@@ -289,6 +289,10 @@ fn verify_car_contact_episodes(temp: &Path, root: &Path, write: bool, models: &s
     for (name, arguments) in [
         ("car_contact_episode", vec![models]),
         ("car_contact_damage", vec![models, "damage"]),
+        (
+            "car_contact_separating",
+            vec![models, "damage", "separating"],
+        ),
     ] {
         verify_case(
             temp,

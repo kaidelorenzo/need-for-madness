@@ -45,10 +45,10 @@ for later; current work is collisions, dense-pack traffic and delayed rebounds.
   Garden-grid health or head-on evasion tests; bound queries by the traffic horizon.
 - [x] Recheck cached combat eligibility every tick using its owning profile slot;
   test stale frozen plans, repeated goal configurations and snapshot replay.
-- [ ] Resolve dense Masheen opening-pack traffic. First-two-second casualty
-  cases at 120 Hz improve from 5/6 to 2/6. Stage 22 seed 2 at 21 Hz still loses
-  five cars by two seconds. Passing-space checks are not a complete multi-car
-  maneuver forecast, and later repeated contact remains destructive.
+- [ ] Continue dense Masheen opening-pack work. The separating-transfer repair
+  reduces saved four-second casualties from 15 to 3 at 21 Hz and 10 to 4 at
+  120 Hz. No saved 21 Hz case loses a car in the first two seconds; two of six
+  120 Hz cases still do. These small fixed controls do not qualify all traffic.
 - [ ] Establish a sound high-rate contact/launch adaptation from the overlap
   exposure evidence, without a fitted multiplier or arbitrary impact threshold.
 - [x] Account for every directed probe-pair transfer, lift contribution and damage
@@ -61,6 +61,14 @@ for later; current work is collisions, dense-pack traffic and delayed rebounds.
   improving oncoming escapes when full preferred clearance is unavailable.
 - [x] Reproduce the delayed second rise as a late single-corner reflection and
   exclude a deferred reconstruction impulse with a focused active regression.
+- [x] Independently reproduce separating car contact in original Java, qualify
+  80 additional phase observations, and gate the minimal transfer guard under
+  `java_bug_fixes`. Preserve closing-impact snapshots, lift and collision credit.
+- [x] Isolate projection-only angular amplification in the optional stretch
+  response. Use free relative motion there; retain the source compression domain.
+- [x] Qualify the optional change with the full landing matrix, rough-road and
+  edge recoveries, and saved delayed-rebound controls. Keep it optional: low-rate
+  slope alarms and broader handling questions remain.
 
 See [moving car-contact evidence](car-contact-episodes.md).
 

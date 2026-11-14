@@ -4,7 +4,7 @@
 compression response and extends only its negative domain. The default remains
 `"compression"`. This supersedes the transverse-only `"motion"` experiment;
 that value is removed rather than retained as a compatibility mode. Race
-agreement is v92 and wire protocol is 142.
+agreement is v97 and wire protocol is 144.
 
 ```sh
 cargo run --release -p nfm-game -- examples/races/compression-stretch.toml
@@ -19,7 +19,7 @@ strongest-pair arbitration:
    guard, minimum response, enabled direction repair and timestep adaptation.
 2. Keep it unchanged when the raw compression scalar is nonnegative.
 3. When the scalar is negative, calculate a signed turn from the transverse
-   movement beyond the pair's original rigid length. Use it only if stronger
+   free movement beyond the pair's original rigid length. Use it only if stronger
    than the existing minimum.
    Otherwise retain the original response.
 
@@ -31,7 +31,7 @@ Zero, including negative zero, stays on the existing response.
 
 The geometric part must not count an earlier compressed portion of the same
 predictor. Let `d = r' − r`, where `r` is the initial rigid edge and `r'` is the
-corrected endpoint. Solve `|r + f d|² = |r|²`:
+free predictor before contact projection. Solve `|r + f d|² = |r|²`:
 
 - If `2 r·d + d·d <= 0`, the endpoint has not passed the original length, so
   there is no stretching contribution.
@@ -54,6 +54,15 @@ measured **all** transverse travel. A component reproduction exposed a finite
 jump when a predictor contracted, crossed alignment and only just exceeded its
 original length. Restricting the measurement to the stretched portion removes
 that double counting. No tolerance, angle cap or fitted gain is involved.
+
+The subsequent implementation also included contact projection in the added
+stretch turn. A component reproduction exposes the problem: uniform incoming
+wheel motion plus one positional correction produces about 47.7° on both axes
+instead of the existing one-degree minimum, although that predictor had no
+relative free motion. The current response uses
+the free edge for its added turn. The existing source compression/contact rule
+still handles projection; this correction changes only the optional response.
+It is an extension error, not a newly claimed Java defect.
 
 This is not a sum of two angular corrections applied everywhere. In the source
 formula the negative domain has no compression angle, only the weak minimum.
@@ -92,8 +101,8 @@ reversals to one. These observations use neutral controls and Tornado Shark:
 
 | Case | Compression | Compression with stretch |
 | --- | --- | --- |
-| 75 cm start: final initial reflection after first contact | 408 ms | 133 ms |
-| 75 cm start: recorded centroid rise | 0.53 m | 3.13 m |
+| 75 cm start: final initial reflection after first contact | 408 ms | 125 ms |
+| 75 cm start: recorded centroid rise | 0.53 m | 3.21 m |
 | 20 m start: final initial reflection after first contact | 550 ms | 92 ms |
 | 20 m start: recorded centroid rise | 1.79 m | 8.00 m |
 
@@ -103,13 +112,46 @@ metric uses the centroid at the first upward mean-channel sample as its origin;
 the plot instead uses the lowest centroid in its displayed window. These zeros
 can differ in a multi-rise response.
 
-![Paired trajectories](stretch-response-comparison.svg)
+The [earlier paired trajectories](stretch-response-comparison.svg) show the
+preceding corrected-endpoint version. They have not been regenerated for the
+free-motion correction.
 
 Physical pitch is unwrapped in this plot so a 360° representation wrap does not
 look like an instantaneous turn. The extension retains substantial rotation;
 a closer height does not establish equal handling.
 
-## Broader qualification
+## Current free-motion qualification, 2026-11-14
+
+Both models recover in 90/90 exact-side/nose edge controls. Both also regain
+at least half a second of supported upright driving in all 54 six-second
+rough-road cases (three rates, two inverted poses, three speeds and three seeds).
+In particular, the earlier 135° / speed-50 / seed-0 rough-road failure at 240 Hz
+now recovers with the optional response.
+
+The full 9,024-case landing/ramp matrix was rerun for each Rust response; the
+[paired summary](measurements/stretch-free-motion-2026-11-14.csv) retains both versions.
+Every Java, ordinary and default-compression row is identical before and after
+this optional correction. All optional rows remain finite and all 384 authored
+ramp controls still record landing. The optional response has 30 motion alarms
+at 21 Hz versus 21 previously, and none at 60/120/240 Hz. Removing projection
+amplification does not solve the entire low-rate slope interaction; these alarms
+remain available for diagnosis rather than being hidden with an angle cap.
+
+Saved high-rate combined falls retain one rise instead of two; the current
+timing and height observations are in the table above. These specific controls
+do not establish that every ghost-bounce report is fixed. The default remains
+`compression`; the source compression domain and restitution were not replaced.
+
+Eight additional twenty-second pack controls (stages 7/17, seed 0, 21/120 Hz,
+both responses) agree through complete GGRS snapshot replay. Neither response
+completes a lap inside that short window, and neither loses a car. These are
+replay qualifications, not evidence of better AI pace.
+
+## Earlier corrected-endpoint qualification
+
+The results below predate the free-motion separation and the independently
+qualified separating-car transfer repair. They remain historical observations,
+not a measurement of the current optional response.
 
 The existing sim/content suite was run with the new option temporarily selected
 by the three normal default constructors, then those defaults were restored.

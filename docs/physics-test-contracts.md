@@ -181,11 +181,13 @@ The following additional source observations are independently pinned:
 | Air-control guard and bounds | `BehaviorPolicyRunner` / `behavior_policy.csv` | Down release can test Up momentum, release can cross its stopping bound, and growth can overshoot the existing maximum. |
 | Exact collision tie-break | `BehaviorPolicyRunner` / `behavior_policy.csv` | Identical momentum/mass can leave both directed collision passes without a dominant car. |
 | Reverse-travel angle roundoff | `CarContactEpisodeRunner` / `car_contact_episode.csv` (Masheen, update 4) | Float squaring produces a cosine of about -1.0000000082. Java narrows `acos(NaN)` to zero while moving backward; the independent clamp repair returns 180 degrees. |
+| Separating car-contact transfers | `CarContactEpisodeRunner` separating mode / `car_contact_separating.csv` | Masheen/Tornado start moving apart at relative speed +165. Original `Mad.colide` reverses this to −187.5 and adds 5,073/6,157 damage in one call. Source comparisons retain the defect; the repair suppresses transfers for an opening pair without scaling the first impact or sustained lift. |
 
-Other policies under that flag remain **candidate repairs**, including shared
-support fitting and bounded speed handoff. Their classification and limitations
-are explicit in the [option audit](physics-options.md). Do not infer an
-independently reproduced Java defect merely from flag membership.
+Independent evidence establishes a source defect; it does not prove every detail
+of a replacement policy or qualify all gameplay. Classification and limitations
+are explicit in the [option audit](physics-options.md). The old shared-support
+fitting and saved grip-budget replacements are no longer retained. Do not infer
+an independently reproduced Java defect merely from flag membership.
 
 These runners use the pinned Java movement or collision function. Traced cases also check
 that observations leave the uninstrumented result unchanged. The original

@@ -3,6 +3,7 @@ use super::*;
 use crate::{definition::RaceDefinition, legacy_physics::Step};
 use bevy_ecs::system::RunSystemOnce;
 mod exposure;
+mod separation;
 
 fn attacker(slot: usize) -> Arc<CarDefinition> {
     let source = match slot {
@@ -84,14 +85,22 @@ fn state_values(sim: &Simulation) -> Vec<f32> {
     reason = "Exact source arithmetic, allowing equivalent signed zeros, is the fixture contract"
 )]
 fn moving_car_contact_phases_match_java_at_the_source_step() {
-    for (csv, deformation, expected_rows) in [
+    for (csv, deformation, separating, expected_rows) in [
         (
             include_str!("../../tests/fixtures/car_contact_episode.csv"),
+            false,
             false,
             210,
         ),
         (
             include_str!("../../tests/fixtures/car_contact_damage.csv"),
+            true,
+            false,
+            80,
+        ),
+        (
+            include_str!("../../tests/fixtures/car_contact_separating.csv"),
+            true,
             true,
             80,
         ),
@@ -106,6 +115,13 @@ fn moving_car_contact_phases_match_java_at_the_source_step() {
             let phase = values[2].parse::<u8>().unwrap();
             if tick == 0 && phase == 0 {
                 sim = fixture(slot, Step::SOURCE, deformation);
+                if separating {
+                    for entity in sim.entities.iter().copied() {
+                        let mut p = sim.world.get_mut::<VehiclePhysics>(entity).unwrap();
+                        p.speed = -p.speed;
+                        p.scz = p.scz.map(|v| -v);
+                    }
+                }
             }
             if phase == 0 {
                 for entity in &sim.entities {

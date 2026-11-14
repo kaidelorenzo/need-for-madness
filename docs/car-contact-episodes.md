@@ -209,3 +209,11 @@ Clippy passes for both crates, all targets/features. The Java oracle was rerun
 against the pinned source and verifies the existing fixtures without rewriting
 them. The descriptive exposure/combat reports and three existing landing/clock
 reports were also executed; they are not counted as gameplay acceptance tests.
+
+## Separating-contact repair, v97
+
+The subsequent [independent Java reproduction and repair](separating-car-contact.md)
+identify a source defect behind repeated impacts. The source comparison now
+qualifies 370 phase observations. The repair remains separate from the optional
+[free-motion stretch correction](stretch-response.md); neither result establishes
+that every high-rate launch or delayed rebound is resolved.

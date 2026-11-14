@@ -1,0 +1,17 @@
+response,family,hz,cases,finite,motion_alarms,recovery_observed
+projected,authored-ramp,120,96,96,0,74
+projected,authored-ramp,21,96,96,2,69
+projected,authored-ramp,240,96,96,0,56
+projected,authored-ramp,60,96,96,0,76
+projected,controlled,120,2160,2160,0,1077
+projected,controlled,21,2160,2160,19,1093
+projected,controlled,240,2160,2160,0,1058
+projected,controlled,60,2160,2160,0,1075
+free,authored-ramp,120,96,96,0,80
+free,authored-ramp,21,96,96,4,55
+free,authored-ramp,240,96,96,0,73
+free,authored-ramp,60,96,96,0,75
+free,controlled,120,2160,2160,0,1089
+free,controlled,21,2160,2160,26,1087
+free,controlled,240,2160,2160,0,1097
+free,controlled,60,2160,2160,0,1085

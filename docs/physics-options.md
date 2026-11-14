@@ -2,7 +2,7 @@
 
 The existing horizontal-contact capture adaptation remains under
 `experimental_scaling`. Both `experimental_scaling` and `java_bug_fixes` default
-to true. Race agreement is v96 and the wire protocol is 144. Agreement includes
+to true. Race agreement is v97 and the wire protocol is 144. Agreement includes
 collision-credit rule v1 and the optional `wheel_rotation` choice.
 The default `"compression"` keeps existing handling. `"compression_with_stretch"`
 [extends negative compression](stretch-response.md) without replacing the
@@ -48,6 +48,7 @@ decision rule.
 | Down-release guard and integrated air-control bounds | Java bug fixes | `BehaviorPolicyRunner` reproduces the wrong-component guard, release overshoot and growth overshoot in original Java. Bounds use existing source limits |
 | Equal-mass/equal-momentum collision tie-break | Java bug fixes | `BehaviorPolicyRunner` reproduces neither car acquiring dominance. Stable player ID is our explicit repair policy; determinism alone did not require changing Java's already deterministic no-response result |
 | Reverse-travel angle roundoff | Java bug fixes | `CarContactEpisodeRunner` reproduces an out-of-range cosine narrowing to a forward heading. Clamp only under this flag; unmodified source comparisons preserve Java’s finite zero result |
+| Separating car-contact transfers | Java bug fixes | `car_contact_separating.csv` reproduces already-separating cars being pulled back together and damaged. Check each pair's incoming horizontal channels along the center line, frozen at call entry. Retain closing corners, source transfer strength, overlap attribution and sustained lift |
 | Five-unit horizontal contact skin | Base / experimental adaptation | Source retains original capture. Experimental contact preserves the spatial band but excludes exterior departing probes, so smaller outward steps accumulate. Penetration, resting/approaching capture and impulse magnitude remain unchanged. This is justified by subdivision, not classified as a Java defect |
 | Historical whole-car support latch | Base | Original lifetime retained. The qualified per-wheel grip guard prevents unsupported-channel correction without prematurely clearing this latch |
 | Full shared-plane orientation fit | Removed | Native evidence establishes rebuild overlap, not a need for an orientation replacement. Keep the focused floor-clearance repair |

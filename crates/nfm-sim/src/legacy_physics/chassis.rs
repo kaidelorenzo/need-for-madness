@@ -349,7 +349,7 @@ pub(super) fn experimental_alignment(
                 source,
                 combined_shortening,
                 edge(frame.start),
-                edge(corrected),
+                edge(free),
                 axes[axis],
                 frame.signs[axis],
             )
@@ -566,7 +566,7 @@ pub(super) fn corrected_source_alignment(
                 *candidate,
                 shortening,
                 edge(frame.start),
-                corrected_edge,
+                free_edge,
                 axes[axis],
                 frame.signs[axis],
             );
