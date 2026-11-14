@@ -93,6 +93,10 @@ now overturns before the boundary, and a stage-26 Tornado low-rate motion alarm
 remains. Neither check is ignored or weakened. The separate content AI suite
 has not been rerun in this investigation.
 
+The [stage-26 approach follow-up](stage26-touchdown-approach.md) independently
+reproduces the large final turn in Java and separates it from the preceding
+model-dependent flight. That investigation introduces no further physics change.
+
 ```sh
 cargo test -p nfm-sim --all-features --lib ramp_entry
 cargo test -p nfm-sim --all-features --lib contact_can_remove_free_stretch

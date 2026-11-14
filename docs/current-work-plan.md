@@ -1,3 +1,28 @@
+# Stage-26 touchdown approach qualification
+
+- [x] Trace both independent full-track approaches and compare each stretch
+  update with a compression continuation from the same saved state.
+- [x] Share the recovered flat-road snapshot to separate first-jump history
+  from second-ramp behavior; both modes match through takeoff in this case.
+- [x] Attribute the subsequent additional rotation to free flight, with unchanged
+  wheel channels and no contact projection on the first differing update.
+- [x] Reproduce the near-vertical grouped-contact turn independently in original
+  Java and compare all 28 phase observations against the Rust source path.
+- [x] Retiming of the identical pre-touchdown snapshot shows smaller increments
+  at higher rates, rather than an increasing high-rate instantaneous turn.
+- [ ] Playtest the selected stretch response's passive airborne rotation.
+
+See [the stage-26 approach findings](stage26-touchdown-approach.md). No runtime
+physics, default, option, agreement version or alarm threshold changes. The
+existing broad alarm stays visible; this case does not establish a Java bug
+or another missing time conversion. AI repair follow-ups remain open.
+
+Validation: both active focused tests and both optional diagnostic reports pass.
+The fresh pinned Java oracle verifies the new fixture and all existing fixtures;
+existing fixture contents are unchanged. Strict all-target/all-feature Clippy
+for sim/content/tools, formatting and whitespace checks pass. No claim is made
+that the previously documented broader gameplay failures have all been resolved.
+
 # Stretch response and ramp projection
 
 - [x] Reproduce the low-rate Tornado ramp overturn and compare both response

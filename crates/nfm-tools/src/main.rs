@@ -308,6 +308,10 @@ fn verify_landing_phases(temp: &Path, root: &Path, write: bool, model_path: &str
     for (name, parameters) in [
         ("landing_high_fall_steps", vec!["220", "282", "63"]),
         (
+            "landing_vertical_touchdown_steps",
+            vec!["272", "210", "4", "0", "-91", "37", "0", "1", "-4.5"],
+        ),
+        (
             "landing_floor_projection_steps",
             vec!["100", "0", "6", "-30", "0", "20"],
         ),
