@@ -1,6 +1,7 @@
 //! Resume identical dynamic states; rate changes cannot alter the preceding impacts.
 use super::*;
 use contact_trace::Sample;
+mod contact_boundary;
 
 const FALL: Case = Case {
     mesh: false,

@@ -525,6 +525,27 @@ See [third-contact findings](initial-landing-compression.md#third-contact-throug
 The long pending response is traced; runtime physics and default options remain
 unchanged, and the player's exact incident still lacks an input recording.
 
+## Saved landing contact boundary
+
+- [x] Restore the independently Java-verified post-second-update state and
+  partition exactly one authored interval, without rounded-rate comparisons.
+- [x] Solve the pending probe's skin-entry time and isolate the first contact
+  classification before pair rotation or body reconstruction.
+- [x] Check that Java's kick-then-drift gravity and the adapted predictor give
+  the same first-contact grouping across the tested partitions.
+- [x] Reproduce late contact with only two subdivisions: approximately 385 ms
+  versus 48 ms for the native update. Large high-rate turns are not required.
+- [ ] Justify any further contact adaptation from source mechanics; these
+  observations establish timestep sensitivity, not another missing multiplier
+  or an independently demonstrated Java defect.
+
+See [the contact-boundary findings](landing-contact-boundary.md). No runtime
+physics, option or supported experimental model is added.
+
+Validation: 607 simulation unit/integration tests pass, as do the targeted
+partition test/report, strict all-target/all-feature simulation Clippy, formatting
+and the fresh pinned Java oracle. The reference fixtures are unchanged.
+
 ## Free-compression clock factorization
 
 - [x] Derive A−B*h from the saved post-impact state and reproduce the curve's

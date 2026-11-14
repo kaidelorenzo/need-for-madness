@@ -1,5 +1,10 @@
 # Late-corner rebound from an identical saved state
 
+The [contact-boundary follow-up](landing-contact-boundary.md) isolates the first
+divergence with exact-duration subdivisions: only two half-updates are enough
+to miss the native update's remaining-wheel contact, independently of the
+gravity integration convention. It introduces no runtime physics change.
+
 The combined-angle late contact is reproducible after removing differences in
 initial impact grouping. It is a timestep-dependent consequence of temporary
 probe rebuilding, rather than an identified omitted time multiplier. No runtime
