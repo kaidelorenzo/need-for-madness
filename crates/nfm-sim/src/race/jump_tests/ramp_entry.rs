@@ -6,6 +6,7 @@ mod landing_pose_tests;
 mod landing_report;
 mod playtest_report;
 mod prediction;
+mod stretch;
 mod takeoff_baselines;
 
 fn ramp_track(id: usize) -> Track {

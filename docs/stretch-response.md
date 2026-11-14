@@ -11,7 +11,10 @@ below are not a claim that all remaining issues are resolved.
 compression response and extends only its negative domain. The default is now
 `"compression_with_stretch"`. This supersedes the transverse-only `"motion"` experiment;
 that value is removed rather than retained as a compatibility mode. Race
-agreement is v99 and wire protocol is 146.
+agreement is v100 and wire protocol is 146. The
+[contact-projection follow-up](stretch-contact-projection.md) restricts the
+additional free turn when contact removes its underlying movement. The historical
+measurements below precede that correction.
 
 ```sh
 cargo run --release -p nfm-game -- examples/races/compression-stretch.toml

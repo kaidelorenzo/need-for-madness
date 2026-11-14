@@ -1,3 +1,22 @@
+# Stretch response and ramp projection
+
+- [x] Reproduce the low-rate Tornado ramp overturn and compare both response
+  choices from identical snapshots on every update.
+- [x] Add a failing real-car test for positive free stretch applied after ramp
+  projection removes that movement; retain the original failure evidence.
+- [x] Restrict the additional turn to contact-surviving transverse movement.
+  Do not create contact-driven stretch, alter compression or add fitted limits.
+- [x] Check the full ramp-entry matrix, components, saved-ramp rollback,
+  recorded late rebounds, simulation suite, Clippy and pinned Java oracle.
+- [x] Separate the near-vertical Nimi source compression/snap from the added
+  negative-compression response; make no unsupported Java-bug claim.
+- [ ] Investigate the remaining AI repair and low-rate whole-track failures.
+
+See [the ramp-projection findings](stretch-contact-projection.md) for the direct
+reproduction, correction and mixed broader qualification. The default remains
+`compression_with_stretch`, and `compression` remains available for comparison.
+Race agreement is v100, wire protocol 146. No additional flag is introduced.
+
 # Default negative-compression playtest
 
 - [x] Restore the earlier compression-with-stretch implementation, including

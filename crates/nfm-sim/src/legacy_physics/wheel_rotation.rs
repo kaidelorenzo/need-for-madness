@@ -55,7 +55,8 @@ fn stretch_turn(start: [f64; 3], target: [f64; 3], axis: [f64; 3]) -> f64 {
 /// Extend only the part of the compression curve outside its original domain.
 /// Keep positive/zero compression and the original weak unequal-channel minimum.
 /// `target` is the freely predicted edge, before positional contact projection:
-/// clipping a probe is not extra relative channel motion. The existing source
+/// clipping a probe is not extra relative channel motion. `projected` may only
+/// restrict the free response, never create or increase it. The existing source
 /// compression/contact response remains responsible for that projection.
 #[expect(
     clippy::cast_possible_truncation,
@@ -66,13 +67,21 @@ pub(super) fn stretch_response(
     shortening: f64,
     start: [f64; 3],
     target: [f64; 3],
+    projected: [f64; 3],
     axis: [f64; 3],
     sign: f32,
 ) -> f32 {
     if shortening >= 0.0 {
         return source;
     }
-    let motion = stretch_turn(start, target, axis) as f32 * sign;
+    let free_turn = stretch_turn(start, target, axis);
+    // Projection can remove predicted relative travel. Retain only the part
+    // of the free turn that points toward the actual constrained edge.
+    // Contact cannot create a stretch turn or amplify one; the source
+    // compression response still owns positional contact correction.
+    let projected_turn = edge_turn(start, projected, axis);
+    let retained = free_turn.clamp(projected_turn.min(0.0), projected_turn.max(0.0));
+    let motion = retained as f32 * sign;
     if motion.abs() > source.abs() {
         motion
     } else {
@@ -396,13 +405,27 @@ mod tests {
         let axis = [0.0, 0.0, 1.0];
         for source in [-1.0_f32, -0.173, 0.173, 1.0] {
             for shortening in [-1.0, -0.000_001, -0.0, 0.0, 0.000_001, 0.5] {
-                let result =
-                    stretch_response(source, shortening, start, [400.0, 0.0, 0.0], axis, 1.0);
+                let result = stretch_response(
+                    source,
+                    shortening,
+                    start,
+                    [400.0, 0.0, 0.0],
+                    [400.0, 0.0, 0.0],
+                    axis,
+                    1.0,
+                );
                 assert_eq!(source.to_bits(), result.to_bits());
             }
             for shortening in [-0.0, 0.0, 0.000_001, 0.5] {
-                let result =
-                    stretch_response(source, shortening, start, [200.0, 100.0, 0.0], axis, 1.0);
+                let result = stretch_response(
+                    source,
+                    shortening,
+                    start,
+                    [200.0, 100.0, 0.0],
+                    [200.0, 100.0, 0.0],
+                    axis,
+                    1.0,
+                );
                 assert_eq!(source.to_bits(), result.to_bits());
             }
         }
@@ -440,6 +463,36 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn contact_can_remove_free_stretch_but_cannot_create_or_amplify_it() {
+        let start = [200.0, 0.0, 0.0];
+        let axis = [0.0, 0.0, 1.0];
+        for direction in [-1.0, 1.0] {
+            let free = [200.0, 100.0 * direction, 0.0];
+            // No contact, partial removal, complete blocking, reversal, and
+            // projection that would invent more rotation than free travel.
+            for remaining in [-50.0_f64, 0.0, 50.0, 100.0, 200.0] {
+                let projected = [200.0, remaining * direction, 0.0];
+                let source = if direction > 0.0 { -1.0_f32 } else { 1.0 };
+                let actual = stretch_response(source, -0.25, start, free, projected, axis, 1.0);
+                let geometric =
+                    libm::atan(remaining.clamp(0.0, 100.0) / 200.0).to_degrees() * direction;
+                let expected = if geometric.abs() > 1.0 {
+                    geometric
+                } else {
+                    -direction
+                };
+                assert!((f64::from(actual) - expected).abs() < 1e-5);
+            }
+            // A contact-generated inclination is not a free stretch turn.
+            let pure_axial = [400.0, 0.0, 0.0];
+            assert_eq!(
+                stretch_response(1.0, -1.0, start, pure_axial, free, axis, 1.0),
+                1.0
+            );
+        }
+    }
+
     #[test]
     fn stretched_free_pairs_use_actual_travel_without_a_second_time_multiplier() {
         use crate::legacy_physics::chassis;
@@ -489,7 +542,7 @@ mod tests {
             let contribution = stretch_turn(start, target, axis).abs();
             assert!(contribution < previous);
             previous = contribution;
-            let response = stretch_response(-1.0, -excess, start, target, axis, 1.0);
+            let response = stretch_response(-1.0, -excess, start, target, target, axis, 1.0);
             if excess <= 0.01 {
                 assert!(
                     (f64::from(response) + 1.0).abs() < 1e-6,
