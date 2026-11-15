@@ -193,17 +193,23 @@ fn find(
     // floors/scenery again for every directed graph edge. Keep source indices,
     // one-sided face tests, full geometry and stable tie-breaking unchanged.
     let walls: Vec<_> = wall_candidates(navigation, track, [origin[1], end[1]], margin).collect();
-    let mut blockers = vec![first.tracker];
+    let mut blockers = vec![navigation.wall_groups.feature(first.tracker)];
     loop {
         let mut corners = Vec::new();
         for &index in &blockers {
-            let wall = &track.trackers[index];
-            let center = crate::world::position([wall.x, wall.y, wall.z]);
-            // Stay outside the inflated collision volume, including its corners.
-            let x = wall.radx as f32 + margin + 1.0;
-            let z = wall.radz as f32 + margin + 1.0;
-            for (dx, dz) in [(-x, -z), (-x, z), (x, -z), (x, z)] {
-                corners.push([center[0] as f32 + dx, origin[1], center[2] as f32 + dz]);
+            let [min, max] = navigation.wall_groups.bounds(index);
+            // Connected faces describe one obstacle, rather than consuming the
+            // route budget individually. These are candidate corners only;
+            // all visibility checks still use the original directed colliders.
+            let low = [0, 2].map(|axis| (min[axis] - f64::from(margin) - 1.0) as f32);
+            let high = [0, 2].map(|axis| (max[axis] + f64::from(margin) + 1.0) as f32);
+            for (x, z) in [
+                (low[0], low[1]),
+                (low[0], high[1]),
+                (high[0], low[1]),
+                (high[0], high[1]),
+            ] {
+                corners.push([x, origin[1], z]);
             }
         }
         let goals = target.candidates(&corners, origin);
@@ -225,10 +231,10 @@ fn find(
             for b in 0..points.len() {
                 if a != b
                     && let Some(hit) = query.clearance(local.iter().copied(), points[a], points[b])
-                    && !blockers.contains(&hit.tracker)
-                    && !discovered.contains(&hit.tracker)
+                    && !blockers.contains(&navigation.wall_groups.feature(hit.tracker))
+                    && !discovered.contains(&navigation.wall_groups.feature(hit.tracker))
                 {
-                    discovered.push(hit.tracker);
+                    discovered.push(navigation.wall_groups.feature(hit.tracker));
                 }
             }
         }
@@ -359,6 +365,52 @@ mod tests {
                 notwall: false,
             }],
             ..Track::default()
+        }
+    }
+
+    #[test]
+    fn compound_pillar_faces_do_not_exhaust_the_obstacle_budget() {
+        let mut track = Track::default();
+        for row in 0..6 {
+            for z in if row % 2 == 0 {
+                [-200, 400]
+            } else {
+                [-400, 200]
+            } {
+                for (dx, dz, radx, radz, xy, zy) in [
+                    (90, 0, 150, 96, -90, 0),
+                    (-90, 0, 150, 96, 90, 0),
+                    (0, -42, 150, 90, 0, 90),
+                    (0, 42, 150, 90, 0, -90),
+                ] {
+                    track.trackers.push(crate::legacy_physics::Tracker {
+                        source_object: None,
+                        x: -row * 1000 + dx,
+                        y: -110,
+                        z: z + dz,
+                        radx,
+                        rady: 420,
+                        radz,
+                        xy,
+                        zy,
+                        skid: 5,
+                        damage: 3,
+                        notwall: false,
+                    });
+                }
+            }
+        }
+        let nav = NavigationMap::new(&track);
+        let origin = [700., 58., 64.];
+        let end = [-14150., 58., 0.];
+        let margin = 122.;
+        let route = ground_route(&nav, &track, origin, end, margin)
+            .expect("twelve pillars, not 48 unrelated faces");
+        assert_eq!(route.destination(), end);
+        let mut previous = origin;
+        for &point in route.points() {
+            assert!(wall_clearance(&track, previous, point, margin).is_none());
+            previous = point;
         }
     }
 

@@ -1,6 +1,7 @@
 //! Immutable navigation facts derived from collision geometry, never model IDs.
 mod geometry;
 mod run;
+mod wall_groups;
 use super::{SurfaceKind, Track, WallHit, wall_clearance_in};
 use geometry::{connections, patch};
 use std::collections::BTreeMap;
@@ -39,6 +40,7 @@ pub struct RampFeature {
 #[derive(Default)]
 pub struct NavigationMap {
     walls: Vec<usize>,
+    pub(super) wall_groups: wall_groups::WallGroups,
     wall_cells: super::spatial::Cells<usize>,
     supports: Vec<SupportPatch>,
     connections: Vec<SurfaceConnection>,
@@ -95,6 +97,7 @@ impl NavigationMap {
             adjacency[lookup[&connection.to]].push(index);
         }
         Self {
+            wall_groups: wall_groups::WallGroups::new(track, &walls, &wall_cells),
             walls,
             wall_cells,
             supports,

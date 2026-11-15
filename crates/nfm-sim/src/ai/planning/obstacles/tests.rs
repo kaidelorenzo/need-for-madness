@@ -72,6 +72,55 @@ fn approaching(
 }
 
 #[test]
+fn an_angled_front_corner_can_be_blocked_while_the_centerline_is_clear() {
+    let (definition, sim, mut me) = approaching(120, false, true);
+    let snapshot = sim.snapshot();
+    let car = &snapshot.cars[0];
+    let source = MotionSource {
+        body: &car.body,
+        dynamics: &car.physics,
+        integration: &car.integration,
+        random: &snapshot.random,
+        timing: sim.motion_timing(),
+    };
+    me = me.with_motion(&source.capture(definition.track(), definition.cars()[0].spec()));
+    me.pose.yaw = 30.0;
+    let mut track = definition.track().clone();
+    let yaw = me.pose.yaw.to_radians();
+    let x = car
+        .body
+        .geometry
+        .keyx
+        .into_iter()
+        .zip(car.body.geometry.keyz)
+        .map(|(x, z)| x as f32 * libm::cosf(yaw) - z as f32 * libm::sinf(yaw))
+        .min_by(f32::total_cmp)
+        .unwrap();
+    track.trackers[0].x = (me.position[0] + x) as i32;
+    track.trackers[0].radx = 10;
+    let index = TrackIndex::new(&track);
+    let ctx = Context {
+        planning_lead: 0,
+        prediction: Some(source),
+        me: &me,
+        cars: &[],
+        track: &track,
+        progress: &car.progress,
+        index: &index,
+        hz: 120,
+        race: &snapshot.race,
+    };
+    let end = [me.position[0], me.position[1], -5000.0];
+    assert!(
+        ctx.geometry()
+            .wall_clearance(me.position, end, me.radius)
+            .is_none(),
+        "the former center/width query misses this front-corner obstruction"
+    );
+    assert_eq!(footprint_hit(&ctx, end, 0.0).unwrap().tracker, 0);
+}
+
+#[test]
 fn a_pinched_start_can_use_physical_clearance_when_preferred_space_has_no_exit() {
     for hz in [21, 120] {
         let trackers = [-300, 300]

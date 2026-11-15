@@ -36,7 +36,7 @@ pub(super) fn apply(
         ]
     };
     let view = ctx.geometry();
-    let hit = view.wall_clearance(ctx.me.position, endpoint(forward), margin as f32);
+    let hit = footprint_hit(ctx, endpoint(forward), f32::from(preferred));
     let clearance = |toward: [f64; 2]| {
         view.wall_clearance(ctx.me.position, endpoint(toward), margin as f32)
             .map_or(probe, |hit| f64::from(hit.distance))
@@ -118,6 +118,38 @@ pub(super) fn apply(
         probe,
         clearance,
     );
+}
+
+/// Discover obstruction of the footprint, rather than only its centerline.
+/// Exact steering/support qualification still decides whether a detour is needed.
+fn footprint_hit(
+    ctx: &Context<'_>,
+    end: [f32; 3],
+    comfort: f32,
+) -> Option<crate::ai::perception::WallHit> {
+    let view = ctx.geometry();
+    let Some(source) = ctx.prediction else {
+        return view.wall_clearance(ctx.me.position, end, ctx.me.radius + comfort);
+    };
+    let geometry = source.body.geometry;
+    let yaw = ctx.me.pose.yaw.to_radians();
+    let (sin, cos) = (libm::sinf(yaw), libm::cosf(yaw));
+    (0..4)
+        .filter_map(|k| {
+            let point = [
+                ctx.me.position[0] + geometry.keyx[k] as f32 * cos - geometry.keyz[k] as f32 * sin,
+                ctx.me.position[1] - ctx.me.wheel_offset,
+                ctx.me.position[2] - geometry.keyx[k] as f32 * sin - geometry.keyz[k] as f32 * cos,
+            ];
+            let target =
+                std::array::from_fn(|axis| point[axis] + end[axis] - ctx.me.position[axis]);
+            view.wall_clearance(point, target, comfort)
+        })
+        .min_by(|a, b| {
+            a.distance
+                .total_cmp(&b.distance)
+                .then(a.tracker.cmp(&b.tracker))
+        })
 }
 
 fn follow_qualified(

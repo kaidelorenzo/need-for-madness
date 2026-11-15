@@ -2449,3 +2449,70 @@ GGRS session misaligns its frame sequence and is not a valid replay test.
 stunt counters, actual awards and low-power intervals. Run it with
 `cargo test -p nfm-content --test ai_diagnostics report_power_flights -- --ignored --nocapture`.
 Race agreement advances to v102 for shared AI behavior; wire protocol remains 146.
+
+## Compound pillars and footprint discovery (AI v103)
+
+The old Garden displaced-approach fixture placed Lead Oxide at x=-9700,
+offset=-400, yaw=60. A front wheel already lies inside the first pillar's finite
+wall volume. The immediate backward displacement is contact projection; its
+later 59 damage does not establish a failed damage-free approach. Preserve that
+state as an overlapping-start escape/replay test. The damage-free matrix starts
+at x=-9000, explicitly verifies all four wheel probes are outside wall volumes,
+and now covers the seven offsets/headings at both 21 and 120 Hz.
+
+A clear start exposed a separate navigation failure at offset=-100, yaw=120:
+the car repeatedly braked and reversed before the pillar row. Its route search
+returned `SearchBudget` at both preferred and physical clearance. One physical
+pillar consists of several overlapping directed collider faces; treating each
+face as a separate budget unit exhausted the eight-obstacle search.
+
+The immutable navigation index now groups wall faces with a **shared nonempty
+interior**. Each group supplies exterior bounding corners. Shared interior is
+maintained as faces are joined: transitive chains cannot collapse a whole track
+boundary into a single enclosing box. Membership comes from geometry, not car,
+stage or source-object IDs. Spatial cells limit pair discovery at track load.
+
+A* retains its existing eight-obstacle budget and four candidate corners per
+obstacle. Every edge still tests the original finite, one-sided collider faces;
+group bounds are candidate geometry, never replacement collision volumes.
+The synthetic staggered row contains twelve pillars/48 faces. The previous
+search reproduces `SearchBudget`; grouped search finds a route whose every edge
+also passes the exhaustive original-face clearance check. A separate component
+check preserves disjoint objects and a connected wall chain without a common
+interior.
+
+Discovery also sweeps the four current wheel-footprint points toward the desired
+corridor, instead of treating half-width as a circle enclosing the whole car.
+An angled front corner can reach a pillar while the center/width ray stays clear.
+The focused geometry test demonstrates both queries on that case. Existing
+steering/support qualification still decides whether the requested motion can
+pass, and route width still permits narrow corridors. No enclosing-circle
+assumption is added to route admission. There are four bounded wall probes;
+there is no additional vehicle rollout or new per-tick graph construction.
+
+The formerly stalled clear 120 Hz case exits in 1.725 seconds with the combined
+changes; all fourteen clear starts exit without damage and replay exactly. The
+original overlapping start has a distinct escape contract rather than an
+impossible no-contact guarantee. These are short approach tests, not a claim
+that all Garden racing, repair or stunt decisions are optimal.
+
+Race agreement advances to v103; wire protocol remains 146. Physics, input
+semantics, steering gains, power awards and the selected stretch default are
+unchanged.
+
+The standard six-bot profiling replay also passes with exactly matching
+instrumented/uninstrumented snapshots. One before/after run used 7,200 measured
+ticks per stage (60 seconds at 120 Hz), after one warmup tick, in the optimized
+test profile on this cloud machine:
+
+| Stage | Median before / after (ms) | p99 before / after (ms) |
+| --- | ---: | ---: |
+| 1 | 0.153 / 0.151 | 1.084 / 0.834 |
+| 7 | 0.300 / 0.289 | 2.739 / 1.654 |
+| 17 | 0.365 / 0.315 | 3.214 / 3.550 |
+| 26 | 0.499 / 0.506 | 3.716 / 3.936 |
+
+This does not show a broad median-cost increase from footprint discovery. It is
+not an isolated microbenchmark or proof of a speedup: trajectories change and
+VM scheduling varies. Garden/stage-26 tails still exceed the aspirational 1 ms
+p99 target; this navigation correction does not close performance qualification.

@@ -1,3 +1,27 @@
+# Pillar navigation and compound obstacles
+
+- [x] Trace the original displacement/damage and verify its initial front-wheel
+  overlap instead of attributing all contact to steering.
+- [x] Preserve that state as an overlapping-start escape/replay check; make the
+  clear-approach matrix explicitly start outside wall volumes at both rates.
+- [x] Reproduce `SearchBudget` on a small staggered-pillar track and distinguish
+  physical obstacles from their individual directed collider faces.
+- [x] Group faces with shared interior once in the immutable navigation index;
+  retain eight search obstacles, original face visibility and deterministic A*.
+- [x] Discover front-corner obstructions using the wheel footprint; retain exact
+  qualification and narrow route widths.
+- [x] Verify fourteen damage-free approaches at 21/120 Hz with GGRS replay.
+- [x] Complete broader simulation, navigation, AI, agreement and lint checks:
+  568 simulation unit tests plus integration tests, all eight active navigation
+  tests, 39 AI diagnostics and 13 manifest/agreement tests pass; strict Clippy passes.
+- [x] Compare the six-bot timing report with the preceding implementation:
+  medians remain about 0.15–0.51 ms; Garden/stage-26 p99 remains about 3–4 ms.
+  No portable timing guarantee or claim that the long tails are solved.
+
+See [the geometry and reproduction](ai-testing.md#compound-pillars-and-footprint-discovery-ai-v103).
+Race agreement is v103; wire protocol stays 146. No physics or gameplay gain
+changes. Broader Garden pace/damage and playtesting remain separate qualification.
+
 # Power-runway reservation lifetime
 
 - [x] Rerun the current matrix and trace takeoffs, pending awards and power gaps

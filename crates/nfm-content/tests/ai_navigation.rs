@@ -29,12 +29,10 @@ fn initial_pair(definition: &RaceDefinition, snapshot: Snapshot) -> (RollbackSta
     (sim, replay)
 }
 
-#[test]
-fn lead_oxide_leaves_displaced_pillar_approaches_without_damage() {
-    let hz = 120;
+fn pillar_definition(hz: u32) -> std::sync::Arc<RaceDefinition> {
     let mut profile = Profile::advanced_racer();
     profile.goals.retain(|g| matches!(g, Goal::Race(_)));
-    let definition = RaceOptions {
+    RaceOptions {
         stage: "17".into(),
         bots: 1,
         tick_hz: hz,
@@ -43,57 +41,139 @@ fn lead_oxide_leaves_displaced_pillar_approaches_without_damage() {
         ..Default::default()
     }
     .load(PlayerCount::new(1).unwrap())
-    .unwrap();
-    for (offset, yaw) in [
-        (-400.0, 60.0),
-        (-400.0, 90.0),
-        (-400.0, 120.0),
-        (-100.0, 60.0),
-        (-100.0, 90.0),
-        (-100.0, 120.0),
-        (400.0, 90.0),
-    ] {
-        let mut start = Simulation::from_definition(&definition).snapshot();
-        start.cars[0].body.x = 100_000.0;
-        let c = &mut start.cars[1];
-        c.progress.next_checkpoint = 1;
-        c.body.x = -9700.0;
-        c.body.z = 37239.0 + offset;
-        c.body.y = 250.0 - f32::from(i16::try_from(c.body.geometry.grat).unwrap());
-        c.body.xz = yaw;
-        c.physics.power = 98.0;
-        c.physics.xtpower = 210;
-        c.physics.wtouch = true;
-        c.physics.mtouch = true;
-        c.physics.trcnt = 10;
-        let (mut sim, mut replay) = initial_pair(&definition, start);
-        let mut cleared = false;
-        for tick in 0..hz * 8 {
-            sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
-                inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
-            }])
-            .unwrap();
-            replay.step([Input::NEUTRAL]).unwrap();
-            let state = sim.snapshot();
-            assert_eq!(state, replay.snapshot());
-            let c = &state.cars[1];
-            assert_eq!(
-                c.physics.hitmag, 0,
-                "offset={offset} yaw={yaw}: must use physical clearance"
-            );
-            if c.body.x < -12000.0 {
-                cleared = true;
-                println!(
-                    "PILLAR_ESCAPE,{offset},{yaw},{:.3}",
-                    f64::from(tick + 1) / f64::from(hz)
-                );
-                break;
-            }
+    .unwrap()
+}
+
+fn pillar_start(definition: &RaceDefinition, offset: f32, yaw: f32) -> Snapshot {
+    let mut start = Simulation::from_definition(definition).snapshot();
+    start.cars[0].body.x = 100_000.0;
+    let c = &mut start.cars[1];
+    c.progress.next_checkpoint = 1;
+    c.body.x = -9000.0;
+    c.body.z = 37239.0 + offset;
+    c.body.y = 250.0 - f32::from(i16::try_from(c.body.geometry.grat).unwrap());
+    c.body.xz = yaw;
+    c.physics.power = 98.0;
+    c.physics.xtpower = 210;
+    c.physics.wtouch = true;
+    c.physics.mtouch = true;
+    c.physics.trcnt = 10;
+    start
+}
+
+/// The source's wheel probes, for these upright stationary starting poses.
+fn pillar_overlaps(definition: &RaceDefinition, start: &Snapshot) -> Vec<usize> {
+    let body = &start.cars[1].body;
+    let (sin, cos) = body.xz.to_radians().sin_cos();
+    let wheels: [[f32; 3]; 4] = std::array::from_fn(|k| {
+        let x = f32::from(i16::try_from(body.geometry.keyx[k]).unwrap());
+        let z = f32::from(i16::try_from(body.geometry.keyz[k]).unwrap());
+        [
+            body.x + x * cos - z * sin,
+            250.0,
+            body.z + x * sin + z * cos,
+        ]
+    });
+    definition
+        .track()
+        .trackers
+        .iter()
+        .enumerate()
+        .filter_map(|(i, t)| {
+            let center = [t.x, t.y, t.z];
+            let extent = [t.radx, t.rady, t.radz];
+            ((t.xy.abs() == 90 || t.zy.abs() == 90)
+                && wheels.iter().any(|p| {
+                    (0..3).all(|a| {
+                        (f64::from(p[a]) - f64::from(center[a])).abs() < f64::from(extent[a])
+                    })
+                }))
+            .then_some(i)
+        })
+        .collect()
+}
+
+#[test]
+fn an_already_overlapping_pillar_start_escapes_and_replays() {
+    let hz = 120;
+    let def = pillar_definition(hz);
+    let mut start = pillar_start(&def, -400.0, 60.0);
+    start.cars[1].body.x = -9700.0;
+    assert!(
+        !pillar_overlaps(&def, &start).is_empty(),
+        "the old damage-free fixture starts inside a pillar face"
+    );
+    let (mut sim, mut replay) = initial_pair(&def, start);
+    let mut escaped = false;
+    for _ in 0..hz * 8 {
+        sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+            inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+        }])
+        .unwrap();
+        replay.step([Input::NEUTRAL]).unwrap();
+        let snapshot = sim.snapshot();
+        assert_eq!(snapshot, replay.snapshot());
+        let car = &snapshot.cars[1];
+        assert!(car.progress.eliminated_at.is_none());
+        if car.body.x < -12000.0 {
+            escaped = true;
+            break;
         }
-        assert!(
-            cleared,
-            "offset={offset} yaw={yaw}: trapped before the pillar row"
-        );
+    }
+    assert!(
+        escaped,
+        "escape the existing contact rather than requiring a damage-free approach"
+    );
+    assert!(replay.state.rollbacks > 0);
+}
+
+#[test]
+fn lead_oxide_leaves_displaced_pillar_approaches_without_damage() {
+    for hz in [21, 120] {
+        let definition = pillar_definition(hz);
+        for (offset, yaw) in [
+            (-400.0, 60.0),
+            (-400.0, 90.0),
+            (-400.0, 120.0),
+            (-100.0, 60.0),
+            (-100.0, 90.0),
+            (-100.0, 120.0),
+            (400.0, 90.0),
+        ] {
+            let start = pillar_start(&definition, offset, yaw);
+            assert!(
+                pillar_overlaps(&definition, &start).is_empty(),
+                "clear approach fixture: hz={hz} offset={offset} yaw={yaw}"
+            );
+            let (mut sim, mut replay) = initial_pair(&definition, start);
+            let mut cleared = false;
+            for tick in 0..hz * 8 {
+                sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+                    inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+                }])
+                .unwrap();
+                replay.step([Input::NEUTRAL]).unwrap();
+                let state = sim.snapshot();
+                assert_eq!(state, replay.snapshot());
+                let c = &state.cars[1];
+                assert_eq!(
+                    c.physics.hitmag, 0,
+                    "offset={offset} yaw={yaw}: must use physical clearance"
+                );
+                if c.body.x < -12000.0 {
+                    cleared = true;
+                    println!(
+                        "PILLAR_ESCAPE,{hz},{offset},{yaw},{:.3}",
+                        f64::from(tick + 1) / f64::from(hz)
+                    );
+                    break;
+                }
+            }
+            assert!(
+                cleared,
+                "offset={offset} yaw={yaw}: trapped before the pillar row"
+            );
+        }
     }
 }
 
@@ -569,4 +649,57 @@ fn straight_nimi_definition(hz: u32) -> RaceDefinition {
     .unwrap()
     .with_tick_hz(hz)
     .unwrap()
+}
+
+#[test]
+#[ignore = "trace a clear displaced pillar approach, including selected route and applied inputs"]
+fn report_displaced_pillar_contact() {
+    use std::fmt::Write;
+    let hz = 120;
+    let def = pillar_definition(hz);
+    let start = pillar_start(&def, -100.0, 120.0);
+    let (mut sim, _) = initial_pair(&def, start);
+    let mut csv = String::from("tick,x,z,yaw,speed,input,damage,wall\n");
+    let mut states = String::new();
+    let mut reported_contact = false;
+    for tick in 1..=hz * 8 {
+        sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+            inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+        }])
+        .unwrap();
+        let snapshot = sim.snapshot();
+        let car = &snapshot.cars[1];
+        writeln!(
+            csv,
+            "{tick},{},{},{},{},{},{},{}",
+            car.body.x,
+            car.body.z,
+            car.body.xz,
+            car.physics.speed,
+            sim.simulation().last_inputs()[1].bits(),
+            car.physics.hitmag,
+            car.touching_wall()
+        )
+        .unwrap();
+        writeln!(states, "tick={tick} {:?}", car.ai).unwrap();
+        if !reported_contact && car.physics.hitmag > 0 {
+            reported_contact = true;
+            println!(
+                "first contact tick={tick} pos={:?} yaw={} damage={}",
+                car.world_pose().position,
+                car.body.xz,
+                car.physics.hitmag
+            );
+        }
+        if car.body.x < -12000.0 {
+            println!("escaped tick={tick} damage={}", car.physics.hitmag);
+            break;
+        }
+    }
+    std::fs::write(std::env::temp_dir().join("nfm-pillar-contact.csv"), csv).unwrap();
+    std::fs::write(
+        std::env::temp_dir().join("nfm-pillar-contact-states.txt"),
+        states,
+    )
+    .unwrap();
 }
