@@ -13,15 +13,19 @@ struct Motion {
     velocity: [f32; 2],
     steering: f32,
     yaw: f32,
+    yaw_sin_cos: [f32; 2],
     dt: f32,
     skid_retention: f32,
     pitch_projection: f32,
 }
 impl Motion {
     fn new(ctx: &Context<'_>) -> Option<Self> {
+        let source = ctx.prediction?;
         let dt = crate::race::LEGACY_UPDATES_PER_SECOND / ctx.hz as f32;
+        let yaw = ctx.me.pose.yaw;
+        let radians = yaw.to_radians();
         Some(Self {
-            body: ctx.prediction?.body.clone(),
+            body: source.body.clone(),
             dynamics: crate::legacy_physics::VehicleDynamics {
                 speed: ctx.me.speed,
                 power: ctx.me.power,
@@ -30,7 +34,8 @@ impl Motion {
             position: ctx.me.position,
             velocity: [ctx.me.velocity[0], ctx.me.velocity[2]],
             steering: ctx.me.steering,
-            yaw: ctx.me.pose.yaw,
+            yaw,
+            yaw_sin_cos: [libm::sinf(radians), libm::cosf(radians)],
             dt,
             skid_retention: libm::powf(0.99, dt),
             // This local model holds pitch fixed throughout its forecast.
@@ -76,11 +81,13 @@ impl Motion {
         }
         grip = (grip * surface).max(cd.minimum_grip) * h;
         let radians = self.yaw.to_radians();
+        // Share this orientation with the footprint sweep after the step.
+        self.yaw_sin_cos = [libm::sinf(radians), libm::cosf(radians)];
         // Canonical heading already includes the source inverted-pitch half-turn.
         let pitch = self.pitch_projection;
         let target = [
-            -self.dynamics.speed * libm::sinf(radians) * pitch,
-            -self.dynamics.speed * libm::cosf(radians) * pitch,
+            -self.dynamics.speed * self.yaw_sin_cos[0] * pitch,
+            -self.dynamics.speed * self.yaw_sin_cos[1] * pitch,
         ];
         self.dynamics.speed -= self.dynamics.speed.clamp(-0.5 * h, 0.5 * h);
         for (axis, desired) in target.into_iter().enumerate() {
@@ -359,9 +366,11 @@ fn evaluate(
     let mut impact_speed = 0.0;
     let mut collected = gate.is_none();
     let metric = path.metric();
+    // Motion changes only in step(): the previous endpoint is the next
+    // sweep's start, including its exact floating-point rotation results.
+    let mut previous = wheel_points(ctx, &motion);
     for tick in 0..horizon {
         work.step();
-        let old = wheel_points(ctx, &motion);
         let control = plan.take(motion.dynamics.speed, speed_limit);
         motion.step(ctx, control, environment.grip_at(motion.position));
         if plan.brake_first
@@ -371,7 +380,9 @@ fn evaluate(
         {
             return None;
         }
-        blocked |= sweep.blocked(old, wheel_points(ctx, &motion), 0.0);
+        let current = wheel_points(ctx, &motion);
+        blocked |= sweep.blocked(previous, current, 0.0);
+        previous = current;
         if blocked {
             impact_speed = motion.velocity[0].hypot(motion.velocity[1]);
             // The model has no collision response: do not rank fictitious travel through the wall.
@@ -414,8 +425,7 @@ fn evaluate(
 
 fn wheel_points(ctx: &Context<'_>, motion: &Motion) -> [[f32; 3]; 4] {
     let geometry = motion.body.geometry;
-    let yaw = motion.yaw.to_radians();
-    let (sin, cos) = (libm::sinf(yaw), libm::cosf(yaw));
+    let [sin, cos] = motion.yaw_sin_cos;
     std::array::from_fn(|k| {
         [
             motion.position[0] + geometry.keyx[k] as f32 * cos - geometry.keyz[k] as f32 * sin,

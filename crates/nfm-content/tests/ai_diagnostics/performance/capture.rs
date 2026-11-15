@@ -32,6 +32,7 @@ struct Sampling {
     retained: usize,
     resources: bool,
     secondary: Metric,
+    wall_window: Option<(Duration, Duration)>,
 }
 
 // Sampling keeps only the synchronous tick's fixed set of stage intervals, not
@@ -164,6 +165,7 @@ fn report_original_control_outliers() {
         retained: 1,
         resources: false,
         secondary: Metric::Control,
+        wall_window: None,
     });
 }
 
@@ -177,6 +179,7 @@ fn report_uninstrumented_outliers() {
         retained: 1,
         resources: false,
         secondary: Metric::Cpu,
+        wall_window: None,
     });
 }
 
@@ -191,6 +194,7 @@ fn report_tail_inventory() {
             retained: 3,
             resources: true,
             secondary: Metric::Cpu,
+            wall_window: None,
         });
     }
 }
@@ -206,6 +210,23 @@ fn report_unpaced_tail_inventory() {
             retained: 3,
             resources: false,
             secondary: Metric::Cpu,
+            wall_window: None,
+        });
+    }
+}
+
+#[test]
+#[ignore = "recurring 1–2 ms Garden/stage-26 ticks, excluding unrelated large spikes"]
+fn report_recurring_tail_inventory() {
+    for stage in [17, 26] {
+        capture_outliers(Sampling {
+            stage,
+            paced: false,
+            instrumented: true,
+            retained: 3,
+            resources: false,
+            secondary: Metric::Cpu,
+            wall_window: Some((Duration::from_millis(1), Duration::from_millis(2))),
         });
     }
 }
@@ -220,6 +241,7 @@ fn report_stage7_profile_windows() {
         retained: 3,
         resources: true,
         secondary: Metric::Cpu,
+        wall_window: None,
     });
 }
 
@@ -279,6 +301,7 @@ fn capture_outliers(config: Sampling) {
     let mut worst: [Vec<CapturedTick>; 2] = std::array::from_fn(|_| Vec::new());
     let (mut snapshot_times, mut probe_times) = (Vec::new(), Vec::new());
     let mut tick_times = Vec::new();
+    let mut selected = 0_u32;
     let mut run = || {
         sim.step([Input::NEUTRAL]);
         let started = Instant::now();
@@ -307,10 +330,15 @@ fn capture_outliers(config: Sampling) {
             let probe_started = Instant::now();
             let resources = resources_before.and_then(|before| Counters::read()?.since(&before));
             probe_times.push(probe_before + probe_started.elapsed());
-            let eligible = worst[0].len() < config.retained
-                || wall > worst[0].last().unwrap().wall
-                || score(config.secondary, control, cpu, wall)
-                    > worst[1].last().unwrap().cost(config.secondary);
+            let in_window = config
+                .wall_window
+                .is_none_or(|(from, to)| from <= wall && wall < to);
+            selected += u32::from(in_window);
+            let eligible = in_window
+                && (worst[0].len() < config.retained
+                    || wall > worst[0].last().unwrap().wall
+                    || score(config.secondary, control, cpu, wall)
+                        > worst[1].last().unwrap().cost(config.secondary));
             if eligible {
                 retain(
                     &mut worst,
@@ -341,9 +369,10 @@ fn capture_outliers(config: Sampling) {
         run();
     }
     println!(
-        "TAIL_RUN stage={} paced={} final_digest={:016x}",
+        "TAIL_RUN stage={} paced={} selected={selected} window={:?} final_digest={:016x}",
         config.stage,
         config.paced,
+        config.wall_window,
         sim.snapshot().digest()
     );
     drop(sim);

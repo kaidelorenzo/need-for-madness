@@ -226,15 +226,26 @@ fn wheel_actuator_estimate_matches_real_steering_and_release_at_each_rate() {
             race: &start.race,
         };
         let mut estimate = Motion::new(&ctx).unwrap();
+        assert_heading_matches_direct_rotation(&estimate);
         for steering in [Input::LEFT, 0, Input::RIGHT, 0] {
             for _ in 0..hz / 2 {
                 let input = input(Input::UP | steering);
                 estimate.step(&ctx, input, 1.);
+                assert_heading_matches_direct_rotation(&estimate);
                 sim.step([input]);
                 assert!((estimate.steering - sim.snapshot().cars[0].body.wxz).abs() < 0.0001);
             }
         }
     }
+}
+
+fn assert_heading_matches_direct_rotation(motion: &Motion) {
+    let radians = motion.yaw.to_radians();
+    assert_eq!(
+        motion.yaw_sin_cos.map(f32::to_bits),
+        [libm::sinf(radians), libm::cosf(radians)].map(f32::to_bits),
+        "the footprint rotation must follow the initial heading, steering and release"
+    );
 }
 
 #[test]

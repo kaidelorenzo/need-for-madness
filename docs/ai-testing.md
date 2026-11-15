@@ -2589,3 +2589,67 @@ Validation also passes all 609 all-feature simulation unit tests and 36 simulati
 integration tests, 100 freshly verified pinned-Java fixture groups, 39 active
 content AI diagnostics, eight active navigation tests, formatting and strict
 sim/content/tools Clippy. No fixture or gameplay threshold was weakened.
+
+## Reusing steering geometry in recurring ticks
+
+`report_recurring_tail_inventory` samples the same Garden/stage-26 workload but
+retains source states only from the half-open 1–2 ms wall-time band. The full
+run's timing distribution is still reported. Larger outliers cannot displace
+these examples; the unrestricted and paced inventories remain available. In one
+initial 7,200-tick run per stage, 233 Garden ticks and 157 stage-26 ticks fell in
+this band. These counts describe that instrumented run, not a portable frequency.
+
+Most retained wall-time cases were deterministic planning-application waits.
+Examples include Garden frames 2412/2538/7062 and stage 26 frames
+1404/1434/1740. Replaying their exact states reproduces background-plan cost;
+reloading also recreates pending plans, removing their normal head start. Some
+retained live-control CPU spikes instead replayed in about 0.2–0.3 ms. Do not
+attribute those isolated original costs to an expensive algorithm without
+further evidence.
+
+The planar candidate loop repeated two pure calculations: it rebuilt a sweep's
+start from the preceding endpoint, and recomputed heading sine/cosine after the
+motion step had just used the same values for velocity. It now carries forward
+the endpoint and shares the freshly computed heading pair. For a complete
+84-step candidate, footprint construction drops from 168 to 85 evaluations and
+heading sine/cosine pairs from 252 to 85. The feedback-only endpoint estimate
+also uses the shared heading pair.
+
+Reuse stays inside the temporary motion model for one decision. There is no
+cross-tick plan cache, new search policy, reduced horizon, changed score or
+physics adaptation. Only the constructor and `Motion::step` set heading; the
+actuator test now checks the reused rotation bit-for-bit against direct
+calculation initially and during left/right steering and release at
+21/120/240 Hz. The existing actual-vehicle steering comparison remains intact.
+All 21,600 per-tick reference sequences on stages 7/17/26 match the hashes listed
+in the preceding terrain-rejection qualification, including every published AI,
+physics and random-state result. Race agreement stays v103; wire protocol 146.
+
+Initial timing runs overlapped compilation or other diagnostics and are excluded
+from the following comparison. A clean sequential before/after pass compiled
+and measured each implementation separately, with no other task workload:
+
+| Candidate median thread CPU | Before (µs) | After (µs) |
+| --- | ---: | ---: |
+| Garden background | 15.7 | 14.3 |
+| Garden live steering | 11.6 | 10.3 |
+| Stage 26 background | 13.1 | 11.8 |
+| Stage 26 live steering | 10.1 | 8.9 |
+
+This is about 9–12% lower median candidate cost. Separate uninstrumented
+7,200-tick whole-grid passes gave Garden p99 **1.512 → 1.448 ms**, and stage 26
+**2.176 → 2.439 ms**. Those mixed results do not demonstrate that the remaining
+whole-tick tails are solved. The latter run also had a 171 ms isolated maximum;
+its cause was not captured and is not automatically attributed to the VM.
+The 1 ms p99 aspiration remains open despite fewer repeated calculations.
+
+```sh
+cargo test --release -p nfm-content --test ai_diagnostics report_recurring_tail_inventory -- --ignored --nocapture
+cargo test --release -p nfm-content --test ai_diagnostics report_planning_and_control_distribution -- --ignored --nocapture
+cargo test --release -p nfm-content --test ai_diagnostics performance::report_full_grid_tick_distribution -- --ignored --exact --nocapture
+```
+
+Validation passes all 609 all-feature simulation unit tests and 36 integration
+tests, 39 active AI diagnostics, eight active navigation tests, the three full
+reference sequences, and strict sim/content/tools Clippy. No gameplay threshold
+or candidate-scoring rule was changed.

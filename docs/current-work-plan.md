@@ -1,3 +1,25 @@
+# Reusing steering-model geometry in recurring tails
+
+- [x] Capture original 1–2 ms ticks, separately from isolated larger spikes.
+- [x] Trace the recurring planner waits and distinguish them from live-control
+  spikes that do not reproduce at the same cost.
+- [x] Reuse each sweep endpoint as the following sweep start; share the model's
+  freshly calculated heading sine/cosine with its footprint.
+- [x] Extend the actuator comparison to check reused rotation at initialization,
+  steering and release across 21/120/240 Hz.
+- [x] Match all 21,600 reference tick-state sequences on stages 7/17/26.
+- [x] Complete sequential, isolated before/after timing; earlier overlapping
+  timing runs are excluded from performance conclusions. Candidate median CPU
+  is 9–12% lower, but whole-tick p99 is mixed and remains unqualified.
+- [x] Complete simulation/content/rollback checks: 609 all-feature unit and
+  36 integration tests, 39 active AI diagnostics, eight navigation tests,
+  strict sim/content/tools Clippy, formatting and whitespace checks pass.
+
+This is reuse inside one immutable-source model evaluation. It does not cache
+plans across ticks, alter candidate search or scoring, shorten forecasts, or
+change physics/AI cadence. No published simulation state or agreement changes.
+See [recurring-tail evidence and limitations](ai-testing.md#reusing-steering-geometry-in-recurring-ticks).
+
 # Repeatable performance tails after pillar navigation
 
 - [x] Compare paced play and unpaced throughput before treating planner waits
