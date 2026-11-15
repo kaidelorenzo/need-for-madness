@@ -2400,3 +2400,52 @@ The historical 72.94 ms event itself was not recaptured, so its cause remains
 unproven. The newer cases support host contention as one source of the tails;
 remaining application costs still need target-hardware evidence. No simulation,
 AI cadence, physics or rollback behavior was changed to chase these measurements.
+
+## Releasing an unused power runway (AI v102)
+
+The current eight-case 45-second power-maintenance matrix isolated one failure:
+Lead Oxide on the Garden at 120 Hz. The other seven cases already passed; the
+older low-rate Tornado failure did not reproduce on this checkout. Trace actual
+flights before assuming the earlier failure attribution still applies.
+
+The Garden car selected its next on-route runway while the preceding jump's
+landing award was still pending. Banking that award satisfied the power goal,
+so the next planning update discarded the approach. Its ramp ID nevertheless
+remained in `attempted` for the entire checkpoint leg. Once protection began
+expiring, the planner could not select that unused jump again. Driving treated
+the unclaimed ramp as an obstacle and went around it. This was a reservation
+lifetime error, not insufficient stunt reward or a physics-rate conversion.
+
+When satisfaction cancels an active reservation, remove only that ramp's
+attempt marker. Keep markers for completed, passed or timed-out attempts and
+unrelated ramps. No search cadence, resource threshold, stunt input, award,
+controller gain, physics rule or default changes.
+
+Observed 120 Hz Garden/Lead results with the unchanged 45-second horizon:
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Seconds below 80% power | 3.56 | 0 |
+| Seconds below 90% power | 11.05 | 4.85 |
+| Mean power (maximum 98) | 93.61 | 96.19 |
+| Time protected by Power to the Max | 67.1% | 77.3% |
+| Checkpoints passed | 6 | 6 |
+| Accumulated damage | 1101 | 1101 |
+
+The reused ramp produces an actual full roll and a new max-power award before
+that checkpoint leg ends. All eight matrix cases retain zero time below 80%.
+This is bounded solo qualification, not a guarantee for every track or traffic
+configuration; existing Garden damage and displaced-pillar weaknesses remain.
+
+The focused unit regression failed before the fix. It checks that a canceled
+reservation becomes eligible while completed/failed attempts remain consumed.
+The real-race regression discovers the preceding award by events, follows the
+same checkpoint leg through takeoff and the next actual award, rejects additional
+damage, and compares complete snapshots against GGRS rollback on every tick.
+Start that replay at race frame zero: injecting a later snapshot into a fresh
+GGRS session misaligns its frame sequence and is not a valid replay test.
+
+`report_power_flights` now reports both 21 and 120 Hz, including takeoffs, source
+stunt counters, actual awards and low-power intervals. Run it with
+`cargo test -p nfm-content --test ai_diagnostics report_power_flights -- --ignored --nocapture`.
+Race agreement advances to v102 for shared AI behavior; wire protocol remains 146.

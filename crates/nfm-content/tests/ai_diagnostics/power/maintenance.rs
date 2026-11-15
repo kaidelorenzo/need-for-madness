@@ -85,6 +85,65 @@ fn usable_on_route_jumps_keep_the_normal_racing_cases_above_eighty_percent() {
 }
 
 #[test]
+fn a_banked_refill_does_not_hide_the_next_ramp_through_rollback() {
+    let hz = 120;
+    let def = definition(17, "leadoxide", hz);
+    let mut sim = Simulation::from_definition(&def);
+    let mut replay = nfm_sim::rollback::SyncTest::new(Simulation::from_definition(&def)).unwrap();
+    let mut previous_reserve = 0;
+    let start = (0..hz * 30)
+        .find_map(|_| {
+            sim.step([Input::NEUTRAL]);
+            replay.step([Input::NEUTRAL]).unwrap();
+            let snapshot = sim.snapshot();
+            assert_eq!(snapshot, replay.snapshot());
+            let car = &snapshot.cars[1];
+            let banked = car.physics.xtpower > previous_reserve;
+            previous_reserve = car.physics.xtpower;
+            (banked
+                && car.progress.completed_laps == 0
+                && car.progress.next_checkpoint == 3
+                && matches!(
+                    car.ai.as_ref().unwrap().objective(),
+                    Some(GoalKind::Power(_))
+                ))
+            .then_some(snapshot)
+        })
+        .expect("bank the preceding jump while the next runway is already selected");
+    let mut took_off = false;
+    let mut banked = false;
+    for tick in 0..hz * 8 {
+        sim.step([Input::NEUTRAL]);
+        replay.step([Input::NEUTRAL]).unwrap();
+        let snapshot = sim.snapshot();
+        assert_eq!(snapshot, replay.snapshot(), "reserved jump tick={tick}");
+        let car = &snapshot.cars[1];
+        assert_eq!(
+            car.progress.completed_laps, 0,
+            "a later lap cannot rescue this jump"
+        );
+        assert_eq!(
+            car.progress.next_checkpoint, 3,
+            "take the jump on this checkpoint leg"
+        );
+        took_off |=
+            !car.physics.wtouch && !car.physics.mtouch && car.world_pose().position[1] > 300.0;
+        if took_off && car.physics.xtpower > previous_reserve {
+            assert_eq!(car.physics.power, 98.0);
+            assert_eq!(car.physics.hitmag, start.cars[1].physics.hitmag);
+            banked = true;
+            break;
+        }
+        previous_reserve = car.physics.xtpower;
+    }
+    assert!(
+        took_off && banked,
+        "reuse the canceled runway and bank its actual award"
+    );
+    assert!(replay.state.rollbacks > 0);
+}
+
+#[test]
 #[ignore = "power maintenance at both rates; jump-free gaps are a legitimate exception"]
 fn report_power_maintenance() {
     println!(
@@ -111,62 +170,63 @@ fn report_power_maintenance() {
 }
 
 #[test]
-#[ignore = "low-rate flight chronology: actual launches, controls, rotations and banked awards"]
-fn report_low_rate_power_flights() {
-    let hz = 21;
-    for stage in [1, 17] {
-        for model in ["2000tornados", "leadoxide"] {
-            let def = definition(stage, model, hz);
-            let mut sim = Simulation::from_definition(&def);
-            let mut flight = None;
-            let mut max_rotation = [0.0_f32; 2];
-            let mut peak = 0.0_f32;
-            let mut controls = 0;
-            let mut previous = sim.snapshot();
-            for tick in 0..hz * 45 {
-                sim.step([Input::NEUTRAL]);
-                let snapshot = sim.snapshot();
-                let car = &snapshot.cars[1];
-                let grounded = car.physics.wtouch || car.physics.mtouch;
-                let award = car.physics.power > previous.cars[1].physics.power
-                    || car.physics.xtpower > previous.cars[1].physics.xtpower;
-                if !grounded && flight.is_none() {
-                    flight = Some((tick, car.physics.power, car.world_pose().position));
-                    max_rotation = [0.0; 2];
-                    peak = 0.0;
-                    controls = 0;
-                }
-                if flight.is_some() {
-                    let progress = car.physics.stunt_progress();
-                    for (peak, angle) in max_rotation.iter_mut().zip(progress.rotation) {
-                        *peak = peak.max(angle.abs());
+#[ignore = "flight chronology: actual launches, controls, rotations and banked awards"]
+fn report_power_flights() {
+    for hz in [21, 120] {
+        for stage in [1, 17] {
+            for model in ["2000tornados", "leadoxide"] {
+                let def = definition(stage, model, hz);
+                let mut sim = Simulation::from_definition(&def);
+                let mut flight = None;
+                let mut max_rotation = [0.0_f32; 2];
+                let mut peak = 0.0_f32;
+                let mut controls = 0;
+                let mut previous = sim.snapshot();
+                for tick in 0..hz * 45 {
+                    sim.step([Input::NEUTRAL]);
+                    let snapshot = sim.snapshot();
+                    let car = &snapshot.cars[1];
+                    let grounded = car.physics.wtouch || car.physics.mtouch;
+                    let award = car.physics.power > previous.cars[1].physics.power
+                        || car.physics.xtpower > previous.cars[1].physics.xtpower;
+                    if !grounded && flight.is_none() {
+                        flight = Some((tick, car.physics.power, car.world_pose().position));
+                        max_rotation = [0.0; 2];
+                        peak = 0.0;
+                        controls = 0;
                     }
-                    peak = peak.max(car.world_pose().position[1]);
-                    controls += u32::from(
-                        car.ai.as_ref().unwrap().controller() == Some(ControllerKind::Stunts),
-                    );
+                    if flight.is_some() {
+                        let progress = car.physics.stunt_progress();
+                        for (peak, angle) in max_rotation.iter_mut().zip(progress.rotation) {
+                            *peak = peak.max(angle.abs());
+                        }
+                        peak = peak.max(car.world_pose().position[1]);
+                        controls += u32::from(
+                            car.ai.as_ref().unwrap().controller() == Some(ControllerKind::Stunts),
+                        );
+                    }
+                    if award || (flight.is_some() && grounded && car.physics.trcnt == 10) {
+                        println!(
+                            "FLIGHT hz={hz} stage={stage} model={model} tick={tick} flight={flight:?} power={:.3} reserve={} award={award} rotations={max_rotation:?} peak={peak:.1} controlled={controls} pos={:?} damage={} stunt={:?} goal={:?}",
+                            car.physics.power,
+                            car.physics.xtpower,
+                            car.world_pose().position,
+                            car.physics.hitmag,
+                            previous.cars[1].physics.stunt_progress(),
+                            car.ai.as_ref().unwrap().objective()
+                        );
+                        flight = None;
+                    }
+                    if tick % hz == 0 && car.physics.power < 98.0 * 0.8 {
+                        println!(
+                            "LOW hz={hz} stage={stage} model={model} tick={tick} power={:.3} pos={:?} grounded={grounded} goal={:?}",
+                            car.physics.power,
+                            car.world_pose().position,
+                            car.ai.as_ref().unwrap().objective()
+                        );
+                    }
+                    previous = snapshot;
                 }
-                if award || (flight.is_some() && grounded && car.physics.trcnt == 10) {
-                    println!(
-                        "FLIGHT21 stage={stage} model={model} tick={tick} flight={flight:?} power={:.3} reserve={} award={award} rotations={max_rotation:?} peak={peak:.1} controlled={controls} pos={:?} damage={} stunt={:?} goal={:?}",
-                        car.physics.power,
-                        car.physics.xtpower,
-                        car.world_pose().position,
-                        car.physics.hitmag,
-                        previous.cars[1].physics.stunt_progress(),
-                        car.ai.as_ref().unwrap().objective()
-                    );
-                    flight = None;
-                }
-                if tick % hz == 0 && car.physics.power < 98.0 * 0.8 {
-                    println!(
-                        "LOW21 stage={stage} model={model} tick={tick} power={:.3} pos={:?} grounded={grounded} goal={:?}",
-                        car.physics.power,
-                        car.world_pose().position,
-                        car.ai.as_ref().unwrap().objective()
-                    );
-                }
-                previous = snapshot;
             }
         }
     }

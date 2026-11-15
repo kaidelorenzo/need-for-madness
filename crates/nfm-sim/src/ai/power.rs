@@ -64,7 +64,7 @@ impl PowerMemory {
         // Large deficits still decide whether an off-route detour is justified.
         if !detour && !super::stunts::needs_power(ctx, stunts) && !maintains_protection(ctx, stunts)
         {
-            self.approach = None;
+            self.release_reservation();
             return None;
         }
         if self.cooldown > 0 || !ctx.grounded() || (self.approach.is_none() && self.search_in > 0) {
@@ -158,6 +158,13 @@ impl PowerMemory {
         }
         Some(approach.goal(ctx.me, GoalKind::Power(approach.ramp), None))
     }
+    /// A newly banked refill can satisfy this goal before its selected runway
+    /// is used. Expiring protection may reconsider it on this checkpoint leg.
+    fn release_reservation(&mut self) {
+        if let Some(approach) = self.approach.take() {
+            self.attempted.remove(&approach.ramp);
+        }
+    }
     /// Follow an already selected launch without searching for new opportunities.
     pub fn follow(&mut self, ctx: &Context<'_>, route: DriveGoal) -> Option<DriveGoal> {
         if self.flight.is_some() {
@@ -230,6 +237,81 @@ fn needed(ctx: &Context<'_>, config: &config::Power, stunts: &config::Stunts) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_refill_cancels_a_reservation_without_consuming_the_jump() {
+        use crate::ai::perception::{Landing, Launch, Surface, SurfaceKind, TrackIndex};
+        let mut sim = crate::race::Simulation::default();
+        sim.step([crate::input::Input::NEUTRAL; 2]);
+        let snapshot = sim.snapshot();
+        let mut car = sim.ai_observations()[0].clone();
+        car.power = 98.0;
+        car.power_reserve_seconds = 100.0 / crate::race::LEGACY_UPDATES_PER_SECOND;
+        let track = crate::race::Track::default();
+        let index = TrackIndex::new(&track);
+        let ctx = Context {
+            planning_lead: 0,
+            prediction: None,
+            progress: &snapshot.cars[0].progress,
+            track: &track,
+            cars: &[],
+            me: &car,
+            hz: 120,
+            index: &index,
+            race: &snapshot.race,
+        };
+        let launch = Launch {
+            ramp: 7,
+            tracker: 7,
+            entry: [0.0, 0.0, -3000.0],
+            approach_distance: 3000.0,
+            lateral_clearance: [-500.0, 500.0],
+            exit: [0.0, 1000.0, -5000.0],
+            origin: [0.0, 1000.0, -5000.0],
+            velocity: [0.0, 100.0, -200.0],
+            landing: Landing {
+                seconds: 2.0,
+                surface: Surface {
+                    position: [0.0, 0.0, -10000.0],
+                    normal: [0.0, 1.0, 0.0],
+                    kind: SurfaceKind::Ground,
+                    skid: None,
+                },
+                velocity: [0.0, -100.0, -200.0],
+                sampling_seconds: 0.025,
+            },
+        };
+        let stunts = config::Stunts {
+            power_below: 98,
+            reserve_below_ms: 2000,
+            ..Default::default()
+        };
+        let route = super::super::navigation::RoutePlan {
+            goal: super::super::navigation::goal(&ctx, &config::Racing::default()),
+            corridor: 1000,
+        };
+        for reserved in [true, false] {
+            let mut memory = PowerMemory {
+                approach: reserved.then(|| Approach::new(launch, car.position)),
+                attempted: [7, 8].into(),
+                ..Default::default()
+            };
+            assert!(
+                memory
+                    .goal(&ctx, &config::Power::default(), route, Some(&stunts))
+                    .is_none()
+            );
+            assert!(memory.approach.is_none());
+            assert_eq!(
+                memory.attempted.contains(&7),
+                !reserved,
+                "a canceled reservation is reusable; a completed/failed attempt stays consumed"
+            );
+            assert!(
+                memory.attempted.contains(&8),
+                "unrelated attempts stay consumed"
+            );
+        }
+    }
     #[test]
     fn expired_protection_does_not_force_a_healthy_racer_to_detour() {
         let mut sim = crate::race::Simulation::default();

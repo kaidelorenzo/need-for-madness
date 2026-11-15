@@ -1,3 +1,27 @@
+# Power-runway reservation lifetime
+
+- [x] Rerun the current matrix and trace takeoffs, pending awards and power gaps
+  at both rates; isolate the 120 Hz Garden/Lead case rather than assuming the
+  historical low-rate Tornado attribution still applies.
+- [x] Reproduce a refill canceling an unused runway while leaving its ID marked
+  attempted for the rest of the checkpoint leg.
+- [x] Release only that canceled reservation; preserve consumed attempts and all
+  existing resource, steering, physics and award rules.
+- [x] Verify all eight existing power-maintenance scenarios without relaxing
+  their thresholds. Record the actual reused jump and max-power landing award.
+- [x] Add component coverage and complete real-race GGRS replay of the handoff.
+
+Garden/Lead's time below 80% falls from 3.56 seconds to zero over 45 seconds;
+checkpoint count and damage stay unchanged. Mean power rises from 93.61 to 96.19
+(maximum 98). See [the diagnosis and qualification](ai-testing.md#releasing-an-unused-power-runway-ai-v102).
+Race agreement is v102; wire protocol remains 146. The broader displaced-pillar
+navigation issue and Garden damage are separate follow-ups.
+Validation: all 39 active content AI diagnostics, the standard simulation suite,
+13 manifest/agreement tests, 21 loading tests, strict sim/content/tools Clippy,
+formatting and whitespace checks pass. Navigation remains six passes and the
+existing displaced Lead Oxide pillar-clearance failure (59 damage in its first
+reported offset/yaw case). No failing check was weakened or ignored.
+
 # Earned-refill banking qualification
 
 - [x] Trace the actual Lead Oxide stage-1 flights, pending rewards and source
@@ -8,7 +32,8 @@
   the original five-second budget from actual takeoff, and reject a discarded
   stunt rather than allowing another jump to satisfy the test.
 - [x] Check both 21 and 120 Hz with complete per-tick rollback comparison.
-- [ ] Investigate the separate usable-jump power-maintenance failure.
+- [x] Investigate the separate usable-jump power-maintenance failure; see the
+  reservation-lifetime correction above.
 
 The focused banking test passes at both rates. The broad content AI diagnostics
 now report 37 passes, one power-maintenance failure and 58 ignored diagnostics.
