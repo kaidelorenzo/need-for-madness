@@ -942,6 +942,20 @@ impl Mad {
         let mut wall_hit = false;
         let mut wall_contact = false;
         for (tracker_index, t) in trackers.iter().enumerate() {
+            // Reject only trackers with no wheel inside the source's strict
+            // contact box. Read the live probes here: earlier trackers may
+            // have moved them. This keeps tracker order and all contact logic,
+            // while avoiding slope setup for unrelated parts of the stage.
+            if !(0..4).any(|k| {
+                x[k] > (t.x - t.radx) as f32
+                    && x[k] < (t.x + t.radx) as f32
+                    && z[k] > (t.z - t.radz) as f32
+                    && z[k] < (t.z + t.radz) as f32
+                    && y[k] > (t.y - t.rady) as f32
+                    && y[k] < (t.y + t.rady) as f32
+            }) {
+                continue;
+            }
             let mut n54 = 0;
             let mut n55 = 0;
             for k in 0..4 {

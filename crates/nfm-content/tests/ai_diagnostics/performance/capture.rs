@@ -27,6 +27,7 @@ enum Metric {
 #[derive(Clone, Copy)]
 struct Sampling {
     stage: u8,
+    paced: bool,
     instrumented: bool,
     retained: usize,
     resources: bool,
@@ -158,6 +159,7 @@ fn planning_capture_distinguishes_waiting_from_ready_result_collection() {
 fn report_original_control_outliers() {
     capture_outliers(Sampling {
         stage: 17,
+        paced: true,
         instrumented: true,
         retained: 1,
         resources: false,
@@ -170,6 +172,7 @@ fn report_original_control_outliers() {
 fn report_uninstrumented_outliers() {
     capture_outliers(Sampling {
         stage: 17,
+        paced: true,
         instrumented: false,
         retained: 1,
         resources: false,
@@ -183,9 +186,25 @@ fn report_tail_inventory() {
     for stage in [7, 17, 26] {
         capture_outliers(Sampling {
             stage,
+            paced: true,
             instrumented: true,
             retained: 3,
             resources: true,
+            secondary: Metric::Cpu,
+        });
+    }
+}
+
+#[test]
+#[ignore = "unpaced Garden/stage-26 tails: capture exact states and distinguish planner waits from live work"]
+fn report_unpaced_tail_inventory() {
+    for stage in [17, 26] {
+        capture_outliers(Sampling {
+            stage,
+            paced: false,
+            instrumented: true,
+            retained: 3,
+            resources: false,
             secondary: Metric::Cpu,
         });
     }
@@ -196,6 +215,7 @@ fn report_tail_inventory() {
 fn report_stage7_profile_windows() {
     capture_outliers(Sampling {
         stage: 7,
+        paced: true,
         instrumented: true,
         retained: 3,
         resources: true,
@@ -258,6 +278,7 @@ fn capture_outliers(config: Sampling) {
     let clock = StageClock::default();
     let mut worst: [Vec<CapturedTick>; 2] = std::array::from_fn(|_| Vec::new());
     let (mut snapshot_times, mut probe_times) = (Vec::new(), Vec::new());
+    let mut tick_times = Vec::new();
     let mut run = || {
         sim.step([Input::NEUTRAL]);
         let started = Instant::now();
@@ -278,6 +299,7 @@ fn capture_outliers(config: Sampling) {
             let cpu = thread_cpu()
                 .zip(cpu_started)
                 .map(|(end, start)| end.saturating_sub(start));
+            tick_times.push(wall);
             let phases = config.instrumented.then(|| *clock.0.lock().unwrap());
             let control =
                 phases.map(|timings| timings[0].expect("one live control phase per tick"));
@@ -307,8 +329,10 @@ fn capture_outliers(config: Sampling) {
                     config,
                 );
             }
-            let deadline = started + Duration::from_secs_f64(f64::from(tick + 1) / 120.0);
-            std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+            if config.paced {
+                let deadline = started + Duration::from_secs_f64(f64::from(tick + 1) / 120.0);
+                std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+            }
         }
     };
     if config.instrumented {
@@ -317,11 +341,22 @@ fn capture_outliers(config: Sampling) {
         run();
     }
     println!(
-        "TAIL_RUN stage={} final_digest={:016x}",
+        "TAIL_RUN stage={} paced={} final_digest={:016x}",
         config.stage,
+        config.paced,
         sim.snapshot().digest()
     );
     drop(sim);
+    report(
+        config.stage,
+        nfm_sim::ai::config::GroundModel::Planar,
+        if config.paced {
+            "capture_paced_tick"
+        } else {
+            "capture_unpaced_tick"
+        },
+        &mut tick_times,
+    );
     report_captures(&def, config, worst, snapshot_times, probe_times);
 }
 

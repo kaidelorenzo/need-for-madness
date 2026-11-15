@@ -283,47 +283,74 @@ fn report_late_race_planning_headroom() {
 }
 
 #[test]
-#[ignore = "reconstruct identified late ticks and replay their snapshots; original outlier states were not captured"]
-fn report_late_steering_scenes() {
-    let def = definition(
-        17,
-        nfm_sim::ai::config::GroundModel::Planar,
-        &CAR_NAMES[..7],
-    );
-    let mut sim = Simulation::from_definition(&def);
-    for frame in [1665, 1907, 1943, 3319, 6937] {
-        while sim.frame() < frame {
-            sim.step([Input::NEUTRAL]);
-        }
-        let before = sim.snapshot();
-        sim.step([Input::NEUTRAL]);
-        let expected = sim.snapshot();
-        let samples = capture::replay_tick(&def, &before, &expected);
-        for (phase, work) in &samples.model_work {
-            println!("MODEL_WORK frame={frame} phase={phase} {work:?}");
-        }
-        println!(
-            "STEERING_SCENE frame={frame} before_digest={:016x}",
-            before.digest()
+#[ignore = "replay exact captured v103 contact-heavy tails; verify original state digests before profiling"]
+fn report_recorded_tail_scenes() {
+    for (stage, frames) in [
+        (
+            17,
+            &[
+                (2106, 0xaded_e04f_371c_62ca, 0x120d_9c4f_f8f3_4d98),
+                (5910, 0xb634_c071_caab_aa11, 0xde4d_03e2_08b7_0bc6),
+            ][..],
+        ),
+        (
+            26,
+            &[
+                (114, 0x787d_2508_3ac1_2ad4, 0xf8b6_5a82_5dec_a497),
+                (126, 0xb2e8_4519_878b_6029, 0xab47_beb8_7a61_ada8),
+                (5890, 0x7bfa_0871_5a68_7054, 0x94f6_f0c2_c98c_b1f9),
+            ][..],
+        ),
+    ] {
+        let def = definition(
+            stage,
+            nfm_sim::ai::config::GroundModel::Planar,
+            &CAR_NAMES[..7],
         );
-        for (phase, mut values) in samples.phases {
-            report(
-                17,
-                nfm_sim::ai::config::GroundModel::Planar,
-                &format!("scene_{frame}_{phase}"),
-                &mut values,
+        let mut sim = Simulation::from_definition(&def);
+        for &(frame, before_digest, after_digest) in frames {
+            while sim.frame() < frame {
+                sim.step([Input::NEUTRAL]);
+            }
+            let before = sim.snapshot();
+            sim.step([Input::NEUTRAL]);
+            let expected = sim.snapshot();
+            assert_eq!(
+                before.digest(),
+                before_digest,
+                "stage={stage} frame={frame} captured source"
             );
-        }
-        for (phase, mut values) in samples.cpu {
-            report(
-                17,
-                nfm_sim::ai::config::GroundModel::Planar,
-                &format!("scene_{frame}_{phase}_thread_cpu"),
-                &mut values,
+            assert_eq!(
+                expected.digest(),
+                after_digest,
+                "stage={stage} frame={frame} original result"
             );
+            let samples = capture::replay_tick(&def, &before, &expected);
+            for (phase, work) in &samples.model_work {
+                println!("MODEL_WORK stage={stage} frame={frame} phase={phase} {work:?}");
+            }
+            println!(
+                "RECORDED_SCENE stage={stage} frame={frame} before_digest={before_digest:016x}"
+            );
+            for (phase, mut values) in samples.phases {
+                report(
+                    stage,
+                    nfm_sim::ai::config::GroundModel::Planar,
+                    &format!("scene_{frame}_{phase}"),
+                    &mut values,
+                );
+            }
+            for (phase, mut values) in samples.cpu {
+                report(
+                    stage,
+                    nfm_sim::ai::config::GroundModel::Planar,
+                    &format!("scene_{frame}_{phase}_thread_cpu"),
+                    &mut values,
+                );
+            }
+            assert_eq!(samples.live_physics_forks, 0);
+            assert_eq!(samples.live_route_searches, 0);
         }
-        assert_eq!(samples.live_physics_forks, 0);
-        assert_eq!(samples.live_route_searches, 0);
     }
 }
 

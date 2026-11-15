@@ -1,3 +1,23 @@
+# Repeatable performance tails after pillar navigation
+
+- [x] Compare paced play and unpaced throughput before treating planner waits
+  as visible stalls; preserve exact source/result states for repeatable tails.
+- [x] Attribute Garden/stage-26 forecast costs with phase timing and GNU sampling.
+- [x] Add only a source-equivalent no-contact tracker rejection, evaluated from
+  current probes in authored tracker order.
+- [x] Compare all 21,600 tick-state sequences before/after on stages 7/17/26;
+  hashes match and instrumented replay matches every snapshot.
+- [x] Verify the all-feature simulation suite, including legacy-oracle coverage.
+- [x] Finish pinned-Java (100 fixture groups), content AI/navigation (39/eight
+  active tests), the five exact recorded scenes and strict Clippy/format checks.
+  All-feature simulation coverage is 609 unit plus 36 integration tests.
+
+Forecast physics CPU per step is about 69–73% lower. Garden/stage-26 unpaced
+capture p99 drops from 3.01/4.92 ms to 1.23/1.47 ms on this machine. The 1 ms goal
+and non-reproducing original spikes remain open. No physics rule, AI decision,
+planning cadence, flag or agreement version changes.
+See [the measurements and exactness argument](ai-testing.md#rejecting-unrelated-terrain-work-without-changing-motion).
+
 # Pillar navigation and compound obstacles
 
 - [x] Trace the original displacement/damage and verify its initial front-wheel

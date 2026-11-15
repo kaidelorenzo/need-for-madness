@@ -1820,7 +1820,8 @@ steering span recorded 22.75 ms wall time and 22.74 ms charged thread CPU time.
 No cgroup throttling was recorded. This rules out attributing the whole result
 to a blocking planning join, but does not identify its instruction-level cause.
 
-`report_late_steering_scenes` reconstructs the reported Garden tick identifiers
+The historical scene report (superseded by `report_recorded_tail_scenes` below)
+reconstructed the reported Garden tick identifiers
 (1665, 1907, 6937) and repeats each loaded snapshot nine times through the GGRS
 request path, requiring identical resulting snapshots. The reconstructed 6937
 case takes 0.48 ms median / 0.74 ms maximum per-car steering; the 1907 case still
@@ -1941,7 +1942,7 @@ on GGRS replay. See [paired query measurements](measurements/ai-query-accelerati
 This is a local improvement, not a whole-game 1 ms p99 claim.
 
 ```sh
-cargo test --release -p nfm-content --test ai_diagnostics report_late_steering_scenes -- --ignored --nocapture --test-threads=1
+cargo test --release -p nfm-content --test ai_diagnostics report_recorded_tail_scenes -- --ignored --nocapture --test-threads=1
 cargo test --release -p nfm-content --test ai_diagnostics report_tail_inventory -- --ignored --nocapture --test-threads=1
 ```
 
@@ -2516,3 +2517,75 @@ This does not show a broad median-cost increase from footprint discovery. It is
 not an isolated microbenchmark or proof of a speedup: trajectories change and
 VM scheduling varies. Garden/stage-26 tails still exceed the aspirational 1 ms
 p99 target; this navigation correction does not close performance qualification.
+
+## Rejecting unrelated terrain work without changing motion
+
+Following the pillar work, distinguish the unpaced throughput/rollback workload
+from ordinary 120 Hz play. An eight-second paced release sample had only one
+initial planning wait below 0.8 ms on Garden and none on stage 26. That does not
+prove later races cannot miss planning deadlines. Unpaced captures expose real
+forecast costs, but their application waits are not automatically in-game stalls.
+
+`report_unpaced_tail_inventory` retains original whole-tick and thread-CPU tail
+states for Garden/stage 26, with phase attribution and nine exact GGRS replays.
+Existing paced inventories retain their original timing policy. Capture reports
+label their pace and exclude snapshot/probe setup from the timed simulation step.
+The five selected contact-heavy source/result digest pairs now live in
+`report_recorded_tail_scenes`; the old guessed-frame scene report is replaced.
+It verifies those original digests before attributing any replay measurements.
+
+Two stage-26 states reproduced roughly 15–20 ms loaded-tick medians before this
+change, dominated by full-physics clearance forecasts rather than live steering.
+Other original spikes, including frame 5890, replay much faster; no code cause is
+claimed for those non-reproducing spikes. A GNU sampling profile charged about
+57% exclusive CPU to `VehicleDynamics::advance_motion`. Sampled assembly placed
+most of that work in the terrain loop, including slope/trigonometric setup for
+trackers which no wheel could contact.
+
+The port now rejects a tracker only when **none of its four current wheel probes
+passes the original strict contact-box test**. It reads live probes at each
+tracker, after earlier trackers may have moved them. The source's per-wheel
+conditions, tracker order, projection, damage, random consumption and final
+reconstruction remain in place. This is an exact early rejection, not a new
+collision shape, truncated forecast, timing budget or physics adaptation. No
+option or race-agreement change is needed: race agreement remains v103 and wire
+protocol 146.
+
+Before/after release qualification on stages 7, 17 and 26 hashes every complete
+snapshot digest over 7,200 ticks per stage. All **21,600 tick sequences** match:
+
+| Stage | Unchanged sequence hash |
+| --- | --- |
+| 7 | `a6a8c63d7f13323eb525027db6c3e80c5d7d6e4bd93b2a7a502c377cc854c204` |
+| 17 | `c83d460ab54eedc4f161ba029317ebde4005943b8b08f3c24550fc7b51b76e20` |
+| 26 | `2543a833533afd5dbf5d45817bbd6134318c8a2edf971da0ee91fbd9deb83cef` |
+
+The identical instrumented replay checks every resulting snapshot against its
+uninstrumented run. Measured forecast-physics thread CPU per step decreases from
+20.13 to 6.22 microseconds (stage 7), 34.76 to 9.38 (Garden), and 53.03 to 14.53
+(stage 26). Speculative worker cancellation can slightly change how many extra
+forecasts finish; it does not change any published state or input. These are
+local sampled costs, not portable hardware limits.
+
+An isolated rerun of the original captured ticks preserves both source/result
+digests and all nine resulting replay snapshots. Whole loaded-tick median costs
+change from 9.77 to 3.28 ms (Garden frame 2106), 5.17 to 2.62 ms (Garden 5910),
+20.52 to 7.53 ms (stage 26 frame 114), and 16.04 to 6.27 ms (stage 26 frame 126).
+Restoring a tick recreates its pending planning work, so these loaded-tick times
+are deliberately different from normal paced play with a planning lead.
+
+The same unpaced capture's tick p99 changes from **3.006 to 1.225 ms** on Garden
+and **4.921 to 1.470 ms** on stage 26. The 1 ms p99 aspiration remains unmet.
+Rare maxima and remaining live-steering costs still require qualification;
+optimizing these forecasts does not establish consistent display frame times.
+
+```sh
+cargo test --release -p nfm-content --test ai_diagnostics report_contact_clearance_components -- --ignored --nocapture
+cargo test --release -p nfm-content --test ai_diagnostics report_unpaced_tail_inventory -- --ignored --nocapture
+cargo test --release -p nfm-content --test ai_diagnostics report_recorded_tail_scenes -- --ignored --nocapture
+```
+
+Validation also passes all 609 all-feature simulation unit tests and 36 simulation
+integration tests, 100 freshly verified pinned-Java fixture groups, 39 active
+content AI diagnostics, eight active navigation tests, formatting and strict
+sim/content/tools Clippy. No fixture or gameplay threshold was weakened.
