@@ -13,6 +13,7 @@ pub(crate) struct Sample {
     pub terminal: f64,
     pub deviation: f64,
     pub blocked: bool,
+    pub traffic_blocked: bool,
 }
 thread_local! {
     static TRACE: RefCell<Option<Vec<Sample>>> = const { RefCell::new(None) };

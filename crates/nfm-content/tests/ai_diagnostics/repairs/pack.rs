@@ -2,13 +2,19 @@
 use super::*;
 use std::fmt::Write;
 
-fn garden(hz: u32, subject: usize, power: f32, damage: i32) -> nfm_sim::rollback::RollbackState {
+fn garden(
+    hz: u32,
+    seed: u64,
+    subject: usize,
+    power: f32,
+    damage: i32,
+) -> nfm_sim::rollback::RollbackState {
     let base = RaceOptions {
         stage: "17".into(),
         tick_hz: hz,
         bots: 6,
         laps: Some(15),
-        seed: 0,
+        seed,
         cars: CAR_NAMES[..7].iter().map(|s| (*s).to_owned()).collect(),
         ai: vec![Profile::advanced_racer()],
         ..Default::default()
@@ -17,7 +23,7 @@ fn garden(hz: u32, subject: usize, power: f32, damage: i32) -> nfm_sim::rollback
     .unwrap();
     let mut track = base.track().clone();
     track.grid[0].x = 100_000;
-    let def = RaceDefinition::new(track, base.cars().to_vec(), 0)
+    let def = RaceDefinition::new(track, base.cars().to_vec(), seed)
         .unwrap()
         .with_bots(6)
         .unwrap()
@@ -37,14 +43,14 @@ fn report_mixed_garden_repairs() {
     for hz in [21, 120] {
         for subject in [3, 4, 6] {
             for (power, damage) in [(40.0, 70), (98.0, 85)] {
-                episode(hz, subject, power, damage);
+                episode(hz, 0, subject, power, damage);
             }
         }
     }
 }
 
-fn episode(hz: u32, subject: usize, power: f32, damage: i32) {
-    let mut sim = garden(hz, subject, power, damage);
+fn episode(hz: u32, seed: u64, subject: usize, power: f32, damage: i32) {
+    let mut sim = garden(hz, seed, subject, power, damage);
     let mut csv = String::from(
         "tick,x,y,z,yaw,speed,power,damage,goal,objective,controller,input,checkpoint,lap,repairs\n",
     );
@@ -130,18 +136,116 @@ fn episode(hz: u32, subject: usize, power: f32, damage: i32) {
     let snapshot = sim.snapshot();
     let c = &snapshot.cars[subject];
     println!(
-        "PACK_REPAIR hz={hz} subject={subject} model={} power={power} damage={damage} outcome={outcome} ticks={elapsed} requested={requested:?} committed={committed:?} phases={phases:?} below80={below80} progress=({}, {}) final_damage={} pos={:?}",
+        "PACK_REPAIR hz={hz} seed={seed} subject={subject} model={} power={power} damage={damage} outcome={outcome} ticks={elapsed} requested={requested:?} committed={committed:?} phases={phases:?} below80={below80} progress=({}, {}) final_damage={} pos={:?}",
         CAR_NAMES[subject],
         c.progress.completed_laps,
         c.progress.next_checkpoint,
         c.physics.hitmag,
         c.world_pose().position
     );
-    let prefix = format!("nfm-garden-repair-{hz}-{subject}-{damage}");
+    let prefix = format!("nfm-garden-repair-{hz}-{subject}-{damage}-seed{seed}");
     std::fs::write(std::env::temp_dir().join(format!("{prefix}.csv")), csv).unwrap();
     std::fs::write(
         std::env::temp_dir().join(format!("{prefix}-states.txt")),
         states,
     )
     .unwrap();
+}
+
+#[test]
+#[ignore = "tick-local departure observations before the urgent rear-quarter collision"]
+fn report_urgent_departure_traffic() {
+    let mut sim = garden(120, 0, 6, 98.0, 85);
+    let mut csv = String::from(
+        "tick,id,x,y,z,yaw,vx,vz,speed,damage,radius,max_speed,target_x,target_z,input\n",
+    );
+    for tick in 0..=120 {
+        let plans = sim.simulation().ai_plans();
+        for car in sim
+            .simulation()
+            .ai_observations()
+            .iter()
+            .filter(|c| [4, 6].contains(&c.id.0))
+        {
+            let target = plans
+                .iter()
+                .find(|(id, _)| *id == car.id)
+                .and_then(|(_, p)| *p)
+                .map_or([0; 3], |p| p.movement.target);
+            writeln!(
+                csv,
+                "{tick},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                car.id.0,
+                car.position[0],
+                car.position[1],
+                car.position[2],
+                car.pose.yaw,
+                car.velocity[0],
+                car.velocity[2],
+                car.speed,
+                car.damage,
+                car.radius,
+                car.max_speed(),
+                target[0],
+                target[2],
+                sim.simulation().last_inputs()[usize::from(car.id.0)].bits()
+            )
+            .unwrap();
+        }
+        crate::traffic::advance(&mut sim);
+    }
+    let path = std::env::temp_dir().join("nfm-urgent-departure-traffic.csv");
+    std::fs::write(&path, csv).unwrap();
+    println!("DEPARTURE_TRAFFIC {}", path.display());
+}
+
+#[test]
+#[ignore = "paired repair quality across five seeds, not a fixed-time acceptance target"]
+fn report_mixed_garden_repair_seeds() {
+    for seed in 0..5 {
+        for hz in [21, 120] {
+            for subject in [3, 4, 6] {
+                for (power, damage) in [(40.0, 70), (98.0, 85)] {
+                    episode(hz, seed, subject, power, damage);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn urgent_garden_departure_survives_traffic_and_reaches_repair() {
+    for hz in [21, 120] {
+        let mut sim = garden(hz, 0, 6, 98.0, 85);
+        let mut saved = None;
+        let mut repaired = false;
+        for tick in 1..=hz * 75 {
+            crate::traffic::advance(&mut sim);
+            let state = sim.snapshot();
+            assert!(
+                state.cars[6].progress.eliminated_at.is_none(),
+                "hz={hz} tick={tick}"
+            );
+            if tick == hz {
+                saved = Some(state.clone());
+            }
+            if tick == hz * 2 {
+                let checkpoint = saved.take().unwrap();
+                let frame = i32::try_from(checkpoint.frame).unwrap();
+                let cell = ggrs::GameStateCell::default();
+                cell.save(frame, Some(checkpoint), None);
+                sim.apply(vec![ggrs::GgrsRequest::LoadGameState { cell, frame }])
+                    .unwrap();
+                for _ in 0..hz {
+                    crate::traffic::advance(&mut sim);
+                }
+                assert_eq!(sim.snapshot(), state, "departure replay at {hz} Hz");
+            }
+            if state.cars[6].progress.repair.repairs > 0 {
+                repaired = true;
+                break;
+            }
+        }
+        assert!(repaired, "urgent repair must actually finish at {hz} Hz");
+    }
 }

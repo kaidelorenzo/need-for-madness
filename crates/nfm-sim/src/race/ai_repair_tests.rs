@@ -159,7 +159,7 @@ fn report_high_power_repair_steering_candidates() {
         sim.step([Input::NEUTRAL]);
     }
     let mut csv = String::from(
-        "tick,first,later,issued,x,z,vx,vz,remaining,lateral,corner_x,corner_z,terminal,deviation,blocked\n",
+        "tick,first,later,issued,x,z,vx,vz,remaining,lateral,corner_x,corner_z,terminal,deviation,blocked,traffic_blocked\n",
     );
     for _ in 0..180 {
         let samples = crate::ai::steering_trace::capture(|| sim.step([Input::NEUTRAL]));
@@ -167,7 +167,7 @@ fn report_high_power_repair_steering_candidates() {
         for s in samples {
             writeln!(
                 csv,
-                "{},{},{},{issued},{},{},{},{},{},{},{},{},{},{},{}",
+                "{},{},{},{issued},{},{},{},{},{},{},{},{},{},{},{},{}",
                 s.tick,
                 s.first,
                 s.later,
@@ -181,7 +181,8 @@ fn report_high_power_repair_steering_candidates() {
                 s.corner[1],
                 s.terminal,
                 s.deviation,
-                s.blocked
+                s.blocked,
+                s.traffic_blocked
             )
             .unwrap();
         }

@@ -104,3 +104,60 @@ fn resource_departures_wait_for_parallel_traffic_before_crossing_its_lane() {
         }
     }
 }
+
+#[test]
+fn linear_path_screen_includes_traffic_from_behind() {
+    let def = RaceDefinition::practice(crate::roster::PlayerCount::new(2).unwrap());
+    let mut sim = Simulation::from_definition(&def);
+    sim.step([Input::NEUTRAL; 2]);
+    let snapshot = sim.snapshot();
+    let observed = sim.ai_observations().to_vec();
+    let index = TrackIndex::new(def.track());
+    for hz in [21, 120] {
+        for crossing in [true, false] {
+            let mut cars = observed.clone();
+            cars[0].position = [0.0; 3];
+            cars[0].pose.yaw = 0.0;
+            cars[0].velocity = [0.0, 0.0, -100.0];
+            cars[0].route.as_mut().unwrap().tangent = [0.0, 0.0, -1.0];
+            // Behind the static alongside window, but on the proposed crossing.
+            cars[1].position = [-600.0, 0.0, 400.0];
+            cars[1].pose.yaw = 0.0;
+            cars[1].velocity = [0.0, 0.0, if crossing { -100.0 } else { 100.0 }];
+            let ctx = Context {
+                planning_lead: 0,
+                prediction: None,
+                progress: &snapshot.cars[0].progress,
+                track: def.track(),
+                cars: &cars,
+                me: &cars[0],
+                hz,
+                index: &index,
+                race: &snapshot.race,
+            };
+            let goal = DriveGoal {
+                kind: GoalKind::Repair(0),
+                approach: Some([0, 0, 0]),
+                target: [-5000, 0, -2000],
+                next: None,
+                speed_limit: None,
+            };
+            let mut plan = Plan::new(&ctx, &Driving::default(), goal);
+            plan.speed = 100.0;
+            let config = Traffic::default();
+            assert_eq!(
+                passing_lane_clear(&ctx, goal, &config, &plan, plan.target, None),
+                !crossing,
+                "the existing motion screen identifies the crossing"
+            );
+            assert!(passing_lane_clear(
+                &ctx,
+                goal,
+                &config,
+                &plan,
+                [0, -5000],
+                None
+            ));
+        }
+    }
+}

@@ -2669,7 +2669,7 @@ Run it with:
 cargo test -p nfm-content --test ai_diagnostics report_mixed_garden_repairs -- --ignored --nocapture
 ```
 
-It writes `nfm-garden-repair-{hz}-{subject}-{damage}.csv` and a matching
+It writes `nfm-garden-repair-{hz}-{subject}-{damage}-seed{seed}.csv` and a matching
 `-states.txt` in the system temporary directory. Phase counts distinguish racing,
 waiting under a repair objective, power preparation, grounded repair movement and
 airborne repair movement. The state trace includes approach/preparation memory;
@@ -2714,3 +2714,123 @@ as do 39 active content AI diagnostics and eight navigation tests. The isolated
 live departure fails against the original traffic code and passes with the shared
 guard at both rates, including rollback. Strict sim/content/tools Clippy,
 formatting and whitespace checks pass. Race agreement is v104; wire remains 146.
+
+## Resource departures follow predicted steering motion (AI v105)
+
+The initial parallel-lane correction did not cover a car approaching from behind
+once the damaged driver had started turning. The urgent Garden trace at 120 Hz
+shows why the existing passing-path screen is insufficient here:
+
+| Tick | Lead speed | Speed projected along the target chord | Lead yaw | Actual separation from Nimi | Projected closest separation |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 13 | 13.2 | 289 | 0.0° | 514 cm | 486 cm |
+| 48 | 50.3 | 289 | 18.3° | 489 cm | 441 cm |
+| 72 | 79.2 | 289 | 47.6° | 398 cm | 387 cm |
+| 84 | 94.7 | 289 | 61.8° | 321 cm | 321 cm |
+
+These are observations immediately before the corresponding tick, using a
+one-second traffic horizon and the configured 356 cm combined preferred gap.
+The chord projection assumes instantaneous travel at the planned speed. It
+predicts that Lead crosses ahead of Nimi while the real car is still accelerating
+and turning. The static parallel guard stops applying beyond 45° yaw, before the
+conflict enters that envelope. Source physics then causes contact and damage;
+this is an AI forecast limitation, not a physics defect.
+
+The retained correction screens the steering trajectories already being scored
+for resource movement. Its own motion includes the existing acceleration,
+steering actuator and grip model. Other cars keep their observed velocity.
+Each step checks relative swept motion, including peers behind the intended
+target chord. A separating initial overlap remains allowed. It uses existing
+traffic clearance and bounds its horizon by both the steering forecast and the
+configured traffic horizon. No new search, search cadence, safety distance,
+physics rule or per-car/stage condition is introduced.
+
+Terrain and traffic remain separate hazards. An early candidate rejected some
+21 Hz Crab run-ups because its flat estimate could not model the launch.
+Traffic screening now also runs inside the existing full-physics terrain
+qualification, using the actual forecast's height. Flying above another car
+must not be rejected as an unavoidable ground collision. The explicit physics
+steering model shares the screen as well.
+
+This is enabled through the configured Traffic policy for Repair/Power movement.
+Ordinary racing retains its previous traffic policy. Intentional attack targets
+and favorable exchanges retain their existing exemptions. The screen is derived
+from the tick's immutable observations; no wall-clock result or new asynchronous
+state enters rollback.
+
+The paired matrix uses seeds 0–4, six healthy-or-damaged bot slots, three subjects,
+two starting conditions and two rates: 60 episodes per version. Only the subject
+begins damaged. Before is e678e15; after includes trajectory screening and terrain
+qualification. The [complete paired rows](measurements/ai-repair-traffic-2026-11-15.csv)
+include failures as well as successes:
+
+| Rate | Repairs before | Repairs after |
+| --- | ---: | ---: |
+| 21 Hz | 25/30 | 30/30 |
+| 120 Hz | 23/30 | 29/30 |
+
+Urgent Lead changes from wasted in all five seeds at both rates to repaired in
+all five. Median repair time is 5.86 s at 21 Hz and 18.93 s at 120 Hz. Low-power
+Nimi at 120 Hz changes from four successes (27.36 s median among successes) to
+five (11.03 s median). These figures describe this matrix, not general success
+probabilities or a requirement for identical trajectories between rates.
+
+The tradeoffs remain visible. Crab's urgent repair is slower (21 Hz median
+5.19 → 9.29 s; 120 Hz 5.44 → 6.35 s). Low-power Lead at 120 Hz still repairs in
+four of five seeds, but the failed seed changes: seed 0 now abandons its first
+approach after two seconds without entry-distance progress and is later wasted;
+seed 2 now succeeds. A repair can still suffer contact and need another approach.
+Do not interpret surviving the opening as a collision-free departure or a complete
+solution to repair strategy.
+
+Reproduction commands:
+
+```sh
+cargo test -p nfm-content --test ai_diagnostics report_urgent_departure_traffic -- --ignored --nocapture
+cargo test -p nfm-content --test ai_diagnostics report_mixed_garden_repair_seeds -- --ignored --nocapture
+cargo test -p nfm-content --test ai_diagnostics urgent_garden_departure_survives
+```
+
+The active urgent-departure regression fails against the original traffic code
+at 21 Hz tick 32. It requires survival through an actual repair at both rates
+and restores/replays the opening second against the complete snapshot. Component
+coverage includes crossing motion behind the static window, segment interiors,
+vertical separation and separating versus deepening an initial overlap.
+
+Race agreement advances to v105; wire protocol remains 146. Physics is unchanged.
+
+Release timing uses the existing four-stage, six-bot, 60-second-per-stage report,
+run sequentially before and after. It collects 7,200 uninstrumented ticks per
+stage and separately checks that instrumented replay has exactly the same final
+state. These versions choose different inputs, so this is an aggregate cost
+check, not an identical-work microbenchmark or a portable frame budget.
+
+| Stage | Median before → after | p99 before → after |
+| --- | ---: | ---: |
+| 1 | 0.060 → 0.067 ms | 0.874 → 0.808 ms |
+| 7 | 0.185 → 0.200 ms | 1.151 → 1.182 ms |
+| 17 | 0.198 → 0.191 ms | 1.364 → 1.519 ms |
+| 26 | 0.220 → 0.197 ms | 1.797 → 1.885 ms |
+
+The [timing rows](measurements/ai-repair-traffic-performance-2026-11-15.csv)
+retain every phase, including maxima. Medians and tails are mixed; this change
+is not a performance optimization. Stage 1 retains about 304 active-bot seconds
+in both versions; the other stages retain all 360. The candidate run contains
+an isolated 49 ms maximum on stage 17, versus 25 ms before. This report alone
+cannot attribute an individual outlier to AI computation or host scheduling.
+
+```sh
+cargo test --release -p nfm-content --test ai_diagnostics performance::report_full_grid_tick_distribution -- --ignored --exact --nocapture --test-threads=1
+```
+
+A second run of the same compiled release binary reproduces each final state,
+but not the 49 ms stage-17 maximum: that stage's p99/max are 1.229/22.157 ms.
+A 40.590 ms maximum appears on stage 26 instead. The repeat's p99 values across
+stages 1/7/17/26 are 0.705/0.969/1.229/1.592 ms. Those observations remain in the
+CSV as `after_repeat`; they do not establish a cause for scheduling tails.
+
+Validation: 614 all-feature simulation unit tests, 36 integration tests, 40 active
+content AI diagnostics and eight navigation tests pass. The release report's
+instrumented replays match every final car/RNG state. Strict sim/content/tools
+Clippy, rustfmt and whitespace checks pass. The sixty final repair episodes
+include the configured-horizon and vertical-motion checks.

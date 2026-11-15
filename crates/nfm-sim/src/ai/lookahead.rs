@@ -58,9 +58,19 @@ impl ControlPlan {
         d.flag(self.brake_first);
     }
 }
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+struct Hazards {
+    contact: bool,
+    traffic: bool,
+}
+#[derive(Default)]
+struct Checks<'a> {
+    bound: Option<(bool, i32)>,
+    traffic: Option<&'a planar::traffic::Forecast<'a>>,
+}
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Score {
-    unsafe_contact: bool,
+    hazards: Hazards,
     damage: i32,
     /// First-contact speed for planar estimates; source forecasts use actual damage.
     impact_speed: f32,
@@ -70,7 +80,7 @@ struct Score {
 }
 impl Score {
     fn safety(self) -> (bool, i32) {
-        (self.unsafe_contact, self.damage)
+        (self.hazards.contact || self.hazards.traffic, self.damage)
     }
     fn better(self, other: Self) -> bool {
         self.safety()
@@ -120,6 +130,7 @@ pub(super) fn control(
         .next_checkpoint(ctx.progress)
         .filter(|_| kind == GoalKind::Race)
         .map(|gate| (gate, ctx));
+    let traffic = planar::traffic::Forecast::new(ctx, path);
     let candidates = candidates(baseline, first, horizon, kind);
     span.record("candidates", candidates.len());
     span.record("horizon", horizon);
@@ -130,6 +141,7 @@ pub(super) fn control(
         for (index, candidate) in candidates.iter().copied().enumerate() {
             let initial = &initial;
             let speed_limit = path.speed;
+            let traffic = &traffic;
             scope.spawn(
                 async move {
                     let score = evaluate(
@@ -139,7 +151,10 @@ pub(super) fn control(
                         corridor,
                         speed_limit,
                         checkpoint,
-                        None,
+                        Checks {
+                            traffic: Some(traffic),
+                            ..Default::default()
+                        },
                     );
                     (index, candidate, score)
                 }
@@ -195,7 +210,10 @@ pub(super) fn control(
         corridor,
         path.speed,
         checkpoint,
-        Some(score.safety()),
+        Checks {
+            bound: Some(score.safety()),
+            traffic: Some(&traffic),
+        },
     ) else {
         return Some(moving);
     };
@@ -261,10 +279,11 @@ fn evaluate(
     path: Corridor,
     speed_limit: f32,
     checkpoint: Option<(&crate::race::Checkpoint, &Context<'_>)>,
-    bound: Option<(bool, i32)>,
+    checks: Checks<'_>,
 ) -> Option<Score> {
     let mut forecast = initial.clone();
     let mut blocked = false;
+    let mut unsafe_traffic = false;
     let mut reached_gate = checkpoint.is_none();
     let mut passage = checkpoint
         .map(|(gate, ctx)| super::checkpoint::Passage::on_track(ctx, gate, initial.body()));
@@ -282,7 +301,11 @@ fn evaluate(
     let rolling_slowdown = plan.brake_first && plan.switch_after < horizon;
     let metric = path.metric();
     for tick in 0..horizon {
+        let from = forecast.position();
         forecast.step(plan.take(forecast.dynamics().speed, speed_limit));
+        unsafe_traffic |= checks
+            .traffic
+            .is_some_and(|screen| screen.blocked(from, forecast.position(), tick));
         if rolling_slowdown && tick < plan.switch_after && forecast.dynamics().speed <= 3.0 {
             return None;
         }
@@ -295,7 +318,10 @@ fn evaluate(
             .hitmag
             .saturating_sub(initial.dynamics().hitmag)
             .max(0);
-        if bound.is_some_and(|limit| (blocked, damage) > limit) {
+        if checks
+            .bound
+            .is_some_and(|limit| (blocked || unsafe_traffic, damage) > limit)
+        {
             return None;
         }
         if let (Some(passage), Some((_, ctx))) = (&mut passage, checkpoint) {
@@ -313,10 +339,13 @@ fn evaluate(
     let (remaining, lateral) =
         metric.distance(forecast.position(), !gate_at_corner || reached_gate);
     Some(Score {
+        hazards: Hazards {
+            contact: blocked || forecast.dynamics().capsized,
+            traffic: unsafe_traffic,
+        },
         impact_speed: 0.0,
         bypassed_gate,
         missed_gate: !reached_gate,
-        unsafe_contact: blocked || forecast.dynamics().capsized,
         damage: forecast
             .dynamics()
             .hitmag
@@ -527,9 +556,15 @@ mod tests {
                         let mut evaluations = 0;
                         for &plan in plans {
                             evaluations += 1;
-                            if let Some(score) =
-                                evaluate(&initial, plan, horizon, path, 500.0, None, None)
-                                && best.is_none_or(|(_, old)| score.better(old))
+                            if let Some(score) = evaluate(
+                                &initial,
+                                plan,
+                                horizon,
+                                path,
+                                500.0,
+                                None,
+                                Checks::default(),
+                            ) && best.is_none_or(|(_, old)| score.better(old))
                             {
                                 best = Some((plan, score));
                             }
@@ -568,7 +603,7 @@ mod tests {
     fn avoiding_a_gate_bypass_precedes_short_term_route_distance() {
         let approach = Score {
             impact_speed: 0.0,
-            unsafe_contact: false,
+            hazards: Hazards::default(),
             damage: 0,
             bypassed_gate: false,
             missed_gate: true,
@@ -588,7 +623,10 @@ mod tests {
         assert!(collected.better(approach));
         assert!(
             bypass.better(Score {
-                unsafe_contact: true,
+                hazards: Hazards {
+                    contact: true,
+                    ..Default::default()
+                },
                 ..collected
             }),
             "checkpoint priority cannot justify a physical hazard"
@@ -664,6 +702,7 @@ mod tests {
                 handbrake: false,
                 checked: None,
                 traffic: None,
+                traffic_screen: None,
             };
             let settings = Lookahead::default();
             let mut plan = control(
@@ -763,6 +802,7 @@ mod tests {
                 handbrake: false,
                 checked: None,
                 traffic: None,
+                traffic_screen: None,
             };
             let settings = Lookahead::default();
             let mut plan =
@@ -831,8 +871,16 @@ mod tests {
                             ticks(150, hz),
                         );
                         let horizon = ticks(450, hz);
-                        let complete =
-                            evaluate(&initial, plan, horizon, corridor, 500.0, None, None).unwrap();
+                        let complete = evaluate(
+                            &initial,
+                            plan,
+                            horizon,
+                            corridor,
+                            500.0,
+                            None,
+                            Checks::default(),
+                        )
+                        .unwrap();
                         for bound in [(false, 0), (false, 100), (true, 0)] {
                             match evaluate(
                                 &initial,
@@ -841,7 +889,10 @@ mod tests {
                                 corridor,
                                 500.0,
                                 None,
-                                Some(bound),
+                                Checks {
+                                    bound: Some(bound),
+                                    ..Default::default()
+                                },
                             ) {
                                 Some(result) => assert_eq!(result, complete),
                                 None => assert!(
@@ -904,6 +955,7 @@ mod tests {
             handbrake: false,
             checked: None,
             traffic: None,
+            traffic_screen: None,
         };
         for kind in [GoalKind::Repair(0), GoalKind::Power(0)] {
             let corridor = Corridor::new(&ctx, &path, kind);
@@ -972,6 +1024,7 @@ mod tests {
                         handbrake: false,
                         checked: None,
                         traffic: None,
+                        traffic_screen: None,
                     };
                     let baseline =
                         input(Input::UP | super::super::motion::steer(&me, path.target, 3));
@@ -1086,6 +1139,7 @@ mod turnaround_tests {
                 handbrake: false,
                 checked: None,
                 traffic: None,
+                traffic_screen: None,
             };
             let mut cached = None;
             let mut initially_farther = false;

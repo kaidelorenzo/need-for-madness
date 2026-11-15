@@ -40,6 +40,7 @@ fn material_feedback_keeps_the_last_authored_overlap_and_open_boundaries() {
             .view(&track)
             .ground_sweep([0.0, 44.0, 0.0], 2500.0, 150.0),
         materials: track.trackers.clone(),
+        traffic: traffic::Forecast::empty(120),
     };
     for x in [
         -2001.0, -2000.0, -501.0, -500.0, -100.0, -99.0, 0.0, 99.0, 100.0, 500.0, 2000.0,

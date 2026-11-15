@@ -2,6 +2,8 @@
 use super::{Context, DriveGoal, GoalKind, Plan, TrafficGuidance, TrafficManeuver, aim, direction};
 use crate::{ai::config::Traffic, race::LEGACY_UPDATES_PER_SECOND};
 pub(super) fn apply(ctx: &Context<'_>, goal: DriveGoal, config: &Traffic, plan: &mut Plan) {
+    plan.traffic_screen =
+        matches!(goal.kind, GoalKind::Repair(_) | GoalKind::Power(_)).then(|| config.clone());
     let obstacle_corner =
         (plan.arrival != [goal.target[0], goal.target[2]]).then_some(plan.arrival);
     if let Some(lane) = parallel_lane(ctx, goal, config, plan) {

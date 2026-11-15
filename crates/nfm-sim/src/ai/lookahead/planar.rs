@@ -103,6 +103,7 @@ impl Motion {
 struct Environment<'a> {
     sweep: crate::ai::perception::GroundSweep<'a>,
     materials: Vec<crate::legacy_physics::Tracker>,
+    traffic: traffic::Forecast<'a>,
 }
 impl<'a> Environment<'a> {
     fn grip_at(&self, position: [f32; 3]) -> f32 {
@@ -140,7 +141,11 @@ impl<'a> Environment<'a> {
         let materials = ctx
             .geometry()
             .material_window(ctx.me.position, range + footprint);
-        Some(Self { sweep, materials })
+        Some(Self {
+            sweep,
+            materials,
+            traffic: traffic::Forecast::empty(ctx.hz),
+        })
     }
 }
 
@@ -223,8 +228,8 @@ fn predict(
     let first = ticks(config.replan_ms, ctx.hz);
     let horizon = ticks(config.horizon_ms, ctx.hz);
     let corridor = Corridor::new(ctx, path, kind);
-    let environment = Environment::new(ctx, config.horizon_ms)?;
-
+    let mut environment = Environment::new(ctx, config.horizon_ms)?;
+    environment.traffic = traffic::Forecast::new(ctx, path);
     let mut best: Option<(ControlPlan, Score)> = None;
     let mut baseline_safe = false;
     for candidate in candidates(baseline, first, horizon, kind)
@@ -243,7 +248,7 @@ fn predict(
             continue;
         };
         if candidate.first == baseline && candidate.later == baseline && !candidate.brake_first {
-            baseline_safe = !score.unsafe_contact && !score.bypassed_gate;
+            baseline_safe = score.safety() == (false, 0) && !score.bypassed_gate;
         }
         if best.is_none_or(|(_, old)| score.better(old)) {
             best = Some((candidate, score));
@@ -260,18 +265,25 @@ fn predict(
     {
         return None;
     }
-    if !score.unsafe_contact && !score.bypassed_gate {
+    if score.safety() == (false, 0) && !score.bypassed_gate {
         return Some(moving);
     }
-    if score.unsafe_contact && !qualify {
+    if score.hazards.contact && !qualify {
         // The horizontal estimate cannot disprove a contact-dependent path.
         // Live obstacle feedback remains active; route qualification stays slow.
         return None;
     }
-    if score.unsafe_contact
+    if score.hazards.contact
         && qualify
-        && let Some(plan) =
-            qualify_feedback(ctx, baseline, first, horizon, corridor, kind, path.speed)
+        && let Some(plan) = qualify_feedback(
+            ctx,
+            baseline,
+            first,
+            horizon,
+            corridor,
+            path,
+            &environment.traffic,
+        )
     {
         return Some(plan);
     }
@@ -321,18 +333,19 @@ fn qualify_feedback(
     first: u32,
     horizon: u32,
     corridor: Corridor,
-    kind: GoalKind,
-    speed: f32,
+    path: &Plan,
+    traffic: &traffic::Forecast<'_>,
 ) -> Option<ControlPlan> {
     let candidate = ControlPlan::new(baseline, baseline, first);
     let initial = ctx.forecast()?;
     let checkpoint = ctx
         .track
         .next_checkpoint(ctx.progress)
-        .filter(|_| kind == GoalKind::Race)
+        .filter(|_| path.kind == GoalKind::Race)
         .map(|gate| (gate, ctx));
     let actual = tracing::trace_span!(target: crate::ai::diagnostics::TARGET, "ground_qualification", steps=horizon)
-        .in_scope(|| super::evaluate(&initial, candidate, horizon, corridor, speed, checkpoint, None))?;
+        .in_scope(|| super::evaluate(&initial, candidate, horizon, corridor, path.speed, checkpoint,
+            super::Checks { traffic: Some(traffic), ..Default::default() }))?;
     (actual.safety() == (false, 0) && !actual.bypassed_gate).then_some(candidate)
 }
 
@@ -364,6 +377,7 @@ fn evaluate(
     let gate_at_corner = gate.is_some_and(|g| path.corner == [g.x as f32, -g.z as f32]);
     let (mut blocked, mut bypassed, mut deviation) = (false, false, 0.0_f64);
     let mut impact_speed = 0.0;
+    let mut unsafe_traffic = false;
     let mut collected = gate.is_none();
     let metric = path.metric();
     // Motion changes only in step(): the previous endpoint is the next
@@ -372,7 +386,9 @@ fn evaluate(
     for tick in 0..horizon {
         work.step();
         let control = plan.take(motion.dynamics.speed, speed_limit);
+        let from = motion.position;
         motion.step(ctx, control, environment.grip_at(motion.position));
+        unsafe_traffic |= environment.traffic.blocked(from, motion.position, tick);
         if plan.brake_first
             && plan.switch_after < horizon
             && tick < plan.switch_after
@@ -383,7 +399,7 @@ fn evaluate(
         let current = wheel_points(ctx, &motion);
         blocked |= sweep.blocked(previous, current, 0.0);
         previous = current;
-        if blocked {
+        if blocked || unsafe_traffic {
             impact_speed = motion.velocity[0].hypot(motion.velocity[1]);
             // The model has no collision response: do not rank fictitious travel through the wall.
             break;
@@ -412,9 +428,13 @@ fn evaluate(
         terminal: remaining + lateral,
         deviation,
         blocked,
+        traffic_blocked: unsafe_traffic,
     });
     Some(Score {
-        unsafe_contact: blocked,
+        hazards: super::Hazards {
+            contact: blocked,
+            traffic: unsafe_traffic,
+        },
         damage: 0,
         impact_speed,
         bypassed_gate: bypassed,
@@ -437,3 +457,5 @@ fn wheel_points(ctx: &Context<'_>, motion: &Motion) -> [[f32; 3]; 4] {
 
 #[cfg(test)]
 mod tests;
+
+pub(super) mod traffic;

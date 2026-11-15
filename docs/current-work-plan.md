@@ -1,3 +1,24 @@
+# Rear-quarter resource departure research
+
+- [x] Compare the target-chord prediction with measured acceleration and turning.
+- [x] Test the existing linear screen; it misses the real urgent departure even
+  though it handles an idealized crossing. Do not enlarge its clearance.
+- [x] Screen existing resource steering trajectories against moving traffic.
+- [x] Preserve coupled terrain qualification and height separation on ramp paths.
+- [x] Compare all sixty mixed Garden episodes at 21/120 Hz, seeds 0–4:
+  48 repairs before, 59 after. Record the slower Crab repairs and remaining
+  low-power Lead failure rather than discarding those outcomes.
+- [x] Add a real urgent departure/repair regression and opening rollback replay.
+- [x] Complete sequential release cost reports and an identical-binary repeat;
+  medians/p99 are mixed and isolated maxima remain unattributed. No 1 ms gate.
+- [x] Pass 614 simulation unit tests, 36 integration tests, 40 active AI
+  diagnostics, eight navigation tests, strict Clippy and formatting checks.
+- [ ] Investigate low-power Lead's repair abandonment: entry-distance progress
+  can be lost while negotiating traffic, followed by a later failed approach.
+
+See [trajectory screening and paired evidence](ai-testing.md#resource-departures-follow-predicted-steering-motion-ai-v105).
+Race agreement is v105; wire remains 146. No physics or AI-clock change.
+
 # Mixed-traffic repair investigation
 
 - [x] Trace twelve Garden episodes at 21/120 Hz with healthy traffic active,
@@ -7,8 +28,8 @@
 - [x] Reproduce the missing parallel-traffic check in an isolated resource
   departure; share the existing check with repair and power movement.
 - [x] Verify the real-physics lane-holding scenario and rollback at both rates.
-- [ ] Resolve urgent Lead Oxide's rear-quarter merge. Larger safety windows and
-  stopping produced other repair failures and are excluded from this change.
+- [x] Follow up urgent Lead Oxide's rear-quarter merge with trajectory screening
+  and terrain qualification; see the subsequent investigation above.
 
 See [mixed-traffic repair evidence](ai-testing.md#mixed-traffic-repair-departures).
 Race agreement advances to v104; wire protocol remains 146.

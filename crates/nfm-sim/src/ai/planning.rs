@@ -81,6 +81,8 @@ pub(super) struct Plan {
     /// Optional fully checked prefix for a contact-dependent approach.
     pub checked: Option<super::execution::Execution>,
     pub traffic: Option<TrafficGuidance>,
+    /// Resource trajectories share the configured traffic policy with steering.
+    pub traffic_screen: Option<super::config::Traffic>,
 }
 impl Plan {
     pub fn new(ctx: &Context<'_>, config: &Driving, goal: DriveGoal) -> Self {
@@ -111,6 +113,7 @@ impl Plan {
             handbrake: false,
             checked: None,
             traffic: None,
+            traffic_screen: None,
         }
     }
     pub fn limit(&mut self, speed: f32) {
