@@ -1,3 +1,18 @@
+# Mixed-traffic repair investigation
+
+- [x] Trace twelve Garden episodes at 21/120 Hz with healthy traffic active,
+  varying one damaged subject's starting power and damage.
+- [x] Record repair request, active objective, power prerequisite, grounded/airborne
+  approach and outcome. Keep per-tick CSV and transition-state diagnostics.
+- [x] Reproduce the missing parallel-traffic check in an isolated resource
+  departure; share the existing check with repair and power movement.
+- [x] Verify the real-physics lane-holding scenario and rollback at both rates.
+- [ ] Resolve urgent Lead Oxide's rear-quarter merge. Larger safety windows and
+  stopping produced other repair failures and are excluded from this change.
+
+See [mixed-traffic repair evidence](ai-testing.md#mixed-traffic-repair-departures).
+Race agreement advances to v104; wire protocol remains 146.
+
 # Reusing steering-model geometry in recurring tails
 
 - [x] Capture original 1–2 ms ticks, separately from isolated larger spikes.

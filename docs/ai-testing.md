@@ -2653,3 +2653,64 @@ Validation passes all 609 all-feature simulation unit tests and 36 integration
 tests, 39 active AI diagnostics, eight active navigation tests, the three full
 reference sequences, and strict sim/content/tools Clippy. No gameplay threshold
 or candidate-scoring rule was changed.
+
+## Mixed-traffic repair departures
+
+The Garden report starts six advanced racers in their normal grid positions,
+with the human parked outside the field. Only one selected subject begins
+with damage: Crab, Nimi or Lead Oxide, at power 40 / damage 70%, or power 98 /
+damage 85%. Seed is zero, rates are 21 and 120 Hz, and each episode stops on
+its first repair, elimination or 75 seconds. This is a diagnostic matrix, not
+an assertion that every damaged start must succeed.
+
+Run it with:
+
+```sh
+cargo test -p nfm-content --test ai_diagnostics report_mixed_garden_repairs -- --ignored --nocapture
+```
+
+It writes `nfm-garden-repair-{hz}-{subject}-{damage}.csv` and a matching
+`-states.txt` in the system temporary directory. Phase counts distinguish racing,
+waiting under a repair objective, power preparation, grounded repair movement and
+airborne repair movement. The state trace includes approach/preparation memory;
+request and commitment times distinguish noticing damage from acting on it.
+
+The parallel-lane guard previously applied only to checkpoint racing. Resource
+movement could steer across an adjacent car while departing for a repair or
+power runway. Both now use the same guard, using the observed road tangent to
+identify parallel traffic rather than the diagonal direction to the resource.
+Racing thresholds, speed policy, combat and physics are unchanged. A component
+test reproduces the missing guard, and a live-physics test at both rates verifies
+forward progress without crossing a parallel car, unchanged damage and exact
+rollback replay.
+
+| Subject / starting power, damage | Before, 120 Hz | After, 120 Hz | After, 21 Hz |
+| --- | ---: | ---: | ---: |
+| Crab / 40, 70% | repaired 12.37 s | repaired 8.71 s | repaired 11.67 s |
+| Crab / 98, 85% | repaired 5.53 s | repaired 5.53 s | repaired 5.19 s |
+| Nimi / 40, 70% | repaired 31.09 s | repaired 24.58 s | repaired 15.95 s |
+| Nimi / 98, 85% | repaired 5.70 s | repaired 5.70 s | repaired 12.81 s |
+| Lead Oxide / 40, 70% | repaired 32.88 s | repaired 32.88 s | repaired 21.48 s |
+| Lead Oxide / 98, 85% | wasted 1.31 s | wasted 1.31 s | wasted 1.52 s |
+
+The five successes at each rate do not establish general repair quality. The
+21 Hz column is qualification of the candidate, not a paired improvement claim.
+All subjects request repair at tick zero. None of these twelve episodes uses an
+explicit power prerequisite; some low-power subjects still reach the repair
+successfully. At 120 Hz the low-power subjects remain below 80% power throughout
+the episode. Their long repair times remain worth investigating.
+
+The urgent Lead commits at tick 13 (120 Hz), steers across the rear quarter of
+Nimi, takes its first additional damage at tick 94 and is eliminated at tick
+157. Existing forward traffic checks reject a peer behind the diagonal desired
+path, and the narrow parallel guard does not cover the whole turning maneuver.
+A larger longitudinal window kept this Lead alive but caused other cars to miss
+repair runways or abandon approaches; stopping also worsened outcomes. Those
+experiments were removed. A subsequent fix needs to evaluate the departure
+maneuver against traffic motion, not fit a bigger clearance to this one seed.
+
+Validation: 611 all-feature simulation unit tests and 36 integration tests pass,
+as do 39 active content AI diagnostics and eight navigation tests. The isolated
+live departure fails against the original traffic code and passes with the shared
+guard at both rates, including rollback. Strict sim/content/tools Clippy,
+formatting and whitespace checks pass. Race agreement is v104; wire remains 146.

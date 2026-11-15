@@ -847,3 +847,88 @@ fn a_jump_free_stretch_can_legitimately_exhaust_power() {
         ));
     }
 }
+
+#[test]
+fn a_repair_approach_keeps_its_lane_while_a_parallel_car_is_beside_it() {
+    for hz in [21, 120] {
+        let definition = RaceDefinition::new(
+            Track {
+                laps: 15,
+                trackers: vec![],
+                checkpoints: [14000, -14000]
+                    .into_iter()
+                    .map(|z| crate::race::Checkpoint {
+                        x: 0,
+                        y: 250,
+                        z,
+                        axis: crate::race::Axis::Z,
+                    })
+                    .collect(),
+                repairs: vec![RepairStation {
+                    position: [-4000, 250, 5000],
+                    rotated: false,
+                    special: false,
+                }],
+                ..Default::default()
+            },
+            vec![crate::car::CarDefinition::tornado(); 2],
+            0,
+        )
+        .unwrap()
+        .with_bots(1)
+        .unwrap()
+        .with_ai_profiles(&[config::Profile::advanced_racer()])
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        let mut start = sim.snapshot();
+        for (car, x) in start.cars.iter_mut().zip([-600.0, 0.0]) {
+            car.body.x = x;
+            car.body.z = 0.0;
+            car.body.y = 206.0;
+            car.body.xz = 0.0;
+            car.physics.speed = 160.0;
+            car.physics.scz.fill(160.0);
+            car.physics.power = 98.0;
+            car.physics.xtpower = 210;
+            car.physics.wtouch = true;
+            car.physics.mtouch = true;
+        }
+        let damage = definition.cars()[1].maximum_damage() * 85 / 100;
+        start.cars[1].physics.hitmag = damage;
+        sim.restore(&start);
+        let mut replay =
+            crate::rollback::SyncTest::new(Simulation::from_definition(&definition)).unwrap();
+        let cell = ggrs::GameStateCell::default();
+        cell.save(0, Some(start), None);
+        replay
+            .state
+            .apply(vec![ggrs::GgrsRequest::LoadGameState { cell, frame: 0 }])
+            .unwrap();
+        for tick in 0..hz {
+            sim.step([super::input(Input::UP)]);
+            replay.step([super::input(Input::UP)]).unwrap();
+            let snapshot = sim.snapshot();
+            assert_eq!(snapshot, replay.snapshot(), "hz={hz} tick={tick}");
+            let car = &snapshot.cars[1];
+            assert_eq!(
+                car.physics.hitmag, damage,
+                "do not cross into parallel traffic"
+            );
+            assert!(
+                car.body.x.abs() < 1.0,
+                "hold the lane while the peer is beside us: hz={hz} tick={tick}"
+            );
+            assert_eq!(
+                car.ai.as_ref().unwrap().objective(),
+                Some(GoalKind::Repair(0))
+            );
+        }
+        assert!(
+            sim.snapshot().cars[1].body.z > 2000.0,
+            "holding a lane must still make forward progress"
+        );
+        assert!(replay.state.rollbacks > 0);
+    }
+}

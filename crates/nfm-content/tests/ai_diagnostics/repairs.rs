@@ -1,5 +1,7 @@
 //! Repair capability and resource exposure, separate from lap-time targets.
 use super::*;
+#[path = "repairs/pack.rs"]
+mod pack;
 
 #[derive(Clone, Copy, Debug)]
 struct Case {

@@ -56,3 +56,51 @@ fn passing_space_includes_the_car_being_passed_and_allows_separating_overlap() {
         );
     }
 }
+
+#[test]
+fn resource_departures_wait_for_parallel_traffic_before_crossing_its_lane() {
+    let def = RaceDefinition::practice(crate::roster::PlayerCount::new(2).unwrap());
+    let mut sim = Simulation::from_definition(&def);
+    sim.step([Input::NEUTRAL; 2]);
+    let snapshot = sim.snapshot();
+    let mut cars = sim.ai_observations().to_vec();
+    cars[0].position = [0.0; 3];
+    cars[0].pose.yaw = 0.0;
+    cars[0].route.as_mut().unwrap().tangent = [0.0, 0.0, -1.0];
+    cars[1].position = [-200.0, 0.0, 0.0];
+    cars[1].pose.yaw = 0.0;
+    let index = TrackIndex::new(def.track());
+    for kind in [GoalKind::Repair(0), GoalKind::Power(0)] {
+        let goal = DriveGoal {
+            kind,
+            approach: Some([0, 0, 0]),
+            target: [-5000, 0, -2000],
+            next: None,
+            speed_limit: None,
+        };
+        for beside in [true, false] {
+            cars[1].position[2] = if beside { 0.0 } else { -2000.0 };
+            let ctx = Context {
+                planning_lead: 0,
+                prediction: None,
+                progress: &snapshot.cars[0].progress,
+                track: def.track(),
+                cars: &cars,
+                me: &cars[0],
+                hz: 120,
+                index: &index,
+                race: &snapshot.race,
+            };
+            let plan = Plan::new(&ctx, &Driving::default(), goal);
+            let held = parallel_lane(&ctx, goal, &Traffic::default(), &plan);
+            assert_eq!(
+                held.is_some(),
+                beside,
+                "hold only while the adjacent car blocks departure"
+            );
+            if let Some([x, _]) = held {
+                assert_eq!(x, 0);
+            }
+        }
+    }
+}

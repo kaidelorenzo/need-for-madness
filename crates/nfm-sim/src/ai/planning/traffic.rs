@@ -224,11 +224,19 @@ fn parallel_lane(
     config: &Traffic,
     plan: &Plan,
 ) -> Option<[i32; 2]> {
-    if goal.kind != GoalKind::Race {
-        return None;
-    }
-    let start = goal.approach?;
-    let (forward, _) = direction(start.map(|v| v as f32), [goal.target[0], goal.target[2]]);
+    let forward = match goal.kind {
+        GoalKind::Race => {
+            let start = goal.approach?;
+            direction(start.map(|v| v as f32), [goal.target[0], goal.target[2]]).0
+        }
+        // A resource approach may leave the road diagonally. Its destination
+        // is not the direction of the parallel traffic we must first clear.
+        GoalKind::Repair(_) | GoalKind::Power(_) => {
+            let tangent = ctx.me.route?.tangent;
+            [f64::from(tangent[0]), f64::from(tangent[2])]
+        }
+        _ => return None,
+    };
     let yaw = f64::from(ctx.me.pose.yaw).to_radians();
     let heading = [-libm::sin(yaw), -libm::cos(yaw)];
     if heading[0] * forward[0] + heading[1] * forward[1] < std::f64::consts::FRAC_1_SQRT_2 {
