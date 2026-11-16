@@ -8,6 +8,7 @@ pub(crate) enum Curve {
 thread_local! {
     static CURVE: Cell<Option<Curve>> = const { Cell::new(None) };
     static STRENGTH: Cell<f32> = const { Cell::new(1.0) };
+    static OPPOSING_ONLY: Cell<bool> = const { Cell::new(false) };
 }
 pub(crate) fn enabled() -> bool {
     CURVE.get().is_some()
@@ -21,6 +22,21 @@ pub(crate) fn with_curve<R>(curve: Curve, run: impl FnOnce() -> R) -> R {
     }
     let _reset = Reset(CURVE.replace(Some(curve)));
     run()
+}
+
+/// Deliberate world-ground-relative scope, not an intrinsic strain condition.
+pub(crate) fn with_opposing_pairs<R>(run: impl FnOnce() -> R) -> R {
+    struct Reset(bool);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            OPPOSING_ONLY.set(self.0);
+        }
+    }
+    let _reset = Reset(OPPOSING_ONLY.replace(true));
+    run()
+}
+pub(crate) fn pair_allowed(a: f32, b: f32) -> bool {
+    !OPPOSING_ONLY.get() || (a > 0.0 && b < 0.0) || (a < 0.0 && b > 0.0)
 }
 
 /// Scale the signed addition to the source candidate, with exact endpoints.
@@ -137,6 +153,25 @@ mod tests {
         });
         let _panic = std::panic::catch_unwind(|| with_strength(0.25, || panic!("strength scope")));
         assert_eq!(STRENGTH.get(), 1.0);
+    }
+    #[test]
+    fn opposing_stretch_scope_requires_opposite_nonzero_ground_relative_directions() {
+        assert!(pair_allowed(-10.0, -20.0));
+        with_opposing_pairs(|| {
+            for (a, b) in [(10.0, -20.0), (-10.0, 20.0)] {
+                assert!(pair_allowed(a, b));
+            }
+            for (a, b) in [(10.0, 20.0), (-10.0, -20.0), (0.0, 10.0), (-10.0, 0.0)] {
+                assert!(!pair_allowed(a, b));
+            }
+            // A common vertical boost changes this deliberate landing heuristic.
+            assert!(pair_allowed(10.0, -10.0));
+            assert!(!pair_allowed(110.0, 90.0));
+            with_opposing_pairs(|| assert!(!pair_allowed(-10.0, -20.0)));
+            assert!(!pair_allowed(-10.0, -20.0));
+        });
+        let _panic = std::panic::catch_unwind(|| with_opposing_pairs(|| panic!("opposing scope")));
+        assert!(pair_allowed(-10.0, -20.0));
     }
     #[test]
     fn simple_stretch_scope_restores_after_nesting_and_unwinding() {

@@ -1,3 +1,18 @@
+# Opposing-channel scope for stretch (v107, diagnostics only)
+
+- [x] Test negative strain plus opposing outgoing vertical channels; retain
+  compression alone for all-upward/all-downward pairs and zero-speed boundaries.
+- [x] Repeat the existing matched landing/ramp strength sweeps and broad grid.
+  Quarter strength retains the nine saved single rises at all four rates.
+- [x] Separate overturn counts from rotation severity: 120/240 Hz ramp counts
+  improve, but dirt-ramp roll still reaches roughly 80–88°.
+- [ ] Trace the remaining eligible near-overturn events before promoting the
+  predicate or claiming that mixed channel signs identify unfinished contact.
+
+See [opposing stretch investigation](opposing-stretch-investigation.md). This
+is a deliberately limited ground-frame heuristic, not a new strain definition.
+No runtime/default change; agreement remains v107/wire 146.
+
 # Stretch strength and ramp attribution (v107, diagnostics only)
 
 - [x] Sweep only the signed addition to source compression across eight strengths,

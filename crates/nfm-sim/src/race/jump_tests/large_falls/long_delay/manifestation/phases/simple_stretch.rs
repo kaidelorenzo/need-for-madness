@@ -100,6 +100,16 @@ fn report_simple_stretch_landings() {
 #[test]
 #[ignore = "coarse strength sweep from matched approaches; no strength is selected automatically"]
 fn report_stretch_strength_landings() {
+    strength_landings("nfm-stretch-strength-landings.csv");
+}
+
+#[test]
+#[ignore = "same matched strength sweep restricted to opposing outgoing pairs"]
+fn report_opposing_stretch_landings() {
+    simple_stretch::with_opposing_pairs(|| strength_landings("nfm-opposing-stretch-landings.csv"));
+}
+
+fn strength_landings(output: &str) {
     let mut csv = String::from(
         "case,hz,policy,strength,last_initial_ms,mean_channel_rises,initial_roll_travel,initial_pitch_travel\n",
     );
@@ -155,11 +165,7 @@ fn report_stretch_strength_landings() {
             }
         }
     }
-    fs::write(
-        std::env::temp_dir().join("nfm-stretch-strength-landings.csv"),
-        csv,
-    )
-    .unwrap();
+    fs::write(std::env::temp_dir().join(output), csv).unwrap();
 }
 
 #[test]
@@ -199,5 +205,43 @@ fn zero_stretch_strength_replays_compression_snapshots_exactly() {
                 assert_eq!(expected.len(), actual.len());
             }
         }
+    }
+}
+
+#[test]
+fn opposing_stretch_leaves_an_all_rising_update_identical_to_compression() {
+    for (_, case) in selected() {
+        let mode = MODES[4];
+        let (_, states) = rust_samples(case, mode);
+        let mut checked = false;
+        for before in states {
+            let mut original = rotation::simulation(mode.hz, mode.fixes, mode.scaling, case);
+            original.restore(&before);
+            let phases = contact_trace::capture(|| advance(&mut original, mode));
+            let outgoing = phases.iter().find(|p| p.stage == "projected").unwrap();
+            if !outgoing.velocity.into_iter().all(|v| v < 0.0) {
+                continue;
+            }
+            let changed = Mode {
+                rotation: WheelRotation::CompressionWithStretch,
+                ..mode
+            };
+            let mut candidate = rotation::simulation_with_rotation(
+                changed.hz,
+                changed.fixes,
+                changed.scaling,
+                changed.rotation,
+                case,
+            );
+            candidate.restore(&before);
+            simple_stretch::with_opposing_pairs(|| advance(&mut candidate, changed));
+            assert_eq!(candidate.snapshot(), original.snapshot());
+            checked = true;
+            break;
+        }
+        assert!(
+            checked,
+            "each saved case must reach a real all-upward update"
+        );
     }
 }

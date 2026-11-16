@@ -344,7 +344,14 @@ pub(super) fn experimental_alignment(
         }
         let combined_shortening = contact.as_ref().map_or(free_shortening, |c| c.shortening);
         let source = magnitude * sign;
-        let applied = if frame.wheel_rotation == super::WheelRotation::CompressionWithStretch {
+        let stretch_enabled = frame.wheel_rotation == super::WheelRotation::CompressionWithStretch;
+        #[cfg(test)]
+        let stretch_enabled = stretch_enabled
+            && super::contact_trace::simple_stretch::pair_allowed(
+                vertical_velocity[i],
+                vertical_velocity[j],
+            );
+        let applied = if stretch_enabled {
             let edge = |points: [[f32; 4]; 3]| points.map(|p| f64::from(p[j]) - f64::from(p[i]));
             let allowed = super::wheel_rotation::transverse_limit(
                 source,
@@ -555,9 +562,14 @@ pub(super) fn corrected_source_alignment(
                 *candidate = candidate.abs() * direction.signum() as f32 * frame.signs[axis];
             }
         }
-        if frame.wheel_rotation == super::WheelRotation::CompressionWithStretch
-            && candidate.abs() > 0.0
-        {
+        let stretch_enabled = frame.wheel_rotation == super::WheelRotation::CompressionWithStretch;
+        #[cfg(test)]
+        let stretch_enabled = stretch_enabled
+            && super::contact_trace::simple_stretch::pair_allowed(
+                vertical_velocity[i],
+                vertical_velocity[j],
+            );
+        if stretch_enabled && candidate.abs() > 0.0 {
             let key = if axis == 0 {
                 geometry.keyz
             } else {

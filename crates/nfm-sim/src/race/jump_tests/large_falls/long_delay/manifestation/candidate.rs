@@ -422,3 +422,17 @@ fn report_stretch_strength_grid() {
         simple_stretch::with_strength(strength, || candidate_grid(output));
     }
 }
+
+#[test]
+#[ignore = "current response at full and quarter strength, restricted to opposing outgoing pairs"]
+fn report_opposing_stretch_grid() {
+    use contact_trace::simple_stretch;
+    simple_stretch::with_opposing_pairs(|| {
+        for (strength, output) in [
+            (0.25, "nfm-opposing-quarter-grid.csv"),
+            (1.0, "nfm-opposing-full-grid.csv"),
+        ] {
+            simple_stretch::with_strength(strength, || candidate_grid(output));
+        }
+    });
+}

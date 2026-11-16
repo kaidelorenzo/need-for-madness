@@ -6,6 +6,18 @@ use std::fmt::Write;
 #[test]
 #[ignore = "coarse extra-turn strength sweep on authored ramps"]
 fn report_stretch_strength_ramps() {
+    strength_ramps("nfm-stretch-strength-ramps.csv");
+}
+
+#[test]
+#[ignore = "same authored ramp sweep restricted to opposing outgoing pairs"]
+fn report_opposing_stretch_ramps() {
+    contact_trace::simple_stretch::with_opposing_pairs(|| {
+        strength_ramps("nfm-opposing-stretch-ramps.csv");
+    });
+}
+
+fn strength_ramps(output: &str) {
     use contact_trace::simple_stretch;
     let mut csv = String::from(
         "ramp,hz,speed,policy,strength,max_pitch,max_roll,overturned,max_rotation_step\n",
@@ -44,11 +56,7 @@ fn report_stretch_strength_ramps() {
             }
         }
     }
-    std::fs::write(
-        std::env::temp_dir().join("nfm-stretch-strength-ramps.csv"),
-        csv,
-    )
-    .unwrap();
+    std::fs::write(std::env::temp_dir().join(output), csv).unwrap();
 }
 
 #[test]

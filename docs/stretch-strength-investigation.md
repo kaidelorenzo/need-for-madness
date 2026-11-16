@@ -1,5 +1,10 @@
 # Reducing only the added negative-compression response
 
+The [opposing-channel scope retest](opposing-stretch-investigation.md) adds a
+limited sign condition to the negative-strain branch. It retains the quarter-
+strength landing benefit but still leaves near-overturns on the dirt ramp.
+
+
 This investigation tests the suggestion to use the least additional rotation
 that retains a single initial rise. It adds a test-only strength scope to the
 current response and the two minimal curves. It changes no runtime/default
