@@ -1,3 +1,18 @@
+# Rebound phase attribution (v107, diagnostics only)
+
+- [x] Separate approach, pre-last reflection, last-reflection update and later
+  rotation; keep physical and followed model angles separate.
+- [x] Compare independent Java timelines, 21/120 Hz modes and matched approaches.
+- [x] Continue identical completed-rebound snapshots under both existing options:
+  later angular differences occur without new contacts, impulses or channel changes.
+- [x] Qualify observer/event/selection contracts; pass 630 simulation unit tests,
+  36 integration tests and strict simulation Clippy.
+- [ ] Investigate the free-motion interpretation of the virtual wheel channels;
+  do not gate the runtime response on these diagnostic phases or fit angle caps.
+
+See [rebound phases and controlled continuations](rebound-phase-attribution.md).
+This research does not change physics/defaults; agreement remains v107/wire 146.
+
 # Shared wheel-pair strain response (v107)
 
 - [x] Audit the previous hybrid: compression uses normalized strain and an

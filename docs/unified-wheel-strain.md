@@ -1,5 +1,8 @@
 # A shared wheel-pair strain response (v107)
 
+The [subsequent phase attribution](rebound-phase-attribution.md) separates useful
+contact-closing rotation from changed approach and later free-flight motion.
+
 The earlier negative-compression experiment was a hybrid. Compression converted
 squared shortening into an authored angular response; stretch directly followed
 transverse travel. This version gives the extra response a reciprocal-length
