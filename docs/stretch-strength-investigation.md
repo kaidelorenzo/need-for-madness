@@ -132,9 +132,10 @@ fitness score: not every extra mean-channel rise is the reported ghost bounce.
 The broad grid includes changed approach motion, whereas the selected landing
 sweep matches the pre-contact state.
 
-At fixed operator inputs, the signed addition scales linearly. The trajectories
-do not: changing strength changes subsequent pose, contacts, timings and pair
-selection. Consequently there is no basis for binary-searching one global gain
+At fixed pair inputs, each signed addition scales linearly. The selected axis
+can nevertheless change its winning pair at those same inputs as strength
+changes. The full trajectories also change subsequent pose, contacts, timings
+and pair selection. Consequently there is no basis for binary-searching one global gain
 under the assumption that more strength always means fewer separated rises.
 
 ## Conclusion and next step

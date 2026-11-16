@@ -6,8 +6,10 @@
   Quarter strength retains the nine saved single rises at all four rates.
 - [x] Separate overturn counts from rotation severity: 120/240 Hz ramp counts
   improve, but dirt-ramp roll still reaches roughly 80–88°.
-- [ ] Trace the remaining eligible near-overturn events before promoting the
-  predicate or claiming that mixed channel signs identify unfinished contact.
+- [x] Trace remaining dirt-ramp roll: at 120 Hz it begins after takeoff when
+  gravity makes a weak channel slightly downward while another still rises fast.
+- [ ] Distinguish an unfinished rebound from this unsupported zero-crossing
+  case before promoting a more selective response.
 
 See [opposing stretch investigation](opposing-stretch-investigation.md). This
 is a deliberately limited ground-frame heuristic, not a new strain definition.

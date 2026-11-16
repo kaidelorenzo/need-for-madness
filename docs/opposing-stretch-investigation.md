@@ -83,13 +83,77 @@ The dirt-ramp control (model 29) still reaches these maximum physical roll angle
 
 Those are still large changes from compression-only. The rule prevents the
 all-upward response identified in the prior identical-input trace, but mixed
-channel signs later in the trajectory can still qualify. The measurements do
-not establish which remaining eligible events cause each near-overturn, or
-that those events represent an unfinished contact response.
+channel signs later in the trajectory can still qualify. The initial sweep did not establish which remaining eligible events caused
+each near-overturn. The live follow-up below identifies unsupported activation
+after a weak channel crosses its apex.
 
 Consequently this is a useful narrowing, not a qualified solution to ramp roll.
-The leftover cases should be traced before introducing another condition or
-calling the ramp regression resolved merely because an angle stays below 90°.
+The ramp regression should not be called resolved merely because an angle
+stays below 90°. The follow-up traces explain why the sign condition is still
+broader than unfinished rebound response.
+
+## Follow-up: where the downward channel appears on the dirt ramp
+
+The live quarter-strength/opposing-only trace follows all eight dirt-ramp
+approaches (four rates, two speeds), and evaluates compression-only from the
+identical saved state on every update. It records actual slope/flat responses,
+free/projected probes, outgoing channels and the selected added rotation.
+The live trajectory retains quarter-strength/opposing-only response; the
+compression-only counterfactual is discarded after each update.
+
+At 120 Hz and entry speed 100, the first added roll occurs on update 174
+(zero-based), after takeoff, near z=9628 cm:
+
+- The weak channel begins at −0.3616, still pointing upward.
+- The gravity kick adds about +1.2107, making it +0.8491.
+- Its paired channel is still strongly upward at −143.5587.
+- The other channels are also upward (−1.8540 and −2.0796).
+- There is no current contact/projection response: free and projected points
+  and channels agree, the wheel-contact flag is false, and no flat reflection
+  or slope response occurs.
+
+The pair's negative shortening remains about −0.410. The opposing-sign condition
+therefore activates a substantial addition driven mostly by the strongly rising
+channel, despite the other channel's tiny downward speed. The pending probe's
+free downward travel in this update is only about **0.042 cm**. After rigid
+reconstruction that anchor instead moves upward about 5 cm; this is not a wheel
+about to complete a ground contact.
+
+At these same saved inputs, compression produces about −0.174° of roll, while
+the restricted quarter-strength response produces +1.541°. The front pair's
+own added turn is about +1.368°; the selected-axis difference is +1.714° because
+the stronger front candidate replaces the oppositely directed rear candidate.
+This is a strongest-pair selection change as well as a magnitude change.
+
+There are 90 updates with selected added roll in this speed-100 trajectory;
+89 have no current vertical/projection response. At speed 282, the first extra
+roll similarly begins after takeoff when gravity turns a channel from −0.5691
+to +0.6416 while its paired channel remains −163.6123. All 63 added-roll updates
+in that faster trace have no current vertical/projection response.
+
+At 21 Hz and speed 100, the first addition can begin while still responding to
+the ramp: two slope channels change, while another channel ends slightly
+positive (+0.4272). Its **net predicted travel during that coarse update is
+still upward**, about 3.0 cm. Endpoint velocity sign and whole-step displacement
+are different when gravity carries a channel across its apex. The roll response
+then continues in unsupported flight.
+
+This identifies why the restricted rule still affects the dirt ramp: a weak
+channel crosses zero after an unequal launch, satisfying the same sign pattern
+as an unresolved rebound. There is downward channel velocity, but that alone
+does not establish a remaining wheel approaching a nearby surface. The trace
+does not yet justify a particular replacement rule.
+
+Reproduce this follow-up with:
+
+```sh
+cargo test -p nfm-sim --all-features --lib report_opposing_dirt_live_trace -- --ignored --nocapture
+```
+
+The new `nfm-opposing-dirt-live.csv` and `nfm-opposing-dirt-pairs.csv` reports are
+written under the system temporary directory. The report and strict Clippy pass.
+It adds one ignored diagnostic (152 total); active tests and runtime code are
+unchanged from the fully tested scope experiment below.
 
 ## Broad neutral grid
 
@@ -142,8 +206,9 @@ The three reports reuse the previous sweeps and write:
 
 Files are under the system temporary directory. The two new active checks
 qualify scope/restoration and full-snapshot compression identity when all
-channels are rising. The full simulation suite passes 648 active unit tests
-and 36 integration tests, with 151 ignored tests. All three new reports were
+channels are rising. The initial scope experiment passed 648 active unit tests
+and 36 integration tests, with 151 ignored tests; the subsequent live-only
+observer above adds one ignored report and was verified separately. All three new reports were
 run explicitly; strict all-target/all-feature simulation Clippy, formatting
 and whitespace checks pass. No runtime, source fixture, protocol or previously
 recorded v107 AI regression is changed or requalified by this experiment.
