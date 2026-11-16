@@ -1,3 +1,18 @@
+# Stretch rotation playtest investigation
+
+- [x] Reproduce excessive rotation separately for neutral landings and ramps,
+  comparing compression and stretch at matched source states and 21/120 Hz.
+- [x] Attribute pair turns, channel modes and actual body rotation before
+  choosing a correction; do not fit a global gain or angle cap.
+- [x] Evaluate coherent-mode projection: removes false warp rotation and retains
+  saved ghost-bounce improvement, but does not resolve ramp overturning.
+- [x] Preserve paired reports and explicitly red warp/ramp regression goals.
+- [ ] Resolve the additional stretched-domain response without restoring delayed
+  rebounds, then qualify broader landings, ramps, repair and rollback.
+
+See [stretch rotation investigation](stretch-rotation-investigation.md).
+Runtime physics and its default are unchanged; race agreement remains v106.
+
 # Repair alignment progress investigation
 
 - [x] Trace the failed low-power Lead approach, including canonical attitude,

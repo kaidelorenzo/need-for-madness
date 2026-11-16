@@ -138,6 +138,28 @@ mod tests {
         })
     }
     #[test]
+    #[ignore = "known failure: optional stretch interprets diagonal probe warp as rigid pitch/roll"]
+    fn diagonal_probe_warp_does_not_add_rigid_body_rotation() {
+        for h in [1.0, 0.173] {
+            let velocity = [80.0, -80.0, -80.0, 80.0];
+            let mut f = flat(0.0);
+            f.free_velocity = velocity;
+            let mut free = f.start;
+            for (y, v) in free[1].iter_mut().zip(velocity) {
+                *y += v * h;
+            }
+            let source =
+                super::super::chassis::experimental_alignment(GEOMETRY, velocity, free, free, h, f);
+            f.wheel_rotation = WheelRotation::CompressionWithStretch;
+            let changed =
+                super::super::chassis::experimental_alignment(GEOMETRY, velocity, free, free, h, f);
+            assert!(
+                (source.0 - changed.0).abs() < 1e-6 && (source.1 - changed.1).abs() < 1e-6,
+                "pure diagonal warp has no additional rigid rotation: h={h} source={source:?} stretch={changed:?}"
+            );
+        }
+    }
+    #[test]
     fn compression_and_stretch_alone_do_not_invent_rotation() {
         for heading in [0.0, 37.0, 90.0] {
             for roll in [0.0, 25.0, 180.0] {

@@ -1,5 +1,9 @@
 # Extending negative compression
 
+The latest [rotation playtest investigation](stretch-rotation-investigation.md)
+reproduces excessive turning with the optional response. Its diagnostic candidate
+was not adopted; the default remains enabled for the requested comparison.
+
 **Restored and enabled by default for playtesting.** The user explicitly chose
 this comparison after clarifying that normal menu play had never enabled it.
 Set `[race] wheel_rotation = "compression"` for the original compression path.

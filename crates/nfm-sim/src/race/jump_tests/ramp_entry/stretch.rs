@@ -190,3 +190,108 @@ fn constrained_stretch_ramp_contact_replays_from_the_saved_approach() {
         assert!(replay.state.rollbacks > 0);
     }
 }
+
+#[test]
+#[ignore = "paired straight throttle ramp controls at ordinary and full entry speeds"]
+fn report_stretch_ramp_rotation() {
+    for id in [26, 28, 29] {
+        for hz in [21, 120] {
+            for speed in [100.0, 282.0] {
+                for rotation in [
+                    WheelRotation::Compression,
+                    WheelRotation::CompressionWithStretch,
+                ] {
+                    let def =
+                        RaceDefinition::new(ramp_track(id), vec![CarDefinition::tornado()], 0)
+                            .unwrap()
+                            .with_tick_hz(hz)
+                            .unwrap()
+                            .with_wheel_rotation(rotation);
+                    let result = drive(&def, speed, 0.0, 0.0, false);
+                    println!(
+                        "STRETCH_RAMP id={id} hz={hz} speed={speed} mode={rotation:?} result={result:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "trace the onset of straight-ramp roll with both angular responses"]
+fn report_stretch_ramp_roll_onset() {
+    let mut csv = format!("mode,{}\n", contact_trace::HEADER);
+    let mut turns = String::from("mode,tick,axis,i,j,q,source,added,applied\n");
+    for rotation in [
+        WheelRotation::Compression,
+        WheelRotation::CompressionWithStretch,
+    ] {
+        let definition = RaceDefinition::new(ramp_track(29), vec![CarDefinition::tornado()], 0)
+            .unwrap()
+            .with_tick_hz(120)
+            .unwrap()
+            .with_wheel_rotation(rotation);
+        let mut sim = approach_state(&definition, 100.0, 0.0, 0.0, 0.0);
+        for tick in 0..360 {
+            let mut phases = Vec::new();
+            let angles = contact_trace::capture_alignment(|| {
+                phases =
+                    contact_trace::capture(|| sim.step([Input::from_bits(Input::UP).unwrap()]));
+            });
+            for phase in phases {
+                writeln!(csv, "{rotation:?},{}", phase.row(tick)).unwrap();
+            }
+            for a in angles {
+                writeln!(
+                    turns,
+                    "{rotation:?},{tick},{},{},{},{},{},{},{}",
+                    a.axis,
+                    a.pair[0],
+                    a.pair[1],
+                    a.combined_shortening,
+                    a.applied - a.stretch,
+                    a.stretch,
+                    a.applied
+                )
+                .unwrap();
+            }
+        }
+    }
+    std::fs::write(std::env::temp_dir().join("nfm-stretch-ramp-roll.csv"), csv).unwrap();
+    std::fs::write(
+        std::env::temp_dir().join("nfm-stretch-ramp-roll-turns.csv"),
+        turns,
+    )
+    .unwrap();
+}
+
+#[test]
+#[ignore = "known failure: stretch overturns the centerline dirt-ramp control"]
+fn straight_dirt_ramp_entry_does_not_roll_the_car_over() {
+    for hz in [21, 120] {
+        for speed in [100.0, 282.0] {
+            let definition = RaceDefinition::new(ramp_track(29), vec![CarDefinition::tornado()], 0)
+                .unwrap()
+                .with_tick_hz(hz)
+                .unwrap();
+            let source = drive(
+                &definition
+                    .clone()
+                    .with_wheel_rotation(WheelRotation::Compression),
+                speed,
+                0.0,
+                0.0,
+                false,
+            );
+            assert!(
+                !source.overturned,
+                "compression control: {hz} Hz, {speed}: {source:?}"
+            );
+            let stretch = drive(&definition, speed, 0.0, 0.0, false);
+            assert!(
+                !stretch.overturned,
+                "stretch: {hz} Hz, {speed}: {stretch:?}"
+            );
+        }
+    }
+}
