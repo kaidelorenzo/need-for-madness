@@ -368,6 +368,9 @@ fn print_batches(stage: u8, batches: &BTreeMap<u64, Batch>) {
 
 #[test]
 fn batch_attribution_preserves_sources_and_separates_work_from_application() {
+    if crate::run_tracing_capture_in_child() {
+        return;
+    }
     let batches = Batches::default();
     tracing::subscriber::with_default(subscriber(batches.clone()), || {
         for key in [1_u64, 2] {

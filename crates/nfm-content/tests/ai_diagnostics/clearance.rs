@@ -190,6 +190,9 @@ fn report_clearance_work() {
 
 #[test]
 fn checked_ground_commands_do_not_repeat_contact_forecasts() {
+    if crate::run_tracing_capture_in_child() {
+        return;
+    }
     let def = super::performance::definition(
         7,
         nfm_sim::ai::config::GroundModel::Planar,
@@ -211,7 +214,10 @@ fn checked_ground_commands_do_not_repeat_contact_forecasts() {
     let counts = work.0.lock().unwrap().clone();
     assert!(
         !counts.ticks.is_empty(),
-        "exercise actual contact qualification"
+        "exercise actual contact qualification: forecasts={:?} reused={} decisions={:?}",
+        counts.forecasts,
+        counts.reused.len(),
+        counts.decisions
     );
     assert!(
         !counts.reused.is_empty(),
@@ -247,6 +253,9 @@ fn checked_ground_commands_do_not_repeat_contact_forecasts() {
 #[test]
 fn ordinary_flat_ground_steering_needs_no_contact_forecasts() {
     use nfm_sim::{car::CarDefinition, race::Track};
+    if crate::run_tracing_capture_in_child() {
+        return;
+    }
     let track = Track {
         trackers: vec![],
         grid: vec![

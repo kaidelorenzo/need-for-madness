@@ -1,5 +1,5 @@
 //! Focused real-simulation contracts and optional measurements without pace targets.
-//! `cargo test -p nfm-content --test ai_diagnostics -- --ignored --nocapture`
+//! Run named ignored reports individually; use `--exact --test-threads=1` for profiling.
 #[path = "support/vehicle_sample.rs"]
 mod vehicle_sample;
 use nfm_content::RaceOptions;
@@ -18,6 +18,32 @@ use nfm_sim::{
 mod power;
 #[path = "ai_diagnostics/repairs.rs"]
 mod repairs;
+// Tracing callsite/filter registration is process-global. A scoped subscriber
+// alone does not isolate span capture from concurrently running simulations.
+// Execute the same test in a fresh process, leaving ordinary tests concurrent.
+fn run_tracing_capture_in_child() -> bool {
+    const CHILD: &str = "NFM_TRACING_TEST_CHILD";
+    let thread = std::thread::current();
+    let name = thread.name().expect("named Rust test-harness thread");
+    let started = format!("NFM tracing capture: {name}");
+    if std::env::var(CHILD).is_ok_and(|child| child == name) {
+        eprintln!("{started}");
+        return false;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture"])
+        .env(CHILD, name)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success() && String::from_utf8_lossy(&output.stderr).contains(&started),
+        "isolated tracing test {name}:\n{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    true
+}
+
 const SECONDS: u32 = 90;
 #[test]
 #[ignore = "solo Lead Oxide navigation trace through the Garden's pillar sections"]

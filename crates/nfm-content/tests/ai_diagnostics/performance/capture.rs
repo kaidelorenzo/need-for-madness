@@ -126,6 +126,9 @@ fn stage_subscriber(clock: StageClock) -> impl tracing::Subscriber {
 
 #[test]
 fn control_timing_finishes_on_exit_even_if_the_span_is_retained() {
+    if crate::run_tracing_capture_in_child() {
+        return;
+    }
     let clock = StageClock::default();
     tracing::subscriber::with_default(stage_subscriber(clock.clone()), || {
         let span = tracing::trace_span!(target: "nfm_sim::tick", "ai_control");
@@ -143,6 +146,9 @@ fn control_timing_finishes_on_exit_even_if_the_span_is_retained() {
 
 #[test]
 fn planning_capture_distinguishes_waiting_from_ready_result_collection() {
+    if crate::run_tracing_capture_in_child() {
+        return;
+    }
     let clock = StageClock::default();
     tracing::subscriber::with_default(stage_subscriber(clock.clone()), || {
         for ready in [false, true] {

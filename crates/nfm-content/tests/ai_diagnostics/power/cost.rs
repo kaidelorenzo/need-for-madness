@@ -117,6 +117,9 @@ fn trace_replay(def: &RaceDefinition, before: Snapshot, expected: &Snapshot, pat
 #[test]
 fn whole_search_checks_do_not_stack_and_route_validation_does_not_nest_physics() {
     use std::io::Read;
+    if crate::run_tracing_capture_in_child() {
+        return;
+    }
     let def = solo(17, 120, oracle_profile())
         .with_ai_planning_interval(Some(1))
         .unwrap();

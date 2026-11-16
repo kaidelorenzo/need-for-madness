@@ -206,6 +206,9 @@ fn subscriber(work: Work) -> impl tracing::Subscriber {
 
 #[test]
 fn completed_planning_result_collection_is_not_reported_as_waiting() {
+    if crate::run_tracing_capture_in_child() {
+        return;
+    }
     let work = Work::default();
     tracing::subscriber::with_default(subscriber(work.clone()), || {
         for ready in [false, true] {
@@ -221,6 +224,9 @@ fn completed_planning_result_collection_is_not_reported_as_waiting() {
 
 #[test]
 fn live_steering_uses_current_estimates_without_route_search_or_physics_rollouts() {
+    if crate::run_tracing_capture_in_child() {
+        return;
+    }
     for stage in [7, 17] {
         let def = definition(
             stage,
