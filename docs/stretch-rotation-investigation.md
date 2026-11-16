@@ -1,5 +1,9 @@
 # Stretch rotation after the default-on playtest
 
+This records the v106 baseline research. The subsequent
+[shared strain-response model](unified-wheel-strain.md) changes the optional
+response magnitude; the dirt-ramp and warp goals below remain unresolved.
+
 The playtest reported fewer ghost bounces but excessive rotation when contacting
 ramps and the ground. This investigation reproduces stronger physical rotation
 with Tornado Shark, neutral landings and throttle-only ramp entries. It does not

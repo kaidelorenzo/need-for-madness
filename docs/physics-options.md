@@ -2,7 +2,7 @@
 
 The existing horizontal-contact capture adaptation remains under
 `experimental_scaling`. Both `experimental_scaling` and `java_bug_fixes` default
-to true. Race agreement is v106 and the wire protocol is 146. Agreement includes
+to true. Race agreement is v107 and the wire protocol is 146. Agreement includes
 collision-credit rule v1. `[race] wheel_rotation` defaults to
 `"compression_with_stretch"` for playtesting by explicit user choice. Set it to
 `"compression"` for the source compression response and existing timestep
@@ -11,6 +11,9 @@ The earlier transverse-only `"motion"` model remains unsupported.
 Contact may now restrict the added free stretch turn to movement surviving
 projection; it cannot create or amplify it. See the
 [ramp-contact reproduction and qualification](stretch-contact-projection.md).
+The optional response now uses a [shared reciprocal-length strain law](unified-wheel-strain.md)
+with the compression clock; the existing transverse/contact calculation limits
+permitted extra motion. Positive compression and source comparison are unchanged.
 See the [contact-skin study](contact-skin-clock.md) and
 [current work plan](current-work-plan.md) for evidence and open observations.
 

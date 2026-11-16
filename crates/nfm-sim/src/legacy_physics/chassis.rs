@@ -288,8 +288,9 @@ pub(super) fn physical_axes(orientation: Orientation) -> [[f64; 3]; 2] {
 /// squared-shortening units; do not fit a replacement support orientation.
 /// The impact branch retains its velocity guard, weak response, pair selection
 /// and existing geometric-direction policy. Magnitude and its shortening gate
-/// share the same scalar clock; direction stays geometric. The optional stretch
-/// response extends only a negative scalar; the nonnegative curve is unchanged.
+/// share the same scalar clock; direction stays geometric. Optional tension uses
+/// the reciprocal-length continuation of that curve, then the same clock and
+/// existing transverse/contact admissibility limit. Compression is unchanged.
 /// See docs/grapefruit-playtest.md and docs/stretch-response.md.
 #[allow(
     clippy::float_cmp,
@@ -345,7 +346,7 @@ pub(super) fn experimental_alignment(
         let source = magnitude * sign;
         let applied = if frame.wheel_rotation == super::WheelRotation::CompressionWithStretch {
             let edge = |points: [[f32; 4]; 3]| points.map(|p| f64::from(p[j]) - f64::from(p[i]));
-            super::wheel_rotation::stretch_response(
+            let allowed = super::wheel_rotation::transverse_limit(
                 source,
                 combined_shortening,
                 edge(frame.start),
@@ -353,7 +354,8 @@ pub(super) fn experimental_alignment(
                 edge(corrected),
                 axes[axis],
                 frame.signs[axis],
-            )
+            );
+            super::wheel_rotation::stretch_response(source, combined_shortening, elapsed, allowed)
         } else {
             source
         };
@@ -491,7 +493,7 @@ pub(super) fn within_tracker(points: &[[f32; 4]; 3], k: usize, t: &super::Tracke
 
 /// Continuous form of Java's compression angle, before integer narrowing.
 /// The weak unequal-velocity response is applied after composing rate/contact.
-fn compression_radians(shortening: f64) -> f64 {
+pub(super) fn compression_radians(shortening: f64) -> f64 {
     libm::asin(libm::sqrt(shortening.clamp(0.0, 1.0)))
 }
 
@@ -563,7 +565,7 @@ pub(super) fn corrected_source_alignment(
             };
             let rest = f64::from(key[i].abs() + key[j].abs());
             let shortening = 1.0 - squared(corrected_edge) / (rest * rest);
-            *candidate = super::wheel_rotation::stretch_response(
+            let allowed = super::wheel_rotation::transverse_limit(
                 *candidate,
                 shortening,
                 edge(frame.start),
@@ -572,6 +574,8 @@ pub(super) fn corrected_source_alignment(
                 axes[axis],
                 frame.signs[axis],
             );
+            *candidate =
+                super::wheel_rotation::stretch_response(*candidate, shortening, 1.0, allowed);
         }
     }
     strongest_candidates(candidates)

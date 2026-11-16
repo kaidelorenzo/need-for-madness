@@ -1,5 +1,10 @@
 # Extending negative compression
 
+**Current v107 calculation:** the [shared strain-response follow-up](unified-wheel-strain.md)
+uses the reciprocal-length curve and compression clock to choose strength.
+The free-travel calculation below now supplies a geometric/contact limit.
+Historical measurements below describe the preceding model, unless noted otherwise.
+
 The latest [rotation playtest investigation](stretch-rotation-investigation.md)
 reproduces excessive turning with the optional response. Its diagnostic candidate
 was not adopted; the default remains enabled for the requested comparison.
@@ -15,7 +20,7 @@ below are not a claim that all remaining issues are resolved.
 compression response and extends only its negative domain. The default is now
 `"compression_with_stretch"`. This supersedes the transverse-only `"motion"` experiment;
 that value is removed rather than retained as a compatibility mode. Race
-agreement is v106 and wire protocol is 146. The
+agreement is v107 and wire protocol is 146. The
 [contact-projection follow-up](stretch-contact-projection.md) restricts the
 additional free turn when contact removes its underlying movement. The historical
 measurements below precede that correction.
@@ -24,7 +29,7 @@ measurements below precede that correction.
 cargo run --release -p nfm-game -- examples/races/compression-stretch.toml
 ```
 
-## The calculation
+## The retained geometric/contact limit (v106 calculation)
 
 The rule lives inside the existing four wheel-pair calculations, before their
 strongest-pair arbitration:

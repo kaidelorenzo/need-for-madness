@@ -10,10 +10,40 @@ use super::chassis::{AlignmentFrame, physical_axes};
 pub enum WheelRotation {
     /// Original compression response and its configured timestep adaptations.
     Compression,
-    /// Retain compression; use transverse travel for stretched pairs.
+    /// Retain compression; extend the strain response within transverse travel limits.
     #[default]
     CompressionWithStretch,
 }
+/// Reciprocal-length continuation of the source response, before contact limits.
+/// q = 1 - length²/rest²: compression uses acos(length/rest), and
+/// stretch uses acos(rest/length). Both approach sqrt(|q|) at zero.
+pub(super) fn strain_radians(shortening: f64) -> f64 {
+    if shortening < 0.0 {
+        libm::atan(libm::sqrt(-shortening))
+    } else {
+        super::chassis::compression_radians(shortening)
+    }
+}
+
+/// Apply one strain-response clock, then restrict extra rotation to travel that
+/// survived the geometric/contact limit. The original weak turn is unchanged.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "Return the bounded angular increment to source f32 storage"
+)]
+pub(super) fn stretch_response(source: f32, shortening: f64, elapsed: f32, allowed: f32) -> f32 {
+    if shortening >= 0.0 {
+        return source;
+    }
+    let response = (f64::from(elapsed) * strain_radians(shortening)).to_degrees() as f32;
+    let magnitude = response.min(allowed.abs());
+    if magnitude > source.abs() {
+        magnitude * allowed.signum()
+    } else {
+        source
+    }
+}
+
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a.into_iter().zip(b).map(|(a, b)| a * b).sum()
 }
@@ -52,7 +82,8 @@ fn stretch_turn(start: [f64; 3], target: [f64; 3], axis: [f64; 3]) -> f64 {
     edge_turn(start, stretched_target, axis)
 }
 
-/// Extend only the part of the compression curve outside its original domain.
+/// Bound an added turn by free transverse travel and its surviving projection.
+/// This is a kinematic limit, not the strain-to-angle constitutive response.
 /// Keep positive/zero compression and the original weak unequal-channel minimum.
 /// `target` is the freely predicted edge, before positional contact projection:
 /// clipping a probe is not extra relative channel motion. `projected` may only
@@ -62,7 +93,7 @@ fn stretch_turn(start: [f64; 3], target: [f64; 3], axis: [f64; 3]) -> f64 {
     clippy::cast_possible_truncation,
     reason = "The bounded f64 turn returns to source f32 storage"
 )]
-pub(super) fn stretch_response(
+pub(super) fn transverse_limit(
     source: f32,
     shortening: f64,
     start: [f64; 3],
@@ -90,6 +121,10 @@ pub(super) fn stretch_response(
 }
 
 #[cfg(test)]
+#[path = "wheel_rotation_strain_tests.rs"]
+mod strain_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::legacy_physics::{
@@ -113,7 +148,7 @@ mod tests {
         }
         (result[0], result[1])
     }
-    const GEOMETRY: Geometry = Geometry {
+    pub(super) const GEOMETRY: Geometry = Geometry {
         keyx: [-100, 100, -100, 100],
         keyz: [100, 100, -100, -100],
         grat: 0,
@@ -130,7 +165,7 @@ mod tests {
             wheel_rotation: crate::legacy_physics::WheelRotation::Compression,
         }
     }
-    fn flat(heading: f32) -> AlignmentFrame {
+    pub(super) fn flat(heading: f32) -> AlignmentFrame {
         frame(Orientation {
             heading,
             roll: 0.0,
@@ -475,7 +510,7 @@ mod tests {
         let axis = [0.0, 0.0, 1.0];
         for source in [-1.0_f32, -0.173, 0.173, 1.0] {
             for shortening in [-1.0, -0.000_001, -0.0, 0.0, 0.000_001, 0.5] {
-                let result = stretch_response(
+                let result = transverse_limit(
                     source,
                     shortening,
                     start,
@@ -487,7 +522,7 @@ mod tests {
                 assert_eq!(source.to_bits(), result.to_bits());
             }
             for shortening in [-0.0, 0.0, 0.000_001, 0.5] {
-                let result = stretch_response(
+                let result = transverse_limit(
                     source,
                     shortening,
                     start,
@@ -544,7 +579,7 @@ mod tests {
             for remaining in [-50.0_f64, 0.0, 50.0, 100.0, 200.0] {
                 let projected = [200.0, remaining * direction, 0.0];
                 let source = if direction > 0.0 { -1.0_f32 } else { 1.0 };
-                let actual = stretch_response(source, -0.25, start, free, projected, axis, 1.0);
+                let actual = transverse_limit(source, -0.25, start, free, projected, axis, 1.0);
                 let geometric =
                     libm::atan(remaining.clamp(0.0, 100.0) / 200.0).to_degrees() * direction;
                 let expected = if geometric.abs() > 1.0 {
@@ -557,14 +592,14 @@ mod tests {
             // A contact-generated inclination is not a free stretch turn.
             let pure_axial = [400.0, 0.0, 0.0];
             assert_eq!(
-                stretch_response(1.0, -1.0, start, pure_axial, free, axis, 1.0),
+                transverse_limit(1.0, -1.0, start, pure_axial, free, axis, 1.0),
                 1.0
             );
         }
     }
 
     #[test]
-    fn stretched_free_pairs_use_actual_travel_without_a_second_time_multiplier() {
+    fn transverse_limit_uses_actual_travel_without_a_second_time_multiplier() {
         use crate::legacy_physics::chassis;
         for h in [1.0, 0.5, 0.173, 0.01] {
             for heading in [0.0, 37.0, 90.0] {
@@ -576,10 +611,20 @@ mod tests {
                 for (y, v) in free[1].iter_mut().zip(velocity) {
                     *y += v * h;
                 }
-                let (pitch, roll) =
-                    chassis::experimental_alignment(GEOMETRY, velocity, free, free, h, f);
+                // The limit is actual angular travel, not an authored angular
+                // rate. The runtime strain response has its own shared clock.
+                let edge = |p: [[f32; 4]; 3]| p.map(|a| f64::from(a[1]) - f64::from(a[0]));
+                let axes = chassis::physical_axes(f.orientation);
+                let roll = transverse_limit(
+                    -h,
+                    -0.04 * f64::from(h),
+                    edge(f.start),
+                    edge(free),
+                    edge(free),
+                    axes[1],
+                    1.0,
+                );
                 let expected = -libm::atan(0.2 * f64::from(h)).to_degrees();
-                assert!(pitch.abs() < 1e-6);
                 assert!((f64::from(roll) - expected).abs() < 1e-5);
             }
         }
@@ -612,7 +657,7 @@ mod tests {
             let contribution = stretch_turn(start, target, axis).abs();
             assert!(contribution < previous);
             previous = contribution;
-            let response = stretch_response(-1.0, -excess, start, target, target, axis, 1.0);
+            let response = transverse_limit(-1.0, -excess, start, target, target, axis, 1.0);
             if excess <= 0.01 {
                 assert!(
                     (f64::from(response) + 1.0).abs() < 1e-6,

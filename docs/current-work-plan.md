@@ -1,4 +1,25 @@
-# Stretch rotation playtest investigation
+# Shared wheel-pair strain response (v107)
+
+- [x] Audit the previous hybrid: compression uses normalized strain and an
+  authored angular clock; stretch directly followed actual transverse travel.
+- [x] Implement a reciprocal-length negative continuation using the same scalar
+  and angular clock, retaining the existing geometric/contact limits.
+- [x] Reproduce and prevent the finite chassis-angle switch at zero projected
+  strain; keep positive-strain candidates bit-identical.
+- [x] Preserve actual-travel coverage for the geometric limit and add independent
+  constitutive-curve, clock, source-floor and four-wheel boundary contracts.
+- [x] Pass 624 simulation unit tests, 36 integration checks, 29 real-content
+  navigation/landing tests and strict Clippy; compare AI diagnostics against the
+  unchanged v106 baseline (38 pass/3 fail versus 41 pass).
+- [ ] Investigate the three active AI regressions: 21 Hz Garden Lead power
+  maintenance, low-power Nimi repair on stage 3 and the Garden repair detour.
+- [ ] Resolve dirt-ramp overturning and diagonal-warp rotation; the shared curve
+  alone does not remove those known behaviours.
+
+See [shared strain response](unified-wheel-strain.md). Race agreement is v107;
+wire remains 146. The existing comparison setting/default is retained.
+
+# Stretch rotation playtest investigation (v106 research)
 
 - [x] Reproduce excessive rotation separately for neutral landings and ramps,
   comparing compression and stretch at matched source states and 21/120 Hz.
@@ -15,7 +36,7 @@
   rebounds, then qualify broader landings, ramps, repair and rollback.
 
 See [stretch rotation investigation](stretch-rotation-investigation.md).
-Runtime physics and its default are unchanged; race agreement remains v106.
+At that research checkpoint runtime physics and its default were unchanged; race agreement was v106.
 
 # Repair alignment progress investigation
 
