@@ -1,3 +1,20 @@
+# Reconstruction residual and contact locality (v107, diagnostics only)
+
+- [x] Reproduce cancelled descent with no current contact contribution; compare
+  identical states near the floor and translated 40.96 m upward.
+- [x] Distinguish discarded deformation from exact current projection/channel
+  changes, including one-ULP classification coverage.
+- [x] Test a current-pass-only continuation from matched approaches: it restores
+  two initial rises in both 120 Hz saved controls (383/525 ms final reflections).
+- [x] Pass 632 simulation unit tests, 36 integration tests and strict simulation
+  Clippy without changing runtime state, settings or response.
+- [ ] Define the carried relative-motion/rotation transfer before introducing
+  production interfaces or additional angular/elastic state.
+
+See [contact residual investigation](contact-residual-investigation.md).
+Residual alone is not a current-contact signal; current-pass-only response loses
+needed inter-contact motion. This does not yet prove new state is necessary.
+
 # Rebound phase attribution (v107, diagnostics only)
 
 - [x] Separate approach, pre-last reflection, last-reflection update and later

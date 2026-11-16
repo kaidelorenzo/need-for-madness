@@ -2,6 +2,7 @@
 //! Observation boundaries do not introduce any runtime contact/landing rules.
 use super::*;
 mod continuation;
+mod residual;
 
 #[derive(Clone, Copy)]
 struct Observation {

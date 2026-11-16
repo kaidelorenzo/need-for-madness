@@ -1,5 +1,9 @@
 # Separating contact-closing rotation from the rest of a rebound
 
+The [subsequent residual investigation](contact-residual-investigation.md) tests
+whether discarded deformation or the current contact pass alone provides the
+needed distinction. Neither simple substitution retains the desired behaviour.
+
 This is a v107 investigation, not another runtime change. Some additional
 rotation helps the final descending wheel reach the surface; total rotation
 through an entire bounce cannot tell us how much of that motion serves this
