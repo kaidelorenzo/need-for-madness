@@ -3,6 +3,7 @@
 use super::*;
 mod continuation;
 mod patch;
+mod rebuild_progress;
 mod residual;
 mod simple_stretch;
 mod translation_gate;

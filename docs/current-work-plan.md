@@ -1,3 +1,19 @@
+# Pending-wheel progress across rebuilding (v107, diagnostics only)
+
+- [x] Isolate 25 ms from identical saved states: a coarse prediction reaches the
+  surface, while repeated fine-step rebuilding discards the pending progress.
+- [x] Separate shared translation, retained rotation, contact/inverse/floor terms;
+  verify channels and gravity advance are not reset or double-scaled.
+- [x] Qualify the same cancellation against independent Java phase fixtures.
+- [x] Restore only discarded geometry in a bounded test handoff: normal contact
+  then occurs within 17–25 ms, without stretch or a fabricated impulse.
+- [ ] Define a consistent local motion/contact representation before persisting
+  deformation, rewriting channels or changing the runtime solver.
+
+See [rebuild progress investigation](rebuild-progress-investigation.md). No new
+coordinate bug or ready runtime fix is claimed; source temporary/rigid paths can
+differ. Defaults and agreement remain unchanged (v107 / wire 146).
+
 # Opposing-channel scope for stretch (v107, diagnostics only)
 
 - [x] Test negative strain plus opposing outgoing vertical channels; retain

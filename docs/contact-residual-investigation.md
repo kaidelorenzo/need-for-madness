@@ -1,5 +1,11 @@
 # Does reconstruction residual provide a clean contact-response signal?
 
+The [short reconstruction-progress investigation](rebuild-progress-investigation.md)
+now isolates the loss over 25 ms and checks the same mechanism in pinned Java
+phases. A bounded test-only geometry handoff restores the pending contact,
+without introducing a runtime residual state or declaring a new inverse bug.
+
+
 This v107 investigation tests the proposed separation of free motion from
 contact-induced deformation. It changes no runtime physics, configuration,
 snapshot fields or network agreement.
