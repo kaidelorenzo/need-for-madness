@@ -96,3 +96,108 @@ fn report_simple_stretch_landings() {
     fs::write(dir.join("nfm-simple-stretch-landings.csv"), csv).unwrap();
     fs::write(dir.join("nfm-simple-stretch-timeline.csv"), timeline).unwrap();
 }
+
+#[test]
+#[ignore = "coarse strength sweep from matched approaches; no strength is selected automatically"]
+fn report_stretch_strength_landings() {
+    let mut csv = String::from(
+        "case,hz,policy,strength,last_initial_ms,mean_channel_rises,initial_roll_travel,initial_pitch_travel\n",
+    );
+    for (name, case) in landing_cases() {
+        for hz in [21, 60, 120, 240] {
+            let base = Mode { hz, ..MODES[4] };
+            let (_, states) = rust_samples(case, base);
+            let first = states
+                .iter()
+                .position(|s| s.cars[0].physics.wtouch)
+                .unwrap();
+            let start = &states[first - 1];
+            for (label, curve) in [
+                ("current", None),
+                ("mirror", Some(simple_stretch::Curve::Mirrored)),
+                ("reciprocal", Some(simple_stretch::Curve::Reciprocal)),
+            ] {
+                for strength in simple_stretch::STRENGTHS {
+                    let mode = Mode {
+                        rotation: WheelRotation::CompressionWithStretch,
+                        ..base
+                    };
+                    let mut sim = rotation::simulation_with_rotation(
+                        hz,
+                        mode.fixes,
+                        mode.scaling,
+                        mode.rotation,
+                        case,
+                    );
+                    sim.restore(start);
+                    let run = || collect_samples(sim, mode).0;
+                    let samples = simple_stretch::with_strength(strength, || {
+                        if let Some(curve) = curve {
+                            simple_stretch::with_curve(curve, run)
+                        } else {
+                            run()
+                        }
+                    });
+                    let (delay, rises, _) = super::residual::wave_metrics(&samples, mode.rate());
+                    let first = samples.iter().position(|s| s.contact).unwrap();
+                    let mut travel = Travel::default();
+                    for i in first..(first + window_steps(mode)).min(samples.len()) {
+                        travel.add(samples[i - 1], samples[i]);
+                    }
+                    let delay = delay.map_or(String::new(), |v| v.to_string());
+                    writeln!(
+                        csv,
+                        "{name},{hz},{label},{strength},{delay},{rises},{},{}",
+                        travel.physical[0], travel.physical[1]
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
+    fs::write(
+        std::env::temp_dir().join("nfm-stretch-strength-landings.csv"),
+        csv,
+    )
+    .unwrap();
+}
+
+#[test]
+fn zero_stretch_strength_replays_compression_snapshots_exactly() {
+    for (_, case) in selected() {
+        for mode in [MODES[3], MODES[4]] {
+            let (expected, states) = rust_samples(case, mode);
+            for curve in [
+                None,
+                Some(simple_stretch::Curve::Mirrored),
+                Some(simple_stretch::Curve::Reciprocal),
+            ] {
+                let changed = Mode {
+                    rotation: WheelRotation::CompressionWithStretch,
+                    ..mode
+                };
+                let mut sim = rotation::simulation_with_rotation(
+                    mode.hz,
+                    mode.fixes,
+                    mode.scaling,
+                    changed.rotation,
+                    case,
+                );
+                sim.restore(&states[0]);
+                let run = || collect_samples(sim, changed);
+                let (_, actual) = simple_stretch::with_strength(0.0, || {
+                    if let Some(curve) = curve {
+                        simple_stretch::with_curve(curve, run)
+                    } else {
+                        run()
+                    }
+                });
+                assert_eq!(
+                    actual, states,
+                    "zero strength must preserve full snapshots, not only measured angles"
+                );
+                assert_eq!(expected.len(), actual.len());
+            }
+        }
+    }
+}

@@ -1,5 +1,10 @@
 # Minimal negative-compression retest
 
+The [subsequent strength investigation](stretch-strength-investigation.md) scales
+only the added turn. Quarter strength retains the saved single-rise behaviour
+with less rotation, while identical-input traces explain a remaining ramp case.
+
+
 This retests stretch in a small, general form, with no landing phase, three-hit
 counter, upward-motion gate or replacement chassis reconstruction. It does not
 change runtime settings/defaults or v107 / wire 146 agreement. The candidates

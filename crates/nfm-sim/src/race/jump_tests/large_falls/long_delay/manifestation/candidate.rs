@@ -409,3 +409,16 @@ fn report_matched_touchdown_rotation() {
     )
     .unwrap();
 }
+
+#[test]
+#[ignore = "broader current-response checks at reduced strengths; no gain is selected by this report"]
+fn report_stretch_strength_grid() {
+    use contact_trace::simple_stretch;
+    for (strength, output) in [
+        (0.125, "nfm-stretch-eighth-grid.csv"),
+        (0.25, "nfm-stretch-quarter-grid.csv"),
+        (0.5, "nfm-stretch-half-grid.csv"),
+    ] {
+        simple_stretch::with_strength(strength, || candidate_grid(output));
+    }
+}

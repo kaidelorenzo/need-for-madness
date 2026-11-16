@@ -1,3 +1,19 @@
+# Stretch strength and ramp attribution (v107, diagnostics only)
+
+- [x] Sweep only the signed addition to source compression across eight strengths,
+  three curves and 21/60/120/240 Hz; verify zero-strength snapshots exactly.
+- [x] Find quarter strength retains one initial rise across all nine matched
+  landing controls/rates, with substantially less initial added rotation.
+- [x] Qualify the broader grid and ramp controls: quarter strength is promising,
+  but does not eliminate dirt-ramp overturns or establish a universal minimum.
+- [x] Trace identical-input ramp pairs: unequal all-upward channels generate
+  negative strain, and strongest-pair selection amplifies the front roll pair.
+- [ ] Deliberately evaluate quarter strength as an empirical playtest compromise;
+  distinguish useful mixed landings from the remaining ramp response.
+
+See [stretch strength investigation](stretch-strength-investigation.md).
+No runtime/default change; agreement remains v107/wire 146.
+
 # Minimal stretch retest (v107, diagnostics only)
 
 - [x] Retest negative compression with the mirrored source curve and with the

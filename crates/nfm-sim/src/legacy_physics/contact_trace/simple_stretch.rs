@@ -7,6 +7,7 @@ pub(crate) enum Curve {
 }
 thread_local! {
     static CURVE: Cell<Option<Curve>> = const { Cell::new(None) };
+    static STRENGTH: Cell<f32> = const { Cell::new(1.0) };
 }
 pub(crate) fn enabled() -> bool {
     CURVE.get().is_some()
@@ -21,6 +22,35 @@ pub(crate) fn with_curve<R>(curve: Curve, run: impl FnOnce() -> R) -> R {
     let _reset = Reset(CURVE.replace(Some(curve)));
     run()
 }
+
+/// Scale the signed addition to the source candidate, with exact endpoints.
+/// This also applies when testing the current bounded response, without a curve scope.
+pub(crate) fn with_strength<R>(strength: f32, run: impl FnOnce() -> R) -> R {
+    struct Reset(f32);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            STRENGTH.set(self.0);
+        }
+    }
+    assert!(strength.is_finite() && (0.0..=1.0).contains(&strength));
+    let _reset = Reset(STRENGTH.replace(strength));
+    run()
+}
+#[expect(
+    clippy::float_cmp,
+    reason = "Exact unit strength bypasses interpolation to preserve the existing increment bit-for-bit"
+)]
+pub(crate) fn scale(source: f32, extended: f32) -> f32 {
+    let strength = STRENGTH.get();
+    if strength == 0.0 {
+        source
+    } else if strength == 1.0 {
+        extended
+    } else {
+        source + strength * (extended - source)
+    }
+}
+pub(crate) const STRENGTHS: [f32; 8] = [0.0, 0.03125, 0.0625, 0.125, 0.25, 0.5, 0.75, 1.0];
 
 /// Reuse the source sign/minimum and authored angular clock. The mirrored
 /// positive curve is compared with the current reciprocal curve; neither
@@ -85,6 +115,28 @@ mod tests {
                 }
             });
         }
+    }
+    #[test]
+    fn stretch_strength_keeps_endpoints_exact_and_scales_only_the_signed_addition() {
+        for (source, extended) in [(0.173, 12.0), (-0.173, -12.0), (0.173, -12.0)] {
+            with_strength(0.0, || {
+                assert_eq!(scale(source, extended).to_bits(), source.to_bits());
+            });
+            with_strength(1.0, || {
+                assert_eq!(scale(source, extended).to_bits(), extended.to_bits());
+            });
+            with_strength(0.25, || {
+                assert!(
+                    (scale(source, extended) - (source + 0.25 * (extended - source))).abs() < 1e-6
+                );
+            });
+        }
+        with_strength(0.25, || {
+            with_strength(0.5, || assert_eq!(STRENGTH.get(), 0.5));
+            assert_eq!(STRENGTH.get(), 0.25);
+        });
+        let _panic = std::panic::catch_unwind(|| with_strength(0.25, || panic!("strength scope")));
+        assert_eq!(STRENGTH.get(), 1.0);
     }
     #[test]
     fn simple_stretch_scope_restores_after_nesting_and_unwinding() {

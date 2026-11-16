@@ -34,18 +34,24 @@ pub(super) fn strain_radians(shortening: f64) -> f64 {
 pub(super) fn stretch_response(source: f32, shortening: f64, elapsed: f32, allowed: f32) -> f32 {
     #[cfg(test)]
     if super::contact_trace::simple_stretch::enabled() {
-        return super::contact_trace::simple_stretch::response(source, shortening, elapsed);
+        return super::contact_trace::simple_stretch::scale(
+            source,
+            super::contact_trace::simple_stretch::response(source, shortening, elapsed),
+        );
     }
     if shortening >= 0.0 {
         return source;
     }
     let response = (f64::from(elapsed) * strain_radians(shortening)).to_degrees() as f32;
     let magnitude = response.min(allowed.abs());
-    if magnitude > source.abs() {
+    let applied = if magnitude > source.abs() {
         magnitude * allowed.signum()
     } else {
         source
-    }
+    };
+    #[cfg(test)]
+    let applied = super::contact_trace::simple_stretch::scale(source, applied);
+    applied
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
