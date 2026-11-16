@@ -138,6 +138,54 @@ mod tests {
         })
     }
     #[test]
+    fn mixed_rebound_minimum_turn_can_reverse_an_uncontacted_corners_descent() {
+        // Isolate the free update after three channels have rebounded. The
+        // uncontacted corner is descending; the mean of the four is rising.
+        // No floor, contact projection, visual follower or input is involved.
+        for elapsed in [1.0, 0.173] {
+            let velocity = [109.0, -90.0, -90.0, -90.0];
+            let mut f = flat(0.0);
+            f.free_velocity = velocity;
+            let mut free = f.start;
+            for (y, v) in free[1].iter_mut().zip(velocity) {
+                *y += v * elapsed;
+            }
+            let rebuilt = |rotation| {
+                let frame = AlignmentFrame {
+                    wheel_rotation: rotation,
+                    ..f
+                };
+                let (pitch, roll) = super::super::chassis::experimental_alignment(
+                    GEOMETRY, velocity, free, free, elapsed, frame,
+                );
+                let orientation = Orientation {
+                    roll,
+                    pitch,
+                    ..frame.orientation
+                };
+                let origin =
+                    super::super::chassis::reconstruct_origin(GEOMETRY, 0, orientation, free);
+                wheel_points(GEOMETRY, 0, orientation, origin)
+            };
+            let source = rebuilt(WheelRotation::Compression);
+            let stretch = rebuilt(WheelRotation::CompressionWithStretch);
+            assert!(free[1][0] > f.start[1][0], "the channel predicts descent");
+            assert!(
+                source[1][0] < f.start[1][0],
+                "the rebuilt corner instead rises"
+            );
+            assert!(
+                stretch[1][0] > f.start[1][0],
+                "the optional response retains descent"
+            );
+            for points in [source, stretch] {
+                let mean = |y: [f32; 4]| y.into_iter().sum::<f32>() / 4.0;
+                assert!((mean(points[1]) - mean(free[1])).abs() < 1e-5);
+            }
+        }
+    }
+
+    #[test]
     #[ignore = "known failure: optional stretch interprets diagonal probe warp as rigid pitch/roll"]
     fn diagonal_probe_warp_does_not_add_rigid_body_rotation() {
         for h in [1.0, 0.173] {

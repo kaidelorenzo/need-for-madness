@@ -110,3 +110,100 @@ tests and 36 integration tests pass. Strict all-target/all-feature simulation
 Clippy and workspace formatting checks pass. The paired reports and saved-rebound
 report run successfully. Both new known-failure tests were explicitly run and
 failed for the documented reasons; they remain ignored in the ordinary suite.
+
+## Narrowing the purpose: unresolved rebound rather than general stretch
+
+The intended correction is to let opposing wheel channels turn the chassis so a
+remaining descending wheel can reach the surface and rebound. It is not a
+request for more turning from every stretched pair. The current implementation
+is broader: negative shortening and unequal channels suffice, even when both
+channels are rising together or all four have already rebounded.
+
+A new active component reproduction,
+`mixed_rebound_minimum_turn_can_reverse_an_uncontacted_corners_descent`, isolates
+this boundary without terrain, impulses or the presentation follower. On a
+symmetric flat layout, channels `[109, -90, -90, -90]` predict corner 0 descending
+while their mean rises. Under compression-only, reconstruction moves that corner
+upward instead, despite preserving the free centroid. Stretch retains its
+descent, but does so through much greater rotation. This is a small example of
+the existing temporary-probe architecture, not a newly alleged Java bug.
+
+### Temporary candidates evaluated
+
+All candidates below were applied temporarily and removed after measurement.
+The original compression operator, restitution, impulse channels and source
+reconstruction were retained. No angle ceiling or fitted gain was added.
+
+| Candidate | Saved 120 Hz rebounds | Dirt-ramp control |
+| --- | --- | --- |
+| Add stretch only for an opposing pair | Both retain one initial rise | Excessive rotation remains, including 21 Hz overturning |
+| Use only the mutually cancelling portion of opposing channel motion | Both retain one rise; completion is slower | Excessive rotation remains |
+| Add stretch only for the last descending channel among three rising channels | Both retain one rise | Both 120 Hz cases stay upright; both 21 Hz cases still overturn |
+| Add stretch only when same-state compression reconstruction reverses a still-descending corner's motion | Both retain one rise | Excessive ramp rotation remains |
+
+The mutually cancelling portion was calculated as
+`(|a-b| - |a+b|) / |a-b|` of the free relative edge displacement, only for opposed
+nonzero channels. This tests a continuous cancellation decomposition rather than
+a tuned multiplier. Its results do not establish that this decomposition is the
+right angular response.
+
+For the last-descending-channel candidate, eligibility used outgoing channels
+**after** contact processing, so an already-completed reflection did not qualify.
+At 120 Hz on dirt ramp 29, speed-100 maximum roll fell from 90.07° to 35.15°;
+speed-282 fell from 90.02° to 32.52°. Maximum pitch matched compression-only in
+both controls. This is useful evidence for narrower scope, not a completed fix:
+the same candidate still overturned both 21 Hz controls.
+
+In the saved 75 cm and 20 m falls, the last-descending candidate's final initial
+reflections occur 208 ms and 133 ms after first contact, with one initial rise.
+Compression-only takes 408 ms and 550 ms and has two rises. The broad current
+stretch rule takes 125 ms and 92 ms. Recorded centroid rises for the narrower
+candidate are 2.22 m and 7.09 m, versus 3.21 m and 7.99 m for broad stretch. These
+figures describe the existing saved cases; they are not acceptance thresholds.
+
+### Why a sign filter is not the final design
+
+A rising channel is not proof that a particular wheel has already reflected:
+roughness and other motion can also produce that sign. Counting three rising
+channels is therefore a useful controlled experiment, not sufficient contact
+provenance. It also cannot distinguish a needed correction from unnecessary
+continued rotation or satisfy a contact constraint by itself.
+
+The new `report_stretch_rebound_scope` runs both natural trajectories. At each
+saved state it compares compression-only and stretch for one identical update,
+including the RNG state. It records free and outgoing channel signs, source
+inverse and final rebuilt corner displacement, and the stretch result. The
+contact-pass channels must match exactly between the two one-step comparisons.
+Running both trajectories matters: an intervention that changes an earlier
+contact can prevent the later cancellation state from arising at all.
+
+For example, along the current 120 Hz stretch trajectory of the 20 m fall,
+only 7 of 221 nonzero **pair candidates** have opposing outgoing signs. Along
+the compression trajectory, 231 of 493 hypothetical stretch candidates do.
+These are pre-arbitration candidate counts, not percentages of visible rotation
+or proof that each excluded candidate can be removed independently.
+
+The next geometric candidate should address the discarded descent directly:
+retain the original response, then investigate the least extra rotation needed
+to retain a pending corner's predicted downward progress, constrained by actual
+contact surfaces. This would make the correction depend on the reconstruction
+error it is intended to resolve, rather than applying the full transverse turn
+to every stretched pair. The target height and treatment of an unreachable
+rigid-corner target still need explicit qualification; this is not an implemented
+or proven solver. No persistent probes, extra restitution or grouping deadline
+are justified by the current results.
+
+```sh
+cargo test -p nfm-sim --lib mixed_rebound_minimum_turn
+cargo test -p nfm-sim --lib report_stretch_rebound_scope -- --ignored --nocapture
+```
+
+The report writes `nfm-stretch-rebound-scope.csv` under the system temporary
+directory. Runtime physics, defaults, race agreement v106 and wire 146 remain
+unchanged.
+
+Validation of this follow-up: 617 active all-feature simulation unit tests and
+36 integration tests pass. The new attribution report completes along both
+natural trajectories at both rates, and strict all-target/all-feature simulation
+Clippy, formatting and whitespace checks pass. The known-failure warp and ramp
+goals remain explicitly ignored and unresolved; they were not weakened.

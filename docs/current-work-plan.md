@@ -7,6 +7,10 @@
 - [x] Evaluate coherent-mode projection: removes false warp rotation and retains
   saved ghost-bounce improvement, but does not resolve ramp overturning.
 - [x] Preserve paired reports and explicitly red warp/ramp regression goals.
+- [x] Isolate reversed descending-corner motion in a terrain-free component test;
+  compare five narrower response experiments and same-state source reconstruction.
+- [x] Measure scope along both natural trajectories; keep sign-count filters as
+  research rather than treating rising velocity as proof of a reflection.
 - [ ] Resolve the additional stretched-domain response without restoring delayed
   rebounds, then qualify broader landings, ramps, repair and rollback.
 

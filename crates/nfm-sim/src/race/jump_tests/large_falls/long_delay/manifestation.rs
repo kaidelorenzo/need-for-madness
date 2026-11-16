@@ -3,6 +3,7 @@
 use super::*;
 use crate::legacy_physics::WheelRotation;
 mod candidate;
+mod scope;
 
 const JAVA: &str = include_str!("../../../../../tests/fixtures/landing_manifestation.csv");
 const LIMIT: u32 = 42;
