@@ -1,7 +1,7 @@
 use nfm_config::{Config, Settings};
 use nfm_content::{RaceOptions, RepairLimit};
 use nfm_net::config::Routing;
-use std::path::Path;
+use std::{net::SocketAddr, path::Path};
 
 #[test]
 fn casual_configuration_is_explicit_and_excludes_other_connection_modes() {
@@ -21,7 +21,7 @@ players = 7
         let nfm_net::config::Casual::Host { bind, .. } = parsed.client.casual.unwrap() else {
             unreachable!()
         };
-        assert_eq!(bind, expected.parse().unwrap());
+        assert_eq!(bind, expected.parse::<SocketAddr>().unwrap());
     }
     for invalid in [
         source.replace("players = 7", "players = 1"),
@@ -142,7 +142,10 @@ fn defaults_and_repository_examples_load() {
     assert_eq!(defaults.race, RaceOptions::default());
     assert_eq!(defaults.race.tick_hz, 120);
     assert_eq!(Settings::default().nickname, None);
-    assert_eq!(defaults.server.bind, "0.0.0.0:3456".parse().unwrap());
+    assert_eq!(
+        defaults.server.bind,
+        "0.0.0.0:3456".parse::<SocketAddr>().unwrap()
+    );
     assert!(defaults.server.http_bind.is_none());
     let local = Config::parse("[server]\nbind = '127.0.0.1:3456'").unwrap();
     assert!(local.server.bind.ip().is_loopback());
