@@ -937,7 +937,17 @@ impl Mad {
                 let n45 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                 let n46 = (n45 + cd.bounce).max(1.1);
                 self.regy(k, (self.scy[k] * n46).abs(), body, cd, rng);
+                #[cfg(test)]
+                let contact_incoming = self.scy[k];
                 self.scy[k] = super::impacts::horizontal_rebound(self.scy[k], n46);
+                #[cfg(test)]
+                super::contact_trace::patch::record(super::contact_trace::patch::Contact {
+                    wheel: k,
+                    tracker: None,
+                    point: [x[k], ground, z[k]],
+                    incoming: contact_incoming,
+                    outgoing: self.scy[k],
+                });
             }
         }
         // Original slope transforms. Tracker order is part of the simulation contract.
@@ -1032,7 +1042,17 @@ impl Mad {
                         let n59 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                         let n60 = (n59 + cd.bounce).max(1.1);
                         self.regy(k, (self.scy[k] * n60).abs(), body, cd, rng);
+                        #[cfg(test)]
+                        let contact_incoming = self.scy[k];
                         self.scy[k] = super::impacts::horizontal_rebound(self.scy[k], n60);
+                        #[cfg(test)]
+                        super::contact_trace::patch::record(super::contact_trace::patch::Contact {
+                            wheel: k,
+                            tracker: Some(tracker_index),
+                            point: [x[k], t.y as f32, z[k]],
+                            incoming: contact_incoming,
+                            outgoing: self.scy[k],
+                        });
                     }
                     if self.wall_collision(
                         t,
@@ -1241,6 +1261,9 @@ impl Mad {
             #[cfg(test)]
             super::contact_trace::record("response", self, body, grat, Some([x, y, z]));
         }
+
+        #[cfg(test)]
+        super::contact_trace::patch::finish(horizontal_planes);
 
         let shared_flat_patch = horizontal_planes[0].is_some()
             && horizontal_planes

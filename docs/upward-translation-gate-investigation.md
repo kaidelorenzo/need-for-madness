@@ -12,6 +12,11 @@ rise in the saved 120 Hz delayed-bounce controls without adding stretch rotation
 It leaves a substantial wait before the complete rebound and can also pause an
 unsupported ascent after an otherwise completed rebound.
 
+The [subsequent three-contact investigation](three-contact-rebound-investigation.md)
+examines a shared chassis response to real contacts instead of withholding motion.
+It distinguishes current support from earlier hits and motion inference from an
+actual impulse law.
+
 ## Precisely what was tested
 
 At the existing free-prediction boundary, after gravity and ordinary travel:

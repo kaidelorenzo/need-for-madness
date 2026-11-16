@@ -2,6 +2,7 @@
 //! Observation boundaries do not introduce any runtime contact/landing rules.
 use super::*;
 mod continuation;
+mod patch;
 mod residual;
 mod translation_gate;
 

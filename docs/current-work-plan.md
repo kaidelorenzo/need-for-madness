@@ -1,3 +1,19 @@
+# Three real contacts and chassis rebound (v107, diagnostics only)
+
+- [x] Record actual horizontal responses and final support patches without
+  inferring contacts from negative wheel channels.
+- [x] Distinguish third historical arrival from three simultaneous contacts:
+  the saved 120 Hz ghost controls have at most one current support before the
+  fourth hit, so a three-current-contact trigger cannot resolve their wait.
+- [x] Test a kinematic three-contact motion fit and 12 finite-platform footprints
+  at two heights/rates; keep inference separate from collision events/impulses.
+- [ ] Derive the transfer of actual contact impulses into shared chassis motion,
+  including effective mass and the existing source compression response.
+
+See [three-contact rebound investigation](three-contact-rebound-investigation.md).
+No runtime response, history counter, new physics setting or agreement change.
+A shared motion fit alone does not define the forces needed to produce it.
+
 # All-wheel upward translation gate (v107, diagnostics only)
 
 - [x] Test withholding shared upward free travel while any wheel channel is
