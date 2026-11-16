@@ -3,6 +3,7 @@
 use super::*;
 mod continuation;
 mod residual;
+mod translation_gate;
 
 #[derive(Clone, Copy)]
 struct Observation {

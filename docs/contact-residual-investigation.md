@@ -16,6 +16,11 @@ The useful response carries between contacts. That does not yet establish that
 additional state is necessary: the existing virtual wheel channels already carry
 earlier impulse effects. Their mechanical interpretation remains the question.
 
+The [subsequent upward-translation gate investigation](upward-translation-gate-investigation.md)
+tests a different approach: withholding shared ascent instead of adding rotation.
+It removes an early separate rise, but leaves a late rebound and can pause free
+flight. It is retained only as a diagnostic candidate.
+
 ## Distinguish deformation from contact contribution
 
 At the current angular/reconstruction boundary, define the residual for each

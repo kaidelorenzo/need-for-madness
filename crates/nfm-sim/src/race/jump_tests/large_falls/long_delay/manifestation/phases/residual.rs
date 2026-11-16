@@ -53,7 +53,7 @@ fn roundoff(samples: &[Sample], translation: f32) -> f64 {
         + translation.abs();
     32.0 * f64::from(f32::EPSILON) * f64::from(scale)
 }
-fn saved_cancellation(case: Case, mode: Mode) -> (Snapshot, usize) {
+pub(super) fn saved_cancellation(case: Case, mode: Mode) -> (Snapshot, usize) {
     let mut sim =
         rotation::simulation_with_rotation(mode.hz, mode.fixes, mode.scaling, mode.rotation, case);
     let mut seen = 0_u8;

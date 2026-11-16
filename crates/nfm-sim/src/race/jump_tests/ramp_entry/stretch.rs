@@ -295,3 +295,52 @@ fn straight_dirt_ramp_entry_does_not_roll_the_car_over() {
         }
     }
 }
+
+#[test]
+#[ignore = "compare common-translation gating against independent compression/stretch ramp approaches"]
+fn report_partial_upward_translation_ramps() {
+    let mut csv = String::from(
+        "ramp,hz,speed,policy,max_pitch,max_roll,overturned,backwards,exit_z,max_rotation_step,self_rights\n",
+    );
+    for ramp in [26, 29] {
+        for hz in [21, 120] {
+            for speed in [100.0, 282.0] {
+                for (label, rotation, gated) in [
+                    ("compression", WheelRotation::Compression, false),
+                    ("translation-gate", WheelRotation::Compression, true),
+                    ("stretch", WheelRotation::CompressionWithStretch, false),
+                ] {
+                    let definition =
+                        RaceDefinition::new(ramp_track(ramp), vec![CarDefinition::tornado()], 0)
+                            .unwrap()
+                            .with_tick_hz(hz)
+                            .unwrap()
+                            .with_wheel_rotation(rotation);
+                    let run = || drive(&definition, speed, 0.0, 0.0, false);
+                    let result = if gated {
+                        contact_trace::translation_gate::with_enabled(run)
+                    } else {
+                        run()
+                    };
+                    writeln!(
+                        csv,
+                        "{ramp},{hz},{speed},{label},{},{},{},{},{},{},{}",
+                        result.pitch,
+                        result.roll,
+                        result.overturned,
+                        result.backwards,
+                        result.exit_z,
+                        result.max_rotation_step,
+                        result.self_rights
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
+    std::fs::write(
+        std::env::temp_dir().join("nfm-translation-gate-ramps.csv"),
+        csv,
+    )
+    .unwrap();
+}

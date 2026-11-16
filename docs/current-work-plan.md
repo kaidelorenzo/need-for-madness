@@ -1,3 +1,19 @@
+# All-wheel upward translation gate (v107, diagnostics only)
+
+- [x] Test withholding shared upward free travel while any wheel channel is
+  non-upward, preserving individual channels and contact corrections.
+- [x] Compare matched delayed falls, simpler landings, unsupported flight and
+  authored ramps at 21/120 Hz, without stretch in the candidate.
+- [x] Separate reduced two-rise behaviour from remaining delay and later ascent
+  pauses; retain the candidate only in a scoped test hook.
+- [ ] Establish whether incomplete contact response can be distinguished from
+  legitimate mixed-channel free flight before proposing a runtime policy.
+
+See [upward translation gate investigation](upward-translation-gate-investigation.md).
+The gate reduces the saved large-fall delay from 550 to 350 ms and avoids the
+stretch ramp overturns, but can pause an already airborne rebound for about
+242 ms. No runtime/default change or new agreement version is warranted yet.
+
 # Reconstruction residual and contact locality (v107, diagnostics only)
 
 - [x] Reproduce cancelled descent with no current contact contribution; compare

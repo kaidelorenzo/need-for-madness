@@ -678,6 +678,11 @@ impl Mad {
             x[k] += mean(self.scx) * dt;
             z[k] += mean(self.scz) * dt;
         }
+        #[cfg(test)]
+        if super::contact_trace::translation_gate::enabled() {
+            super::contact_trace::record("ungated_prediction", self, body, grat, Some([x, y, z]));
+            super::contact_trace::translation_gate::apply(self.scy, free_start_y, &mut y);
+        }
         let free_alignment_velocity = self.scy;
         // Mad's temporary probes carry deformation, not a predicted rigid pose.
         // Preserve their rate-driven travel; the authored angular response is
