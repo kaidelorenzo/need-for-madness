@@ -1,5 +1,10 @@
 # A shared wheel-pair strain response (v107)
 
+The [minimal stretch retest](minimal-stretch-retest.md) compares this response
+with two general negative-compression rules that omit the geometric policy.
+They preserve the saved last-wheel improvement but still show excess rotation.
+
+
 The [subsequent phase attribution](rebound-phase-attribution.md) separates useful
 contact-closing rotation from changed approach and later free-flight motion.
 

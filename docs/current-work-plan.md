@@ -1,3 +1,18 @@
+# Minimal stretch retest (v107, diagnostics only)
+
+- [x] Retest negative compression with the mirrored source curve and with the
+  current reciprocal curve, using the source direction/clock/minimum and no
+  extra geometric restrictions or landing-specific logic.
+- [x] Compare 72 matched-approach landings, 48 authored ramp approaches and the
+  full 721-case grid at 21/120 Hz with identical repeated compression controls.
+- [x] Retain both minimal candidates in scoped tests: useful delayed-rebound
+  improvement remains, but excess rotation and ramp overturns remain too.
+- [ ] Trace one excessive turn at identical pair/operator inputs before adding
+  more response rules, adjusting gains or changing the runtime default.
+
+See [minimal stretch retest](minimal-stretch-retest.md). No runtime/configuration
+change; agreement stays v107/wire 146. Full simulation suite and strict Clippy pass.
+
 # Three real contacts and chassis rebound (v107, diagnostics only)
 
 - [x] Record actual horizontal responses and final support patches without

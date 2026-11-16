@@ -247,7 +247,7 @@ fn contact_pass_continuation(
     }
     (observations, accepted, excluded)
 }
-fn wave_metrics(samples: &[Observation], rate: f64) -> (Option<f64>, u32, f32) {
+pub(super) fn wave_metrics(samples: &[Observation], rate: f64) -> (Option<f64>, u32, f32) {
     let first = samples.iter().position(|s| s.contact).unwrap();
     let mut seen = [false; 4];
     let mut last = None;

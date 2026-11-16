@@ -344,3 +344,65 @@ fn report_partial_upward_translation_ramps() {
     )
     .unwrap();
 }
+
+#[test]
+#[ignore = "straight ramp entries with only the mirrored negative-compression curve"]
+fn report_simple_stretch_ramps() {
+    let mut csv = String::from(
+        "ramp,hz,speed,policy,max_pitch,max_roll,overturned,backwards,exit_z,max_rotation_step,self_rights\n",
+    );
+    for ramp in [26, 28, 29] {
+        for hz in [21, 120] {
+            for speed in [100.0, 282.0] {
+                for (label, rotation, simple) in [
+                    ("compression", WheelRotation::Compression, None),
+                    (
+                        "current-stretch",
+                        WheelRotation::CompressionWithStretch,
+                        None,
+                    ),
+                    (
+                        "simple-stretch",
+                        WheelRotation::CompressionWithStretch,
+                        Some(contact_trace::simple_stretch::Curve::Mirrored),
+                    ),
+                    (
+                        "simple-reciprocal",
+                        WheelRotation::CompressionWithStretch,
+                        Some(contact_trace::simple_stretch::Curve::Reciprocal),
+                    ),
+                ] {
+                    let definition =
+                        RaceDefinition::new(ramp_track(ramp), vec![CarDefinition::tornado()], 0)
+                            .unwrap()
+                            .with_tick_hz(hz)
+                            .unwrap()
+                            .with_wheel_rotation(rotation);
+                    let run = || drive(&definition, speed, 0.0, 0.0, false);
+                    let result = if let Some(curve) = simple {
+                        contact_trace::simple_stretch::with_curve(curve, run)
+                    } else {
+                        run()
+                    };
+                    writeln!(
+                        csv,
+                        "{ramp},{hz},{speed},{label},{},{},{},{},{},{},{}",
+                        result.pitch,
+                        result.roll,
+                        result.overturned,
+                        result.backwards,
+                        result.exit_z,
+                        result.max_rotation_step,
+                        result.self_rights
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
+    std::fs::write(
+        std::env::temp_dir().join("nfm-simple-stretch-ramps.csv"),
+        csv,
+    )
+    .unwrap();
+}

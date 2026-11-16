@@ -151,29 +151,6 @@ fn report_row(name: &str, mode: Mode, label: &str, run: &Run) -> String {
         f64::from(longest_hold) * 1000.0 / mode.rate(),
     )
 }
-fn cases() -> Vec<(&'static str, Case)> {
-    let mut cases = selected().to_vec();
-    let base = cases[1].1;
-    for (name, roll, pitch, spread) in [
-        ("flat", 0.0, 0.0, 0.0),
-        ("near-flat", 0.0, 5.0, 0.0),
-        ("pitch55", 0.0, 55.0, 0.0),
-        ("side", 65.0, 0.0, 0.0),
-        ("inverted", 175.0, 0.0, 0.0),
-        ("combined-uniform", 20.0, 65.0, 0.0),
-    ] {
-        cases.push((
-            name,
-            Case {
-                roll,
-                pitch,
-                spread,
-                ..base
-            },
-        ));
-    }
-    cases
-}
 
 #[test]
 #[ignore = "matched-approach common-translation gate, with original wheel channels and no stretch"]
@@ -183,7 +160,7 @@ fn report_partial_upward_translation_gate() {
     );
     let mut timeline =
         String::from("case,hz,policy,tick,center,roll,pitch,v0,v1,v2,v3,contact,withheld_cm\n");
-    for (name, case) in cases() {
+    for (name, case) in landing_cases() {
         for mode in [MODES[3], MODES[4]] {
             let (_, states) = rust_samples(case, mode);
             let first = states

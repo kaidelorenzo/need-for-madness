@@ -5,6 +5,7 @@ use super::{
 };
 use std::{cell::RefCell, fmt::Write};
 pub(crate) mod patch;
+pub(crate) mod simple_stretch;
 pub(crate) mod translation_gate;
 pub(crate) const HEADER: &str =
     "tick,stage,roll,pitch,x,y,z,vy0,vy1,vy2,vy3,x0,x1,x2,x3,y0,y1,y2,y3,z0,z1,z2,z3,full,contact";

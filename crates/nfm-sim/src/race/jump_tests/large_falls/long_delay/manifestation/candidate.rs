@@ -61,6 +61,23 @@ mod motion {
 #[test]
 #[ignore = "full matched phase grid and shared motion alarms for the intentional candidate"]
 fn report_mixed_pair_candidate_grid() {
+    candidate_grid("nfm-mixed-pair-candidate-grid.csv");
+}
+
+#[test]
+#[ignore = "the same complete grid with minimal mirrored and reciprocal curves"]
+fn report_simple_stretch_grid() {
+    use contact_trace::simple_stretch::{Curve, with_curve};
+    candidate_grid("nfm-current-stretch-grid.csv");
+    with_curve(Curve::Mirrored, || {
+        candidate_grid("nfm-simple-stretch-grid.csv");
+    });
+    with_curve(Curve::Reciprocal, || {
+        candidate_grid("nfm-simple-reciprocal-grid.csv");
+    });
+}
+
+fn candidate_grid(output: &str) {
     let mut csv = String::from(
         "roll,pitch,descent,spread,gap,mode,candidate,contact,first_up,last_up,last_first_negative,reversals,first_mean,last_mean,peak_rise,end_roll,end_pitch,view_roll,view_pitch,motion_alarm,max_roll_step,max_pitch_step\n",
     );
@@ -109,11 +126,7 @@ fn report_mixed_pair_candidate_grid() {
             }
         }
     }
-    fs::write(
-        std::env::temp_dir().join("nfm-mixed-pair-candidate-grid.csv"),
-        csv,
-    )
-    .unwrap();
+    fs::write(std::env::temp_dir().join(output), csv).unwrap();
 }
 
 fn with_motion(mode: Mode) -> Mode {

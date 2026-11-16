@@ -4,6 +4,7 @@ use super::*;
 mod continuation;
 mod patch;
 mod residual;
+mod simple_stretch;
 mod translation_gate;
 
 #[derive(Clone, Copy)]
@@ -506,4 +507,28 @@ fn free_angular_response_is_unchanged_by_a_uniform_vertical_boost() {
             );
         }
     }
+}
+
+fn landing_cases() -> Vec<(&'static str, Case)> {
+    let mut cases = selected().to_vec();
+    let base = cases[1].1;
+    for (name, roll, pitch, spread) in [
+        ("flat", 0.0, 0.0, 0.0),
+        ("near-flat", 0.0, 5.0, 0.0),
+        ("pitch55", 0.0, 55.0, 0.0),
+        ("side", 65.0, 0.0, 0.0),
+        ("inverted", 175.0, 0.0, 0.0),
+        ("combined-uniform", 20.0, 65.0, 0.0),
+    ] {
+        cases.push((
+            name,
+            Case {
+                roll,
+                pitch,
+                spread,
+                ..base
+            },
+        ));
+    }
+    cases
 }

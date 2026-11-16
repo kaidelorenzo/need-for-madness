@@ -32,6 +32,10 @@ pub(super) fn strain_radians(shortening: f64) -> f64 {
     reason = "Return the bounded angular increment to source f32 storage"
 )]
 pub(super) fn stretch_response(source: f32, shortening: f64, elapsed: f32, allowed: f32) -> f32 {
+    #[cfg(test)]
+    if super::contact_trace::simple_stretch::enabled() {
+        return super::contact_trace::simple_stretch::response(source, shortening, elapsed);
+    }
     if shortening >= 0.0 {
         return source;
     }
