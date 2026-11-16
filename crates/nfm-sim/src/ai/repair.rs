@@ -53,9 +53,22 @@ impl RepairMemory {
     }
     #[cfg(test)]
     pub fn observe(&mut self, ctx: &Context<'_>, config: &Repair) {
-        self.observe_elapsed(ctx, config, 1);
+        let distance = self.target.map(|index| {
+            let target = self.approach.as_ref().map_or_else(
+                || crate::world::position(ctx.track.repairs[index].position),
+                Approach::checkpoint,
+            );
+            f64::from(separation(ctx, target))
+        });
+        self.observe_elapsed(ctx, config, 1, distance);
     }
-    pub fn observe_elapsed(&mut self, ctx: &Context<'_>, config: &Repair, elapsed: u32) {
+    pub fn observe_elapsed(
+        &mut self,
+        ctx: &Context<'_>,
+        config: &Repair,
+        elapsed: u32,
+        route_distance: Option<f64>,
+    ) {
         if ctx.active()
             && ctx.me.damage >= config.damage_percent
             && ctx.progress.repair.remaining != Some(0)
@@ -65,7 +78,7 @@ impl RepairMemory {
             self.requested_at = None;
         }
         // The bounded attempt is the committed run-up/flight. Alignment travel
-        // has its own monotonically improving distance/no-progress guard; it
+        // has its own monotonically improving route-distance guard; it
         // must not spend the flight window before the car reaches the runway.
         if !self.waiting && self.approach.as_ref().is_none_or(Approach::is_running) {
             self.remaining = self.remaining.saturating_sub(elapsed);
@@ -77,8 +90,16 @@ impl RepairMemory {
                 || crate::world::position(ctx.track.repairs[index].position),
                 Approach::checkpoint,
             );
-            let distance = separation(ctx, target) as i32;
-            if distance < self.closest - (ctx.me.radius * 0.5) as i32 {
+            let distance = if self.approach.as_ref().is_some_and(|a| !a.is_running()) {
+                // Without an owned driving route (e.g. a brief unsupported
+                // interval), do not mix direct distance into a detour's score.
+                route_distance
+            } else {
+                Some(f64::from(separation(ctx, target)))
+            };
+            if let Some(distance) = distance.map(|v| v as i32)
+                && distance < self.closest - (ctx.me.radius * 0.5) as i32
+            {
                 self.closest = distance;
                 self.stalled = 0;
             } else {
@@ -181,16 +202,7 @@ impl RepairMemory {
                 self.search_in = ticks(100, ctx.hz);
                 return None;
             };
-            self.search_in = 0;
-            self.target = Some(index);
-            self.approach = approach;
-            self.remaining = ticks(config.timeout_ms, ctx.hz);
-            self.stalled = 0;
-            let point = self.approach.as_ref().map_or_else(
-                || crate::world::position(ctx.track.repairs[index].position),
-                Approach::checkpoint,
-            );
-            self.closest = separation(ctx, point) as i32;
+            self.begin_attempt(ctx, config, index, approach);
         }
         if let Some(approach) = &mut self.approach
             && approach.advance(ctx)
@@ -215,6 +227,29 @@ impl RepairMemory {
                 )
             },
         ))
+    }
+    fn begin_attempt(
+        &mut self,
+        ctx: &Context<'_>,
+        config: &Repair,
+        index: usize,
+        approach: Option<Approach>,
+    ) {
+        self.search_in = 0;
+        self.target = Some(index);
+        self.approach = approach;
+        self.remaining = ticks(config.timeout_ms, ctx.hz);
+        self.stalled = 0;
+        // The controller selects obstacle corners after goal admission.
+        // Seed alignment progress from that first route, not its chord.
+        self.closest = if self.approach.is_some() {
+            i32::MAX
+        } else {
+            separation(
+                ctx,
+                crate::world::position(ctx.track.repairs[index].position),
+            ) as i32
+        };
     }
     /// Fast spatial handoff within an admitted repair; no candidate search.
     pub fn follow(&mut self, ctx: &Context<'_>) -> Option<DriveGoal> {

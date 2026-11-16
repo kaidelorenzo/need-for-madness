@@ -1,3 +1,23 @@
+# Repair alignment progress investigation
+
+- [x] Trace the failed low-power Lead approach, including canonical attitude,
+  physical support and obstacle-route changes.
+- [x] Use a diagnostic-only timeout counterfactual: continuing the same detour
+  repairs at tick 2151. Keep the production two-second guard unchanged.
+- [x] Measure remaining owned route length, initialize from the first selected
+  route, and keep missing-route observations from mixing distance metrics.
+- [x] Cover useful detours, stale ownership, missing routes and non-improving
+  loops in component tests, plus a real two-rate repair/replay regression.
+- [x] Qualify sixty mixed Garden cases (60 repairs) and twenty-four broader
+  stage/car/power cases (all repair, with stage-3 low-power Nimi faster).
+- [x] Pass 616 all-feature simulation unit tests, 36 integration tests,
+  41 active AI diagnostics, eight navigation tests and strict Clippy/formatting.
+- [x] Isolate process-global tracing captures in fresh test processes; their
+  work/replay assertions remain intact and concurrent suite repeats pass.
+
+See [routed repair progress](ai-testing.md#repair-progress-follows-the-selected-obstacle-route-ai-v106).
+Race agreement is v106; wire remains 146. Physics and AI cadence are unchanged.
+
 # Rear-quarter resource departure research
 
 - [x] Compare the target-chord prediction with measured acceleration and turning.
@@ -13,8 +33,8 @@
   medians/p99 are mixed and isolated maxima remain unattributed. No 1 ms gate.
 - [x] Pass 614 simulation unit tests, 36 integration tests, 40 active AI
   diagnostics, eight navigation tests, strict Clippy and formatting checks.
-- [ ] Investigate low-power Lead's repair abandonment: entry-distance progress
-  can be lost while negotiating traffic, followed by a later failed approach.
+- [x] Investigate low-power Lead's repair abandonment: the subsequent routed
+  progress correction keeps its useful wall detour alive.
 
 See [trajectory screening and paired evidence](ai-testing.md#resource-departures-follow-predicted-steering-motion-ai-v105).
 Race agreement is v105; wire remains 146. No physics or AI-clock change.

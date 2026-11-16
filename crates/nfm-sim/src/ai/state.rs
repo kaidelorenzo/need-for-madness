@@ -121,7 +121,6 @@ impl AiState {
         .entered();
         self.goal = None;
         self.objective = None;
-        self.goal_owner = None;
         let default_racing = config::Racing::default();
         let racing = profile
             .goals
@@ -139,6 +138,7 @@ impl AiState {
             corridor: racing.corridor_width,
         };
         self.observe_goals(ctx, profile, observations);
+        self.goal_owner = None;
         if !ctx.active() {
             return None;
         }
@@ -215,10 +215,27 @@ impl AiState {
             .unwrap_or(&default_power);
         self.power
             .observe_elapsed(ctx, power_settings, observations);
-        for (config, state) in profile.goals.iter().zip(&mut self.goals) {
+        let navigation = self
+            .active_plan
+            .filter(|plan| matches!(plan.movement.kind, GoalKind::Repair(_)))
+            .and_then(|plan| {
+                let owner = self.goal_owner?;
+                self.controllers
+                    .iter()
+                    .find_map(|controller| match controller {
+                        ControlState::Drive(memory) => memory
+                            .remaining_distance(ctx, plan.movement)
+                            .map(|distance| (owner, distance)),
+                        _ => None,
+                    })
+            });
+        for (owner, (config, state)) in profile.goals.iter().zip(&mut self.goals).enumerate() {
             match (config, state) {
                 (Goal::Repair(config), GoalState::Repair(state)) => {
-                    state.observe_elapsed(ctx, config, observations);
+                    let distance = navigation.and_then(|(previous_owner, distance)| {
+                        (owner == previous_owner).then_some(distance)
+                    });
+                    state.observe_elapsed(ctx, config, observations, distance);
                 }
                 (Goal::Combat(_), GoalState::Combat(state)) => state.observe_elapsed(observations),
                 (Goal::Ambush(_), GoalState::Ambush(state)) => state.observe_elapsed(observations),

@@ -9,6 +9,19 @@ fn garden(
     power: f32,
     damage: i32,
 ) -> nfm_sim::rollback::RollbackState {
+    garden_with_profile(hz, seed, subject, power, damage, Profile::advanced_racer())
+}
+
+fn garden_with_profile(
+    hz: u32,
+    seed: u64,
+    subject: usize,
+    power: f32,
+    damage: i32,
+    profile: Profile,
+) -> nfm_sim::rollback::RollbackState {
+    let mut profiles = vec![Profile::advanced_racer(); 6];
+    profiles[subject - 1] = profile;
     let base = RaceOptions {
         stage: "17".into(),
         tick_hz: hz,
@@ -16,7 +29,7 @@ fn garden(
         laps: Some(15),
         seed,
         cars: CAR_NAMES[..7].iter().map(|s| (*s).to_owned()).collect(),
-        ai: vec![Profile::advanced_racer()],
+        ai: profiles.clone(),
         ..Default::default()
     }
     .load(PlayerCount::new(1).unwrap())
@@ -27,7 +40,7 @@ fn garden(
         .unwrap()
         .with_bots(6)
         .unwrap()
-        .with_ai_profiles(&[Profile::advanced_racer()])
+        .with_ai_profiles(&profiles)
         .unwrap()
         .with_tick_hz(hz)
         .unwrap();
@@ -247,5 +260,114 @@ fn urgent_garden_departure_survives_traffic_and_reaches_repair() {
             }
         }
         assert!(repaired, "urgent repair must actually finish at {hz} Hz");
+    }
+}
+
+#[test]
+#[ignore = "repair alignment: default versus a diagnostic-only longer no-progress window"]
+fn report_low_power_repair_alignment() {
+    for no_progress_ms in [2000, 10000] {
+        let mut profile = Profile::advanced_racer();
+        for goal in &mut profile.goals {
+            if let nfm_sim::ai::config::Goal::Repair(repair) = goal {
+                repair.no_progress_ms = no_progress_ms;
+            }
+        }
+        let mut sim = garden_with_profile(120, 0, 6, 40.0, 70, profile);
+        let mut trace = String::new();
+        let mut csv =
+            String::from("tick,x,z,yaw,roll,pitch,vx,vz,speed,power,damage,support,goal,input\n");
+        let mut last_goal = None;
+        for tick in 1..=120 * 40 {
+            crate::traffic::advance(&mut sim);
+            let state = sim.snapshot();
+            let car = &state.cars[6];
+            let observed = &sim.simulation().ai_observations()[6];
+            let ai = car.ai.as_ref().unwrap();
+            if (800..=1500).contains(&tick) {
+                writeln!(
+                    csv,
+                    "{tick},{},{},{},{},{},{},{},{},{},{},{},{:?},{}",
+                    observed.position[0],
+                    observed.position[2],
+                    observed.pose.yaw,
+                    observed.pose.roll,
+                    observed.pose.pitch,
+                    observed.velocity[0],
+                    observed.velocity[2],
+                    observed.speed,
+                    observed.power,
+                    car.physics.hitmag,
+                    observed.contact.supported(),
+                    ai.goal(),
+                    sim.simulation().last_inputs()[6].bits()
+                )
+                .unwrap();
+                if tick % 6 == 0 || ai.goal() != last_goal {
+                    writeln!(trace, "tick={tick} {ai:?}").unwrap();
+                }
+            }
+            if ai.goal() != last_goal
+                || car.progress.repair.repairs > 0
+                || car.progress.eliminated_at.is_some()
+            {
+                println!(
+                    "ALIGNMENT window_ms={no_progress_ms} tick={tick} goal={:?} pos={:?} damage={} repaired={} wasted={}",
+                    ai.goal(),
+                    car.world_pose().position,
+                    car.physics.hitmag,
+                    car.progress.repair.repairs,
+                    car.progress.eliminated_at.is_some()
+                );
+            }
+            last_goal = ai.goal();
+            if car.progress.repair.repairs > 0 || car.progress.eliminated_at.is_some() {
+                break;
+            }
+        }
+        let prefix = format!("nfm-repair-alignment-{no_progress_ms}");
+        std::fs::write(std::env::temp_dir().join(format!("{prefix}.csv")), csv).unwrap();
+        std::fs::write(
+            std::env::temp_dir().join(format!("{prefix}-states.txt")),
+            trace,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn low_power_garden_repair_completes_its_obstacle_detour_and_replays() {
+    for hz in [21, 120] {
+        let mut sim = garden(hz, 0, 6, 40.0, 70);
+        let mut saved = None;
+        let mut repaired = false;
+        for tick in 1..=hz * 40 {
+            crate::traffic::advance(&mut sim);
+            let state = sim.snapshot();
+            assert!(
+                state.cars[6].progress.eliminated_at.is_none(),
+                "hz={hz} tick={tick}"
+            );
+            if tick == hz * 8 {
+                saved = Some(state.clone());
+            }
+            if tick == hz * 10 {
+                let checkpoint = saved.take().unwrap();
+                let frame = i32::try_from(checkpoint.frame).unwrap();
+                let cell = ggrs::GameStateCell::default();
+                cell.save(frame, Some(checkpoint), None);
+                sim.apply(vec![ggrs::GgrsRequest::LoadGameState { cell, frame }])
+                    .unwrap();
+                for _ in 0..hz * 2 {
+                    crate::traffic::advance(&mut sim);
+                }
+                assert_eq!(sim.snapshot(), state, "detour replay at {hz} Hz");
+            }
+            if state.cars[6].progress.repair.repairs > 0 {
+                repaired = true;
+                break;
+            }
+        }
+        assert!(repaired, "the damaged car must finish repairing at {hz} Hz");
     }
 }

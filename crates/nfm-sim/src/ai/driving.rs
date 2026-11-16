@@ -181,6 +181,32 @@ impl DrivingMemory {
         .then_some(self.last_target)
         .flatten()
     }
+    /// Remaining length of the currently owned static route. This reuses the
+    /// selected obstacle corners; it neither searches nor counts route changes
+    /// as progress. Temporary traffic aims do not replace the underlying route.
+    pub fn remaining_distance(&self, ctx: &Context<'_>, goal: DriveGoal) -> Option<f64> {
+        self.target_for(ctx, Some(goal))?;
+        let end = [f64::from(goal.target[0]), f64::from(goal.target[2])];
+        let start = [f64::from(ctx.me.position[0]), f64::from(ctx.me.position[2])];
+        let detour = self.policies.iter().rev().find_map(|policy| match policy {
+            planning::PolicyMemory::Obstacles { waypoint, .. } => *waypoint,
+            planning::PolicyMemory::Stateless => None,
+        });
+        Some(detour.map_or_else(
+            || libm::hypot(end[0] - start[0], end[1] - start[1]),
+            |segment| {
+                [
+                    start,
+                    segment.corners[0].map(f64::from),
+                    segment.corners[1].map(f64::from),
+                    end,
+                ]
+                .array_windows::<2>()
+                .map(|[a, b]| libm::hypot(b[0] - a[0], b[1] - a[1]))
+                .sum()
+            },
+        ))
+    }
     pub fn compatible(&self, config: &Driving) -> bool {
         self.policies.len() == config.policies.len()
             && self
@@ -1341,6 +1367,75 @@ mod tests {
             Some(repair),
         );
         assert_eq!(memory.target_for(&next_leg, Some(repair)), None);
+    }
+
+    #[test]
+    fn navigation_progress_measures_the_owned_detour_instead_of_its_chord() {
+        let mut sim = Simulation::default();
+        sim.step([Input::NEUTRAL; 2]);
+        let state = sim.snapshot();
+        let mut me = sim.ai_observations()[0].clone();
+        me.position = [0.0; 3];
+        me.contact.wheel_support = true;
+        let track = Track::default();
+        let index = crate::ai::perception::TrackIndex::new(&track);
+        let ctx = Context {
+            planning_lead: 0,
+            prediction: None,
+            me: &me,
+            cars: &[],
+            track: &track,
+            index: &index,
+            hz: 120,
+            progress: &state.cars[0].progress,
+            race: &state.race,
+        };
+        let goal = DriveGoal {
+            kind: GoalKind::Repair(0),
+            approach: None,
+            target: [-2000, 0, 0],
+            next: None,
+            speed_limit: None,
+        };
+        let config = Driving::default();
+        let mut memory = DrivingMemory::new(&config);
+        memory.observe(&ctx, &config, Some(goal));
+        memory.last_target = Some([0, -1000]);
+        memory.policies = vec![planning::PolicyMemory::Obstacles {
+            blocked: false,
+            waypoint: Some(planning::RouteSegment {
+                origin: [0, 0],
+                corners: [[0, -1000], [-2000, -1000]],
+                clearance: 0,
+            }),
+        }];
+        let before = memory.remaining_distance(&ctx, goal).unwrap();
+        let farther_from_goal = Observation {
+            position: [0.0, 0.0, -1000.0],
+            ..me.clone()
+        };
+        let moved = Context {
+            me: &farther_from_goal,
+            ..ctx
+        };
+        assert!(
+            crate::ai::distance(farther_from_goal.position, [-2000.0, 0.0])
+                > crate::ai::distance(me.position, [-2000.0, 0.0])
+        );
+        assert!((before - 4000.0).abs() < 0.001);
+        assert!((memory.remaining_distance(&moved, goal).unwrap() - 3000.0).abs() < 0.001);
+        assert_eq!(
+            memory.remaining_distance(
+                &moved,
+                DriveGoal {
+                    kind: GoalKind::Race,
+                    ..goal
+                }
+            ),
+            None
+        );
+        memory.owner = None;
+        assert_eq!(memory.remaining_distance(&moved, goal), None);
     }
 }
 

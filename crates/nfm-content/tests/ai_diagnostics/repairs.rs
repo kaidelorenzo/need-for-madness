@@ -46,7 +46,7 @@ fn scenario_at(case: Case, hz: u32) -> (RaceDefinition, nfm_sim::rollback::Rollb
 #[ignore = "urgent repair capability on real tracks, with power exposure and phase transitions"]
 fn report_urgent_repair_capability() {
     for stage in [3, 7, 17] {
-        for model in ["2000tornados", "lescrab", "nimi"] {
+        for model in ["2000tornados", "lescrab", "nimi", "leadoxide"] {
             for power in [40.0, 98.0] {
                 measure(Case {
                     stage,

@@ -383,3 +383,103 @@ fn failed_flight_needs_new_capability_and_partial_power_keeps_preparing() {
     );
     assert!(!memory.building_power());
 }
+
+#[test]
+fn alignment_progress_survives_a_detour_but_not_circling_or_a_missing_route() {
+    for hz in [21, 120] {
+        let track = Track {
+            repairs: vec![crate::stage::RepairStation {
+                position: [-2000, 250, 0],
+                rotated: false,
+                special: false,
+            }],
+            ..Default::default()
+        };
+        let index = TrackIndex::new(&track);
+        let mut sim = Simulation::default();
+        sim.step([Input::NEUTRAL; 2]);
+        let state = sim.snapshot();
+        let mut car = sim.ai_observations()[0].clone();
+        car.damage = 70;
+        car.contact.wheel_support = true;
+        let launch = super::super::perception::Launch {
+            ramp: 0,
+            tracker: 0,
+            entry: [-2000.0, 0.0, 0.0],
+            exit: [-2000.0, 500.0, -5000.0],
+            origin: [0.0; 3],
+            velocity: [0.0; 3],
+            approach_distance: 2000.0,
+            lateral_clearance: [-100.0, 100.0],
+            landing: index.view(&track).landing(&car).unwrap(),
+        };
+        let mut memory = RepairMemory {
+            target: Some(0),
+            approach: Some(Approach::new(launch, [0.0; 3])),
+            closest: i32::MAX,
+            remaining: ticks(6000, hz),
+            ..Default::default()
+        };
+        let config = Repair::default();
+        // An 8,000 cm route goes via (0, -3,000), (-2,000, -3,000)
+        // before reaching (-2,000, 0). Its first leg moves away from the entry.
+        for tick in 0..hz * 3 {
+            car.position = [0.0, 0.0, -1000.0 * tick as f32 / hz as f32];
+            let ctx = Context {
+                planning_lead: 0,
+                prediction: None,
+                me: &car,
+                cars: &[],
+                track: &track,
+                index: &index,
+                hz,
+                progress: &state.cars[0].progress,
+                race: &state.race,
+            };
+            let previous_best = memory.closest;
+            let route_distance =
+                (tick != hz).then_some(8000.0 - 1000.0 * f64::from(tick) / f64::from(hz));
+            memory.observe_elapsed(&ctx, &config, 1, route_distance);
+            if route_distance.is_none() {
+                assert_eq!(
+                    memory.closest, previous_best,
+                    "missing navigation cannot replace routed distance with a shorter chord"
+                );
+            }
+            assert!(
+                !memory.attempt_expired(&ctx, &config),
+                "useful detour at {hz} Hz tick {tick}"
+            );
+        }
+        let best = memory.closest;
+        let mut missing_route = memory.clone();
+        let ctx = Context {
+            planning_lead: 0,
+            prediction: None,
+            me: &car,
+            cars: &[],
+            track: &track,
+            index: &index,
+            hz,
+            progress: &state.cars[0].progress,
+            race: &state.race,
+        };
+        for tick in 0..ticks(config.no_progress_ms, hz) {
+            // Replanning/looping can change the estimate, without beating the
+            // best distance already achieved. Neither resets the guard.
+            missing_route.observe_elapsed(&ctx, &config, 1, None);
+            memory.observe_elapsed(
+                &ctx,
+                &config,
+                1,
+                Some(f64::from(best) + f64::from(tick % 2) * 100.0),
+            );
+        }
+        assert!(
+            memory.attempt_expired(&ctx, &config),
+            "circling still expires at {hz} Hz"
+        );
+        assert!(missing_route.attempt_expired(&ctx, &config));
+        assert_eq!(missing_route.closest, best);
+    }
+}

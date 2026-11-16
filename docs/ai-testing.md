@@ -2834,3 +2834,84 @@ content AI diagnostics and eight navigation tests pass. The release report's
 instrumented replays match every final car/RNG state. Strict sim/content/tools
 Clippy, rustfmt and whitespace checks pass. The sixty final repair episodes
 include the configured-horizon and vertical-motion checks.
+
+## Repair progress follows the selected obstacle route (AI v106)
+
+The remaining low-power Lead failure in the five-seed Garden matrix was a
+progress-measurement error. At 120 Hz it committed to repair on tick 841,
+selected corners around a wall, and abandoned the approach on tick 1081. The
+no-progress guard measured direct distance to the runway entry, which initially
+increases while driving toward those corners.
+
+A counterfactual changed only that subject's `no_progress_ms` from 2,000 to
+10,000 in a diagnostic profile. It continued the same route and repaired on
+tick 2151 (17.925 s), without changing physics, power or navigation. The retained
+fix reaches that same repair with the original 2,000 ms setting.
+
+Driving now supplies a read-only estimate of the remaining selected route:
+current position → first obstacle corner → second corner → approach destination.
+With no obstacle detour it uses the direct ground distance. It reads existing
+waypoint memory and performs no path search. Only the current goal owner may
+consume its driving progress; stale goal/leg ownership produces no estimate.
+Temporary traffic steering aims do not replace the underlying static route.
+
+Alignment initializes its best-distance score from the first owned route,
+instead of initializing it from the shorter chord before navigation has run.
+A brief unsupported interval cannot mix direct distance into the routed score.
+The stall clock still advances without a route, and replanning or circling
+without beating the best distance still expires. The existing half-radius
+progress threshold, two-second no-progress setting and run-up/flight execution
+window are unchanged. No new rollback state or configuration setting is added.
+
+The active Garden regression fails against c7a2b0e when Lead is wasted at tick
+2242. It now repairs at both 21 and 120 Hz and exactly replays snapshots across
+the obstacle detour. Component tests separately cover increasing chord distance
+while routed distance decreases, stale navigation ownership, brief missing
+routes, permanently missing routes, and looping estimates that never improve.
+
+| Qualification | Before | After |
+| --- | ---: | ---: |
+| Mixed Garden, 21 Hz, five seeds | 30/30 repairs | 30/30 repairs |
+| Mixed Garden, 120 Hz, five seeds | 29/30 repairs | 30/30 repairs |
+| Solo urgent repairs, stock stages 3/7/17, 120 Hz | 24/24 repairs | 24/24 repairs |
+
+The broader cases use Tornado, Crab, Nimi and Lead, starting power 40/98 and
+85% damage. All except low-power Nimi on stage 3 retain their previous repair
+times; that case improves from 50.608 s to 28.833 s. These are capability samples,
+not a qualification of every lineup or strategic decision. Complete paired
+[Garden rows](measurements/ai-repair-progress-2026-11-16.csv) and
+[broader-track rows](measurements/ai-repair-progress-tracks-2026-11-16.csv) retain
+outcomes and durations. Garden episodes allow 75 seconds; the broader solo
+report allows 60 seconds.
+
+```sh
+cargo test -p nfm-content --test ai_diagnostics low_power_garden_repair_completes
+cargo test -p nfm-content --test ai_diagnostics report_low_power_repair_alignment -- --ignored --nocapture
+cargo test -p nfm-content --test ai_diagnostics report_mixed_garden_repair_seeds -- --ignored --nocapture
+cargo test -p nfm-content --test ai_diagnostics report_urgent_repair_capability -- --ignored --nocapture
+```
+
+The timeout counterfactual writes `nfm-repair-alignment-{window}.csv` and matching
+`-states.txt` files in the system temporary directory. It records canonical
+attitude, actual support/motion, controls and the repair/obstacle memory around
+the problematic alignment. The larger timeout is confined to that report.
+
+Race agreement is v106; wire protocol remains 146. Physics and AI cadence are
+unchanged.
+
+Validation: 616 all-feature simulation unit tests, 36 integration tests, 41 active
+AI diagnostics and eight navigation tests pass, with strict sim/content/tools
+Clippy, rustfmt and whitespace checks. The sixty-case Garden matrix was repeated
+after the goal-ownership check and attempt-initialization refactor; every outcome
+and duration is unchanged.
+
+Concurrent tests exposed a separate instrumentation issue: scoped tracing capture
+could observe hundreds of checked-command reuse events without collecting any
+forecast spans. Isolated execution captured those spans. The active
+instrumentation assertions now run in fresh instances of the same test binary,
+filtered to the exact test. The harness verifies both child success and an entry
+marker so a zero-test invocation cannot pass silently. Existing count limits,
+coverage checks and full-state replay assertions remain unchanged. Two further
+concurrent diagnostic-suite runs passed. This isolation is confined to tests;
+normal simulation tests and runtime AI workers remain concurrent. Run ignored
+profiling reports individually by full test name with `--exact --test-threads=1`.
