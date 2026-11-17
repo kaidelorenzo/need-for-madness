@@ -1,3 +1,19 @@
+# Tactical opportunity systems and behavioral tests (driver v59)
+
+- [x] Base chase admission on current-power capability while retaining existing momentum.
+- [x] Share combat aim generation between planning and live steering.
+- [x] Require opportunistic ground attacks to have an open approach to contact;
+  keep deliberate hunts, aerial attacks and ambush setup distinct.
+- [x] Invalidate blocked cached attacks before the next planning application.
+- [x] Test paired choices, counterexamples, input-driven moving targets and replay;
+  use pack outcomes as comparative diagnostics rather than pass/fail targets.
+- [x] Run simulation/content qualification and strict Clippy; record remaining limits.
+
+Verification: **812 passed, zero failed, 230 ignored** across all simulation/content
+features and targets. Strict Clippy passes. Reports retain pack/pool pace,
+opening health, power exposure and tactical outcomes without quotas.
+See [behavioral qualification and remaining limits](ai-tactical-opportunities.md).
+
 # AI runway and outcome contracts (driver v58)
 
 - [x] Keep captured power runways stable through the crest, with tangent continuation.
@@ -8,8 +24,8 @@
 - [x] Combine high-/low-power repair episodes with actual awards and replay.
 - [x] Verify zero exposure below 80% through a complete lap in all eight stock cases;
   retain common-window pace/damage observations separately.
-- [ ] Continue improving default damaged-pack survival and checkpoint/landing precision
-  from the broader reports; passing these contracts does not establish expert play.
+- [ ] Investigate concrete repair, attack and navigation mistakes from pack traces;
+  evaluate offensive effectiveness, progress and resource decisions together.
 
 Simulation/content verification: **763 passed, zero failed, 224 ignored** across
 all targets, including rollback. Strict all-target/all-feature Clippy passes.

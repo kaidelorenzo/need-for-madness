@@ -428,34 +428,47 @@ impl AiState {
         if self.plan_leg == Some(source_leg(ctx))
             && let Some(mut plan) = self.active_plan
         {
+            let attack = self
+                .goal_owner
+                .and_then(|owner| profile.goals.get(owner))
+                .and_then(|goal| match goal {
+                    Goal::Combat(config) => Some(config),
+                    Goal::Ambush(config) => Some(&config.attack),
+                    _ => None,
+                });
+            let pursuit = if let GoalKind::Combat(id) = plan.movement.kind {
+                attack.and_then(|config| {
+                    ctx.cars
+                        .iter()
+                        .find(|car| car.id == id)
+                        .and_then(|car| super::combat::follow(ctx, config, car))
+                })
+            } else {
+                None
+            };
             let valid = match plan.movement.kind {
                 GoalKind::Repair(_) => ctx.me.damage > 0,
-                GoalKind::Combat(id) | GoalKind::Ambush(id) => self
-                    .goal_owner
-                    .and_then(|owner| profile.goals.get(owner))
-                    .and_then(|goal| match goal {
-                        Goal::Combat(config) => Some(config),
-                        Goal::Ambush(config) => Some(&config.attack),
-                        _ => None,
-                    })
-                    .is_some_and(|config| {
-                        super::targeting::available(ctx, config)
-                            && ctx.cars.iter().any(|car| {
-                                car.id == id && super::targeting::eligible(ctx, config, car)
-                            })
-                    }),
+                GoalKind::Combat(_) => pursuit.is_some(),
+                GoalKind::Ambush(id) => attack.is_some_and(|config| {
+                    super::targeting::available(ctx, config)
+                        && ctx
+                            .cars
+                            .iter()
+                            .any(|car| car.id == id && super::targeting::eligible(ctx, config, car))
+                }),
                 _ => true,
             };
             if valid {
                 let route = super::navigation::goal(ctx, racing);
                 let movement = match plan.movement.kind {
                     GoalKind::Race => Some(route),
+                    GoalKind::Combat(_) => pursuit,
                     GoalKind::Power(_) => self.power.follow(ctx, route),
                     GoalKind::Repair(_) => self.goals.iter_mut().find_map(|state| match state {
                         GoalState::Repair(memory) => memory.follow(ctx),
                         _ => None,
                     }),
-                    _ => Some(plan.movement),
+                    GoalKind::Ambush(_) => Some(plan.movement),
                 };
                 plan.movement = movement.unwrap_or(route);
                 self.goal = Some(plan.movement.kind);

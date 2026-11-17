@@ -1,4 +1,5 @@
 //! Real simulation tests for tactical decisions and their rollback memory.
+mod opportunities;
 use super::{GoalKind, config::*};
 use crate::{
     car::CarDefinition,

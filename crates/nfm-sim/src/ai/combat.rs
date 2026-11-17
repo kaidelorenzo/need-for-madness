@@ -1,7 +1,7 @@
 //! Bounded pursuit with stable target selection and velocity lead. Damage remains physics-owned.
 use super::{
-    Context, DriveGoal, GoalKind,
-    config::{Combat, CombatTactic},
+    Context, DriveGoal, GoalKind, Observation,
+    config::{Combat, CombatTactic, TargetRule},
     distance,
     prediction::intercept_time,
     targeting, ticks,
@@ -39,9 +39,10 @@ impl CombatMemory {
         }
         if self.target.is_some()
             && (self.remaining == 0
-                || !ctx.cars.iter().any(|car| {
-                    Some(car.id) == self.target && targeting::eligible(ctx, config, car)
-                }))
+                || !ctx
+                    .cars
+                    .iter()
+                    .any(|car| Some(car.id) == self.target && follow(ctx, config, car).is_some()))
         {
             self.cancel(config, ctx.hz);
             return None;
@@ -53,6 +54,7 @@ impl CombatMemory {
                 .filter(|car| {
                     targeting::acquire(ctx, config, car)
                         && targeting::interceptible(ctx, config, car)
+                        && opportunity_open(ctx, config, car, aim(ctx, config, car))
                 })
                 .min_by(|a, b| targeting::rank(ctx, config, a, b))?
                 .id;
@@ -73,46 +75,7 @@ impl CombatMemory {
                 return None;
             }
         }
-        let mut target = [
-            car.position[0] as i32,
-            car.position[1] as i32,
-            car.position[2] as i32,
-        ];
-        // All times here use authored-update units, matching sensed velocities.
-        let horizon = f64::from(LEGACY_UPDATES_PER_SECOND) * f64::from(config.lead_ms) / 1000.0;
-        let time = match config.tactic {
-            CombatTactic::Pursue => horizon,
-            _ => intercept_time(ctx.me, car).unwrap_or(horizon).min(horizon),
-        };
-        for axis in [0, 2] {
-            target[axis] = predicted_coordinate(
-                car.position[axis] as i32,
-                f64::from(car.velocity[axis]) * time,
-            );
-        }
-        if matches!(
-            config.tactic,
-            CombatTactic::RearAttack | CombatTactic::Block
-        ) {
-            let yaw = f64::from(car.pose.yaw).to_radians();
-            let offset = if config.tactic == CombatTactic::Block {
-                700.0
-            } else {
-                -350.0
-            };
-            target[0] = predicted_coordinate(target[0], -libm::sin(yaw) * offset);
-            target[2] = predicted_coordinate(target[2], -libm::cos(yaw) * offset);
-        }
-        let speed_limit = (config.tactic == CombatTactic::Block
-            && distance(ctx.me.position, [target[0] as f32, target[2] as f32]) < 400.0)
-            .then_some(0);
-        Some(DriveGoal {
-            approach: None,
-            target,
-            next: None,
-            speed_limit,
-            kind: GoalKind::Combat(id),
-        })
+        follow(ctx, config, car)
     }
     pub fn ready(&self) -> bool {
         self.cooldown == 0
@@ -138,6 +101,101 @@ impl CombatMemory {
         d.u32(self.stalled);
     }
 }
+/// Refresh a committed opponent's movement intent without selecting a target,
+/// spending a pursuit budget again or starting a tactical planning job.
+pub(super) fn follow(ctx: &Context<'_>, config: &Combat, car: &Observation) -> Option<DriveGoal> {
+    if !targeting::available(ctx, config) || !targeting::eligible(ctx, config, car) {
+        return None;
+    }
+    let target = aim(ctx, config, car);
+    if !opportunity_open(ctx, config, car, target) {
+        return None;
+    }
+    let speed_limit = (config.tactic == CombatTactic::Block
+        && distance(ctx.me.position, [target[0] as f32, target[2] as f32]) < 400.0)
+        .then_some(0);
+    Some(DriveGoal {
+        approach: None,
+        target,
+        next: None,
+        speed_limit,
+        kind: GoalKind::Combat(car.id),
+    })
+}
+
+fn opportunity_open(
+    ctx: &Context<'_>,
+    config: &Combat,
+    car: &Observation,
+    target: [i32; 3],
+) -> bool {
+    if !matches!(
+        config.target,
+        TargetRule::Opportunity | TargetRule::RaceThreat
+    ) || !ctx.grounded()
+        || !car.contact.supported()
+    {
+        // Dedicated hunts may pay for a detour. Ground corridor clearance does
+        // not certify or reject an aerial attack.
+        return true;
+    }
+    let mut point = target.map(|v| v as f32);
+    if matches!(
+        config.tactic,
+        CombatTactic::Pursue | CombatTactic::Intercept
+    ) {
+        // Reaching contact does not require driving our center into theirs.
+        // In particular, a rival in front of a wall can still be attacked.
+        let length = libm::hypotf(point[0] - ctx.me.position[0], point[2] - ctx.me.position[2]);
+        let fraction = if length > f32::EPSILON {
+            (length - ctx.me.radius - car.radius).max(0.0) / length
+        } else {
+            0.0
+        };
+        point = std::array::from_fn(|axis| {
+            ctx.me.position[axis] + (point[axis] - ctx.me.position[axis]) * fraction
+        });
+    }
+    ctx.geometry()
+        .wall_clearance(ctx.me.position, point, ctx.me.radius)
+        .is_none()
+}
+
+/// One tactical aim shared by admission, cached-plan validation and driving.
+fn aim(ctx: &Context<'_>, config: &Combat, car: &Observation) -> [i32; 3] {
+    let mut target = [
+        car.position[0] as i32,
+        car.position[1] as i32,
+        car.position[2] as i32,
+    ];
+    // All times here use authored-update units, matching sensed velocities.
+    let horizon = f64::from(LEGACY_UPDATES_PER_SECOND) * f64::from(config.lead_ms) / 1000.0;
+    let time = match config.tactic {
+        CombatTactic::Pursue => horizon,
+        _ => intercept_time(ctx.me, car).unwrap_or(horizon).min(horizon),
+    };
+    for axis in [0, 2] {
+        target[axis] = predicted_coordinate(
+            car.position[axis] as i32,
+            f64::from(car.velocity[axis]) * time,
+        );
+    }
+    if matches!(
+        config.tactic,
+        CombatTactic::RearAttack | CombatTactic::Block
+    ) {
+        let yaw = f64::from(car.pose.yaw).to_radians();
+        let offset = if config.tactic == CombatTactic::Block {
+            700.0
+        } else {
+            -350.0
+        };
+        target[0] = predicted_coordinate(target[0], -libm::sin(yaw) * offset);
+        target[2] = predicted_coordinate(target[2], -libm::cos(yaw) * offset);
+    }
+    target
+}
+
 #[allow(clippy::cast_possible_truncation)] // Explicitly saturated world coordinate.
 fn predicted_coordinate(position: i32, lead: f64) -> i32 {
     (f64::from(position) + lead).clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32

@@ -6,6 +6,28 @@ goal, and repeated races to measure the consequences. These run the production
 `Simulation` and ordinary inputs, without graphics, networking or mock physics.
 Bevy menu/schedule tests remain separate UI coverage.
 
+## What should pass or fail
+
+A behavioral test asks whether a specific decision or capability is appropriate
+in a controlled situation. Pair it with a nearby counterexample: attack a
+reachable vulnerable rival, decline the same chase at insufficient power, and
+reconsider when a wall separates the cars. Verify execution too: a goal label
+alone does not establish that steering produces contact or reaches a repair.
+Save/load and rollback equality remain hard contracts.
+
+Pack survival, population lap-time quotas and uninterrupted power exposure are
+comparative observations. Offense and defense oppose each other: stronger
+attackers can reduce survival without making the opponents worse drivers.
+Taking damage or spending power can be worthwhile when it advances a win.
+Do not require every metric to improve, or tune policy just to meet those quotas.
+Keep progress, damage, power, outcomes and individual traces together, then
+investigate concrete poor decisions or execution failures.
+
+The former grid-health, mixed-pack finisher, full-pool pace and lap-power quotas
+are optional reports, not acceptance gates. Their commands are documented in
+[tactical opportunity qualification](ai-tactical-opportunities.md). Controlled
+traffic, checkpoint, resource and physical contact tests remain active.
+
 ## Capability contracts
 
 Keep fast Rust tests beside the capability they exercise. Examples include:
@@ -19,8 +41,8 @@ Keep fast Rust tests beside the capability they exercise. Examples include:
 - Checking conservative wall-query filtering against the complete collider list.
 
 Use exact assertions for discrete gates and deterministic state. Use physical
-bounds for geometric/continuous behavior. A faster cruise setting must increase
-pace on an empty straight; it need not improve lap time through bends and jumps.
+bounds for geometric/continuous behavior. Raising a binding cruise cap should increase attainable pace on an empty
+straight; it need not improve lap time through bends and jumps.
 Do not demand identical trajectories between different simulation rates.
 
 ## Complete goals
@@ -51,9 +73,9 @@ rollback at 21 and 120 Hz. The original five-second landing budget starts at
 the actual takeoff, not when the pending reward becomes sufficient. An ended
 stunt without the award fails immediately; a later jump cannot rescue the test.
 
-This replaces an obsolete assumption that update 252 is airborne. The current
-21 Hz run is still on the ramp then, departs at 254, earns a sufficient pending
-award at 265 and banks it at 314 without damage. The former failure was in the
+This replaces an obsolete assumption that update 252 is airborne. The earlier captured
+21 Hz run was still on the ramp then, departed at 254, earned a sufficient pending
+award at 265 and banked it at 314 without damage. The former failure was in the
 test setup, before it reached the banking decision. No AI or award logic was
 changed to preserve that old timestamp.
 
@@ -62,8 +84,8 @@ cargo test -p nfm-content --test ai_diagnostics an_earned_refill
 cargo test -p nfm-content --test ai_diagnostics report_earned_refill_timeline -- --ignored
 ```
 
-The optional low-rate trace writes `nfm-earned-refill.csv` and
-`nfm-earned-refill-states.txt` under the system temporary directory. These retain
+The optional trace writes `nfm-earned-refill-{stage}-{model}-{hz}.csv` and its
+corresponding `-states.txt` under the system temporary directory. These retain
 pending reward, controls, landing state, actual power/countdown and race progress.
 
 ## Full-physics prediction checks

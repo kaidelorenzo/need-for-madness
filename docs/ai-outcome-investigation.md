@@ -1,5 +1,11 @@
 # AI outcome investigation after contact history
 
+Driver v59 separates broad race observations from behavioral acceptance tests.
+The v58 results below are historical qualification data; pack health, finisher
+quotas and lap-power exposure now live in comparative reports. See the current
+[testing policy](ai-testing.md#what-should-pass-or-fail) and
+[tactical opportunity work](ai-tactical-opportunities.md).
+
 ## AI driver v58 follow-up
 
 The runtime now keeps a captured power runway's movement corridor through the

@@ -1,15 +1,23 @@
 //! Cheap deterministic motion estimates shared by tactical decisions. Times use
-//! authored updates; linear motion and instantaneous top speed are optimistic.
+//! authored updates; linear motion and instantaneous powered speed are optimistic.
 use super::Observation;
 
-/// Earliest constant-velocity interception, before applying the configured horizon.
+/// Optimistic interception under the powered-speed/momentum envelope, before
+/// applying the configured horizon. Does not certify acceleration or steering.
 pub(super) fn intercept_time(me: &Observation, target: &Observation) -> Option<f64> {
     let delta = [
         f64::from(target.position[0] - me.position[0]),
         f64::from(target.position[2] - me.position[2]),
     ];
     let velocity = [f64::from(target.velocity[0]), f64::from(target.velocity[2])];
-    let speed = f64::from(me.max_speed()).max(1.0);
+    // Current power limits sustainable acceleration; existing momentum can
+    // exceed that limit after a jump or collision. This remains an optimistic
+    // envelope, not an acceleration/steering or collision forecast.
+    let speed = f64::from(
+        me.powered_speed()
+            .max(libm::hypotf(me.velocity[0], me.velocity[2])),
+    )
+    .max(1.0);
     let a = velocity[0] * velocity[0] + velocity[1] * velocity[1] - speed * speed;
     let b = 2.0 * (delta[0] * velocity[0] + delta[1] * velocity[1]);
     let c = delta[0] * delta[0] + delta[1] * delta[1];
