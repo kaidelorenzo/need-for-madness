@@ -436,6 +436,7 @@ impl Mad {
         // Wall front-sidedness must use the pose before this update's steering
         // and aerial rotation. Sampling after rotation can put a corner inside
         // the face and incorrectly classify its entry as a back-side arrival.
+        let previous_query = step.begin_contact_history(body, self, grat);
         let wall_previous = step.java_bug_fixes().then(|| {
             chassis::wheel_points(
                 body.geometry,
@@ -640,6 +641,9 @@ impl Mad {
         rot(&mut x, &mut y, body.x, body.y, self.pxy);
         rot(&mut y, &mut z, body.y, body.z, self.pzy);
         rot(&mut x, &mut z, body.x, body.z, body.xz);
+        let mut probes = [x, y, z];
+        step.apply_contact_history(&mut probes);
+        [x, y, z] = probes;
         #[cfg(test)]
         {
             let mut points = [x, y, z];
@@ -650,7 +654,8 @@ impl Mad {
         let free_start_points = [x, y, z];
         // Lazily queried only when a later wall tries to override a surface.
         let mut prior_surface: [Option<Option<&Tracker>>; 4] = [None; 4];
-        let mut wall_step = wall_previous.map(super::walls::WallStep::new);
+        let mut wall_step = wall_previous
+            .map(|rigid| super::walls::WallStep::new(rigid).with_query_previous(previous_query));
         let free_start_y = y;
         #[cfg(test)]
         if step.experimental() {
@@ -970,6 +975,37 @@ impl Mad {
                     && y[k] > (t.y - t.rady) as f32
                     && y[k] < (t.y + t.rady) as f32
             }) {
+                if previous_query.is_some() && (t.xy.abs() == 90 || t.zy.abs() == 90) {
+                    let mut eligible = 0_u8;
+                    for k in 0..4 {
+                        let solid_wall = step.java_bug_fixes()
+                            && wall_override_allowed(
+                                t,
+                                handled_surface[k],
+                                self.scx[k],
+                                self.scz[k],
+                            );
+                        if handled[k] && !solid_wall {
+                            continue;
+                        }
+                        if handled[k]
+                            && solid_wall
+                            && t.source_object.is_some()
+                            && handled_surface[k].is_some_and(|surface| {
+                                let previous = prior_surface[k].get_or_insert_with(|| {
+                                    first_containing_surface(&free_start_points, k, trackers)
+                                });
+                                continues_support(*previous, surface)
+                            })
+                        {
+                            continue;
+                        }
+                        eligible |= 1 << k;
+                    }
+                    if let Some(wall) = &mut wall_step {
+                        wall.consider_rigid_face(tracker_index, t, eligible);
+                    }
+                }
                 continue;
             }
             let mut n54 = 0;
@@ -979,16 +1015,11 @@ impl Mad {
                 // Java's earlier-model ownership between overlapping objects:
                 // resolving the next model's hidden end cap creates a barrier
                 // at an otherwise traversable half-pipe join.
-                let same_object = handled_surface[k]
-                    .and_then(|surface| surface.source_object)
-                    .zip(t.source_object)
-                    .is_none_or(|(earlier, current)| earlier == current);
                 // Retain the source's approach-direction condition for this
                 // override. Rotation/reconstruction alone must not reintroduce
                 // a back-facing cap after the slope has already handled it.
-                let approaching_wall = (t.xy.abs() == 90 && self.scx[k] * t.xy as f32 > 0.0)
-                    || (t.zy.abs() == 90 && self.scz[k] * t.zy as f32 > 0.0);
-                let solid_wall = step.java_bug_fixes() && same_object && approaching_wall;
+                let solid_wall = step.java_bug_fixes()
+                    && wall_override_allowed(t, handled_surface[k], self.scx[k], self.scz[k]);
                 if (!handled[k] || solid_wall)
                     && x[k] > (t.x - t.radx) as f32
                     && x[k] < (t.x + t.radx) as f32
@@ -1284,7 +1315,6 @@ impl Mad {
             start: free_start_points,
             geometric: geometric_projection,
             java_bug_fixes: step.java_bug_fixes(),
-            wheel_rotation: step.wheel_rotation(),
         };
         #[cfg(test)]
         if step.experimental() {
@@ -1299,9 +1329,7 @@ impl Mad {
                 dt,
                 alignment_frame,
             )
-        } else if step.java_bug_fixes()
-            || step.wheel_rotation() == super::WheelRotation::CompressionWithStretch
-        {
+        } else if step.java_bug_fixes() {
             chassis::corrected_source_alignment(
                 body.geometry,
                 self.scy,
@@ -1401,7 +1429,7 @@ impl Mad {
             } else {
                 body.geometry.grat
             };
-            wall.constrain(body, support_offset, self.pzy, self.pxy, trackers);
+            wall_contact |= wall.constrain(body, support_offset, self.pzy, self.pxy, trackers);
         }
         if step.java_bug_fixes() && horizontal_planes.contains(&Some(250)) {
             #[cfg(test)]
@@ -1412,6 +1440,7 @@ impl Mad {
         super::contact_trace::record("reconstructed", self, body, grat, None);
         #[cfg(test)]
         super::contact_trace::probe_history::finish([x, y, z], self, body, grat);
+        step.finish_contact_history(body, self, grat, [x, y, z]);
         // The body follower has an authored-time settling response. Applying
         // its half-error correction on every fine tick accelerates the visible
         // rotation even when the physical target has the correct rate.
@@ -1633,6 +1662,21 @@ fn same_support_plane(a: &Tracker, b: &Tracker) -> bool {
         && a.y == b.y
         && (a.xy == 0 || a.x == b.x)
         && (a.zy == 0 || a.z == b.z)
+}
+
+fn wall_override_allowed(
+    current: &Tracker,
+    surface: Option<&Tracker>,
+    x_velocity: f32,
+    z_velocity: f32,
+) -> bool {
+    let same_object = surface
+        .and_then(|s| s.source_object)
+        .zip(current.source_object)
+        .is_none_or(|(earlier, current)| earlier == current);
+    let approaching = (current.xy.abs() == 90 && x_velocity * current.xy as f32 > 0.0)
+        || (current.zy.abs() == 90 && z_velocity * current.zy as f32 > 0.0);
+    same_object && approaching
 }
 
 fn continues_support(previous: Option<&Tracker>, current: &Tracker) -> bool {

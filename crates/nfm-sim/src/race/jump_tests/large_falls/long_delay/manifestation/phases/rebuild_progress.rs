@@ -85,13 +85,7 @@ fn short_run(
     handoff: bool,
 ) -> Vec<Budget> {
     let mode = Mode { hz, ..MODES[4] };
-    let mut sim = rotation::simulation_with_rotation(
-        hz,
-        mode.fixes,
-        mode.scaling,
-        WheelRotation::Compression,
-        case,
-    );
+    let mut sim = rotation::simulation_with_rotation(hz, mode.fixes, mode.scaling, false, case);
     let mut saved = start.clone();
     saved.cars[0].body.y -= translation;
     sim.restore(&saved);

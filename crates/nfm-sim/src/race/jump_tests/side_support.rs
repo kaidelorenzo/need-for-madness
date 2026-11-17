@@ -5,14 +5,7 @@ use super::{
 };
 
 fn check_edge_landing(hz: u32, roll: f32, pitch: f32, heading: f32, origin: [f32; 2]) {
-    check_edge_landing_with_rotation(
-        hz,
-        roll,
-        pitch,
-        heading,
-        origin,
-        crate::legacy_physics::WheelRotation::Compression,
-    );
+    check_edge_landing_with_rotation(hz, roll, pitch, heading, origin, false);
 }
 fn check_edge_landing_with_rotation(
     hz: u32,
@@ -20,12 +13,12 @@ fn check_edge_landing_with_rotation(
     pitch: f32,
     heading: f32,
     origin: [f32; 2],
-    rotation: crate::legacy_physics::WheelRotation,
+    rotation: bool,
 ) {
     let definition = definition()
         .with_tick_hz(hz)
         .unwrap()
-        .with_wheel_rotation(rotation);
+        .with_contact_history(rotation);
     let mut simulation = Simulation::from_definition(&definition);
     let mut initial = before_contact(&definition, roll, pitch);
     initial.cars[0].body.xz = heading;
@@ -216,16 +209,12 @@ fn stable_upright(car: &CarSnapshot) -> bool {
 
 #[test]
 #[ignore = "paired six-second recovery observations around the exact vertical degeneracy"]
-fn report_wheel_rotation_edge_recovery() {
-    use crate::legacy_physics::WheelRotation;
+fn report_contact_history_edge_recovery() {
     use std::fmt::Write as _;
     let mut csv = String::from(
         "rotation,hz,roll,pitch,heading,settled_seconds,final_roll,final_pitch,capsized,contact,accepted_recovery_buttons\n",
     );
-    for rotation in [
-        WheelRotation::Compression,
-        WheelRotation::CompressionWithStretch,
-    ] {
+    for rotation in [false, true] {
         for hz in [21, 120, 240] {
             for angle in [85.0, 89.0, 90.0, 91.0, 95.0] {
                 for (roll, pitch) in [(angle, 0.0), (0.0, angle)] {
@@ -233,7 +222,7 @@ fn report_wheel_rotation_edge_recovery() {
                         let definition = definition()
                             .with_tick_hz(hz)
                             .unwrap()
-                            .with_wheel_rotation(rotation);
+                            .with_contact_history(rotation);
                         let mut simulation = Simulation::from_definition(&definition);
                         let mut initial = before_contact(&definition, roll, pitch);
                         initial.cars[0].body.xz = heading;
@@ -285,29 +274,15 @@ fn report_wheel_rotation_edge_recovery() {
 }
 
 #[test]
-fn compression_with_stretch_exact_side_landing_recovers() {
+fn contact_history_exact_side_landing_recovers() {
     for hz in [21, 120, 240] {
-        check_edge_landing_with_rotation(
-            hz,
-            90.0,
-            0.0,
-            0.0,
-            [0.0; 2],
-            crate::legacy_physics::WheelRotation::CompressionWithStretch,
-        );
+        check_edge_landing_with_rotation(hz, 90.0, 0.0, 0.0, [0.0; 2], true);
     }
 }
 
 #[test]
-fn compression_with_stretch_exact_vertical_landing_recovers() {
+fn contact_history_exact_vertical_landing_recovers() {
     for hz in [21, 120, 240] {
-        check_edge_landing_with_rotation(
-            hz,
-            0.0,
-            90.0,
-            0.0,
-            [0.0; 2],
-            crate::legacy_physics::WheelRotation::CompressionWithStretch,
-        );
+        check_edge_landing_with_rotation(hz, 0.0, 90.0, 0.0, [0.0; 2], true);
     }
 }

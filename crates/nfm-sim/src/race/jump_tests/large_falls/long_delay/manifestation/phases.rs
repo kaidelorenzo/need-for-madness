@@ -6,7 +6,7 @@ mod history;
 mod patch;
 mod rebuild_progress;
 mod residual;
-mod simple_stretch;
+
 mod translation_gate;
 
 #[derive(Clone, Copy)]
@@ -17,9 +17,6 @@ struct Observation {
     velocity: [f32; 4],
     center: f32,
     contact: bool,
-    /// Difference between selected stretch and compression candidates at this
-    /// same angular-operator input. This is not an impulse or an energy budget.
-    extra: [f64; 2],
 }
 
 fn difference(a: f64, b: f64) -> f64 {
@@ -30,14 +27,12 @@ fn difference(a: f64, b: f64) -> f64 {
 struct Travel {
     physical: [f64; 2],
     visual: [f64; 2],
-    extra: [f64; 2],
 }
 impl Travel {
     fn add(&mut self, before: Observation, after: Observation) {
         for axis in 0..2 {
             self.physical[axis] += difference(before.physical[axis], after.physical[axis]).abs();
             self.visual[axis] += difference(before.visual[axis], after.visual[axis]).abs();
-            self.extra[axis] += after.extra[axis].abs();
         }
     }
 }
@@ -117,24 +112,7 @@ fn summarize(samples: &[Observation], window_steps: usize) -> Summary {
     result
 }
 
-fn selected_delta(samples: &[contact_trace::AlignmentSample]) -> [f64; 2] {
-    let strongest = |a: f64, b: f64| if b.abs() > a.abs() { b } else { a };
-    // Trace axes are pitch,roll; observations are roll,pitch. Preserve the
-    // source's first-pair tie rule, including opposite-sign equal candidates.
-    std::array::from_fn(|out| {
-        let pairs: Vec<_> = samples.iter().filter(|p| p.axis == 1 - out).collect();
-        // Equal-channel pairs return zero before tracing; keep their implicit
-        // zero candidates in the same first-pair arbitration.
-        assert!(pairs.len() <= 2);
-        let actual = pairs.iter().fold(0.0, |v, p| strongest(v, p.applied));
-        let source = pairs
-            .iter()
-            .fold(0.0, |v, p| strongest(v, p.applied - p.stretch));
-        actual - source
-    })
-}
-
-fn observation(state: &Snapshot, extra: [f64; 2]) -> Observation {
+fn observation(state: &Snapshot) -> Observation {
     let car = &state.cars[0];
     Observation {
         tick: state.frame,
@@ -143,7 +121,6 @@ fn observation(state: &Snapshot, extra: [f64; 2]) -> Observation {
         velocity: car.physics.scy,
         center: centroid(car),
         contact: car.physics.wtouch,
-        extra,
     }
 }
 fn rust_samples(case: Case, mode: Mode) -> (Vec<Observation>, Vec<Snapshot>) {
@@ -152,12 +129,12 @@ fn rust_samples(case: Case, mode: Mode) -> (Vec<Observation>, Vec<Snapshot>) {
     collect_samples(sim, mode)
 }
 fn collect_samples(mut sim: Simulation, mode: Mode) -> (Vec<Observation>, Vec<Snapshot>) {
-    let mut samples = vec![observation(&sim.snapshot(), [0.0; 2])];
+    let mut samples = vec![observation(&sim.snapshot())];
     let mut states = vec![sim.snapshot()];
     for _ in sim.snapshot().frame..mode.frames() {
-        let angles = contact_trace::capture_alignment(|| advance(&mut sim, mode));
+        advance(&mut sim, mode);
         states.push(sim.snapshot());
-        samples.push(observation(states.last().unwrap(), selected_delta(&angles)));
+        samples.push(observation(states.last().unwrap()));
     }
     (samples, states)
 }
@@ -178,7 +155,6 @@ fn java_samples(name: &str) -> Vec<Observation> {
                 velocity: std::array::from_fn(|k| number(8 + k)),
                 center: number(7),
                 contact: cols[12] == "1",
-                extra: [0.0; 2],
             })
         })
         .collect()
@@ -199,28 +175,24 @@ fn window_steps(mode: Mode) -> usize {
 #[ignore = "separate initial-reflection rotation from post-reflection motion using independent Java timelines"]
 fn report_rebound_phase_rotation() {
     let mut csv = String::from(
-        "case,mode,first_ms,last_ms,all_up_ms,return_ms,phase,steps,roll,pitch,view_roll,view_pitch,extra_roll,extra_pitch,last_roll,last_pitch,last_v0,last_v1,last_v2,last_v3,approach_roll,approach_pitch\n",
+        "case,mode,first_ms,last_ms,all_up_ms,return_ms,phase,steps,roll,pitch,view_roll,view_pitch,last_roll,last_pitch,last_v0,last_v1,last_v2,last_v3,approach_roll,approach_pitch\n",
     );
     let mut timeline = String::from(
-        "case,mode,tick,time_ms,roll,pitch,view_roll,view_pitch,v0,v1,v2,v3,center,contact,extra_roll,extra_pitch\n",
+        "case,mode,tick,time_ms,roll,pitch,view_roll,view_pitch,v0,v1,v2,v3,center,contact\n",
     );
     for (name, case) in selected() {
         let mut choices = vec![("java", MODES[0], java_samples(name))];
         for base in [MODES[3], MODES[4]] {
             for enabled in [false, true] {
                 let mode = Mode {
-                    rotation: if enabled {
-                        WheelRotation::CompressionWithStretch
-                    } else {
-                        WheelRotation::Compression
-                    },
+                    rotation: enabled,
                     ..base
                 };
                 let label = match (base.hz, enabled) {
                     (21, false) => "21-compression",
-                    (21, true) => "21-stretch",
+                    (21, true) => "21-history",
                     (120, false) => "120-compression",
-                    (120, true) => "120-stretch",
+                    (120, true) => "120-history",
                     _ => unreachable!(),
                 };
                 choices.push((label, mode, rust_samples(case, mode).0));
@@ -232,7 +204,7 @@ fn report_rebound_phase_rotation() {
             let start = &states[first - 1];
             assert!(start.cars[0].physics.scy.into_iter().all(|v| v > 0.0));
             let mode = Mode {
-                rotation: WheelRotation::CompressionWithStretch,
+                rotation: true,
                 ..base
             };
             let mut sim = rotation::simulation_with_rotation(
@@ -245,9 +217,9 @@ fn report_rebound_phase_rotation() {
             sim.restore(start);
             assert_eq!(sim.snapshot(), *start);
             let label = if mode.hz == 21 {
-                "21-stretch-matched"
+                "21-history-matched"
             } else {
-                "120-stretch-matched"
+                "120-history-matched"
             };
             choices.push((label, mode, collect_samples(sim, mode).0));
         }
@@ -297,7 +269,7 @@ fn write_comparison(
     for (phase, steps, t) in phases {
         writeln!(
             csv,
-            "{name},{label},{},{},{},{},{phase},{steps},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+            "{name},{label},{},{},{},{},{phase},{steps},{},{},{},{},{},{},{},{},{},{},{},{}",
             ms(s.first),
             ms(s.last),
             optional_ms(s.fully_rising),
@@ -306,8 +278,6 @@ fn write_comparison(
             t.physical[1],
             t.visual[0],
             t.visual[1],
-            t.extra[0],
-            t.extra[1],
             last.physical[0],
             last.physical[1],
             last.velocity[0],
@@ -333,7 +303,7 @@ fn write_comparison(
     for sample in samples {
         writeln!(
             timeline,
-            "{name},{label},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+            "{name},{label},{},{},{},{},{},{},{},{},{},{},{},{}",
             sample.tick,
             f64::from(sample.tick) / mode.rate() * 1000.0,
             sample.physical[0],
@@ -346,8 +316,6 @@ fn write_comparison(
             sample.velocity[3],
             sample.center,
             u8::from(sample.contact),
-            sample.extra[0],
-            sample.extra[1]
         )
         .unwrap();
     }
@@ -362,7 +330,6 @@ fn phase_observer_does_not_confuse_first_reflections_with_simultaneous_rising() 
         velocity,
         center: 0.0,
         contact,
-        extra: [0.0; 2],
     };
     let samples = [
         make(0, [1.0; 4], false),
@@ -394,7 +361,6 @@ fn phase_observer_handles_angle_wraps_and_a_censored_return() {
         velocity: [1.0; 4],
         center: 0.0,
         contact: false,
-        extra: [0.0; 2],
     }];
     samples.push(Observation {
         tick: 1,
@@ -437,34 +403,6 @@ fn phase_observer_matches_the_independent_java_timelines_on_source_replay() {
 }
 
 #[test]
-fn selected_operator_delta_preserves_implicit_zero_pairs_and_first_pair_ties() {
-    let pair = |pair, source, applied| contact_trace::AlignmentSample {
-        axis: 0,
-        pair,
-        free: 0.0,
-        contact: 0.0,
-        geometric: 0.0,
-        motion: 0.0,
-        stretch: applied - source,
-        applied,
-        free_shortening: 0.0,
-        combined_shortening: 0.0,
-    };
-    assert_eq!(selected_delta(&[]), [0.0; 2]);
-    assert_eq!(selected_delta(&[pair([0, 2], 1.0, 1.0)]), [0.0; 2]);
-    assert_eq!(
-        selected_delta(&[pair([0, 2], 1.0, 1.0), pair([1, 3], -1.0, -1.0)]),
-        [0.0; 2]
-    );
-    // When the optional response changes the selected pair, its whole-axis
-    // effect is not merely the added part of that pair's own candidate.
-    assert_eq!(
-        selected_delta(&[pair([0, 2], -1.0, -1.0), pair([1, 3], 0.5, 3.0)]),
-        [0.0, 4.0]
-    );
-}
-
-#[test]
 fn free_angular_response_is_unchanged_by_a_uniform_vertical_boost() {
     let case = Case {
         mesh: false,
@@ -476,7 +414,7 @@ fn free_angular_response_is_unchanged_by_a_uniform_vertical_boost() {
         buttons: 0,
     };
     let mode = Mode {
-        rotation: WheelRotation::CompressionWithStretch,
+        rotation: true,
         ..MODES[4]
     };
     let mut reference = None;

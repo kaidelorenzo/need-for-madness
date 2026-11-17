@@ -1,14 +1,14 @@
 //! Follow the approach to a low-rate touchdown alarm, not just its final turn.
 use super::*;
-use crate::legacy_physics::{WheelRotation, contact_trace};
+use crate::legacy_physics::contact_trace;
 use std::fmt::Write;
 
-fn definition(hz: u32, rotation: WheelRotation) -> RaceDefinition {
+fn definition(hz: u32, rotation: bool) -> RaceDefinition {
     RaceDefinition::new(stage_26(), vec![CarDefinition::tornado()], 0)
         .unwrap()
         .with_tick_hz(hz)
         .unwrap()
-        .with_wheel_rotation(rotation)
+        .with_contact_history(rotation)
 }
 
 fn observed_step(
@@ -43,7 +43,7 @@ fn write_observation(
     for a in pairs {
         writeln!(
             pairs_csv,
-            "{tick},{mode},{},{}-{},{},{},{},{},{},{}",
+            "{tick},{mode},{},{}-{},{},{},{},{},{}",
             a.axis,
             a.pair[0],
             a.pair[1],
@@ -51,7 +51,6 @@ fn write_observation(
             a.combined_shortening,
             a.free,
             a.contact,
-            a.stretch,
             a.applied
         )
         .unwrap();
@@ -66,22 +65,13 @@ fn report_stage_26_touchdown_approach() {
     );
     let mut phases_csv = format!("mode,{}\n", contact_trace::HEADER);
     let mut pairs_csv =
-        String::from("tick,mode,axis,pair,free_q,combined_q,free,contact,stretch,applied\n");
+        String::from("tick,mode,axis,pair,free_q,combined_q,free,contact,applied\n");
     for hz in [20, 21, 60, 120, 240] {
-        for rotation in [
-            WheelRotation::Compression,
-            WheelRotation::CompressionWithStretch,
-        ] {
+        for rotation in [false, true] {
             let def = definition(hz, rotation);
             let mut sim = Simulation::from_definition(&def);
-            let mut control = Simulation::from_definition(
-                &def.clone().with_wheel_rotation(WheelRotation::Compression),
-            );
-            let mode = if rotation == WheelRotation::Compression {
-                "compression"
-            } else {
-                "stretch"
-            };
+            let mut control = Simulation::from_definition(&def.clone().with_contact_history(false));
+            let mode = if rotation { "contact-history" } else { "fresh" };
             let mut largest = (0.0_f32, 0, 0.0, 0.0);
             let mut first_air = None;
             let mut first_steep = None;
@@ -117,11 +107,11 @@ fn report_stage_26_touchdown_approach() {
                     c.physics.capsized
                 )
                 .unwrap();
-                if hz == 20 && rotation == WheelRotation::CompressionWithStretch {
+                if hz == 20 && rotation {
                     write_observation(
                         &mut phases_csv,
                         &mut pairs_csv,
-                        "stretch",
+                        "contact-history",
                         tick,
                         &phases,
                         &pairs,
@@ -154,51 +144,6 @@ fn report_stage_26_touchdown_approach() {
         )
         .unwrap();
     }
-}
-
-#[test]
-fn recorded_second_ramp_approach_is_identical_after_sharing_the_flat_road_state() {
-    let def = definition(20, WheelRotation::CompressionWithStretch);
-    let mut stretch = Simulation::from_definition(&def);
-    let throttle = Input::from_bits(Input::UP).unwrap();
-    for _ in 0..70 {
-        stretch.step([throttle]);
-    }
-    let saved = stretch.snapshot();
-    assert!(saved.cars[0].physics.wtouch);
-    let mut compression =
-        Simulation::from_definition(&def.clone().with_wheel_rotation(WheelRotation::Compression));
-    compression.restore(&saved);
-    // This recorded approach has no additional stretch turn through takeoff.
-    // It is an observation about this shared state, not every ramp approach.
-    for _ in 70..141 {
-        stretch.step([throttle]);
-        compression.step([throttle]);
-        assert_eq!(stretch.snapshot().digest(), compression.snapshot().digest());
-    }
-    let start = stretch.snapshot();
-    assert!(!start.cars[0].physics.wtouch);
-    let mut samples = Vec::new();
-    let pairs = contact_trace::capture_alignment(|| {
-        samples = contact_trace::capture(|| stretch.step([throttle]));
-    });
-    compression.step([throttle]);
-    let free = samples.iter().find(|s| s.stage == "free").unwrap();
-    let projected = samples.iter().find(|s| s.stage == "projected").unwrap();
-    assert_eq!(free.points, projected.points);
-    let a = stretch.snapshot();
-    let b = compression.snapshot();
-    assert_eq!(a.cars[0].physics.scy, b.cars[0].physics.scy);
-    assert_eq!(a.cars[0].physics.scx, b.cars[0].physics.scx);
-    assert_eq!(a.cars[0].physics.scz, b.cars[0].physics.scz);
-    let pitch = pairs
-        .iter()
-        .filter(|p| p.axis == 0)
-        .max_by(|a, b| a.applied.abs().total_cmp(&b.applied.abs()))
-        .unwrap();
-    assert!(pitch.free_shortening < 0.0 && pitch.stretch < 0.0);
-    let added = a.cars[0].physics.pzy - b.cars[0].physics.pzy;
-    assert!((f64::from(added) - pitch.stretch).abs() < 0.00001);
 }
 
 #[test]
@@ -275,8 +220,7 @@ fn near_vertical_grouped_touchdown_matches_unmodified_java_through_the_turn_and_
 #[test]
 #[ignore = "retime the identical pre-touchdown state; report contact grouping and physical/visual turns"]
 fn report_stage_26_shared_touchdown() {
-    let mut source =
-        Simulation::from_definition(&definition(20, WheelRotation::CompressionWithStretch));
+    let mut source = Simulation::from_definition(&definition(20, true));
     let throttle = Input::from_bits(Input::UP).unwrap();
     for _ in 0..205 {
         source.step([throttle]);
@@ -286,10 +230,7 @@ fn report_stage_26_shared_touchdown() {
         "hz,mode,first_contact_ms,all_channels_reflected_ms,max_physical_turn,max_visual_turn,max_pair_turn,final_pitch,final_visual_pitch\n",
     );
     for hz in [20, 21, 60, 120, 240] {
-        for rotation in [
-            WheelRotation::Compression,
-            WheelRotation::CompressionWithStretch,
-        ] {
+        for rotation in [false, true] {
             let mut sim = Simulation::from_definition(&definition(hz, rotation));
             sim.restore(&saved);
             assert_eq!(sim.snapshot().digest(), saved.digest());

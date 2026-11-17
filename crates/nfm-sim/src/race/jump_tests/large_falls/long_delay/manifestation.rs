@@ -1,21 +1,24 @@
 //! Matched Java/native and configured-rate observations. No parity targets for
 //! different rates, and no classification of sampled reversals as gameplay bugs.
 use super::*;
-use crate::legacy_physics::WheelRotation;
+
 mod candidate;
 mod phases;
-mod scope;
 
 const JAVA: &str = include_str!("../../../../../tests/fixtures/landing_manifestation.csv");
 const LIMIT: u32 = 42;
 #[derive(Clone, Copy)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent numerical and source-repair controls in the comparison matrix"
+)]
 struct Mode {
     name: &'static str,
     hz: u32,
     authored: bool,
     fixes: bool,
     scaling: bool,
-    rotation: WheelRotation,
+    rotation: bool,
 }
 const MODES: [Mode; 7] = [
     Mode {
@@ -24,7 +27,7 @@ const MODES: [Mode; 7] = [
         authored: true,
         fixes: false,
         scaling: false,
-        rotation: WheelRotation::Compression,
+        rotation: false,
     },
     Mode {
         name: "authored-fixed",
@@ -32,7 +35,7 @@ const MODES: [Mode; 7] = [
         authored: true,
         fixes: true,
         scaling: false,
-        rotation: WheelRotation::Compression,
+        rotation: false,
     },
     Mode {
         name: "authored-adapted",
@@ -40,7 +43,7 @@ const MODES: [Mode; 7] = [
         authored: true,
         fixes: true,
         scaling: true,
-        rotation: WheelRotation::Compression,
+        rotation: false,
     },
     Mode {
         name: "21",
@@ -48,7 +51,7 @@ const MODES: [Mode; 7] = [
         authored: false,
         fixes: true,
         scaling: true,
-        rotation: WheelRotation::Compression,
+        rotation: false,
     },
     Mode {
         name: "120",
@@ -56,7 +59,7 @@ const MODES: [Mode; 7] = [
         authored: false,
         fixes: true,
         scaling: true,
-        rotation: WheelRotation::Compression,
+        rotation: false,
     },
     Mode {
         name: "21-unfixed",
@@ -64,7 +67,7 @@ const MODES: [Mode; 7] = [
         authored: false,
         fixes: false,
         scaling: true,
-        rotation: WheelRotation::Compression,
+        rotation: false,
     },
     Mode {
         name: "120-unfixed",
@@ -72,7 +75,7 @@ const MODES: [Mode; 7] = [
         authored: false,
         fixes: false,
         scaling: true,
-        rotation: WheelRotation::Compression,
+        rotation: false,
     },
 ];
 impl Mode {
@@ -146,7 +149,7 @@ fn advance(sim: &mut Simulation, mode: Mode) {
             crate::legacy_physics::Step::SOURCE
                 .with_java_bug_fixes(mode.fixes)
                 .with_experimental_scaling(mode.scaling)
-                .with_wheel_rotation(mode.rotation),
+                .with_contact_history(mode.rotation),
         );
     } else {
         sim.step([Input::NEUTRAL]);

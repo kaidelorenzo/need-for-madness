@@ -3,7 +3,7 @@
 //! The source solver expresses rates per update. This module turns those into
 //! elapsed-time rates; the vehicle itself owns the resulting continuous pose.
 //! Contact probes are temporary geometry; persistent state holds elapsed clocks
-//! and sample validity, never an extra collision shape.
+//! and sample validity. Optional collision history retains centered probe travel.
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
@@ -15,9 +15,13 @@
 /// behavior breaks under subdivision. Native source-defect repairs remain
 /// separate under `java_bug_fixes`.
 #[derive(Clone, Copy, bevy_ecs::prelude::Resource)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent synchronized physics options, not mutually exclusive states"
+)]
 pub(crate) struct PhysicsOptions {
     pub experimental_scaling: bool,
-    pub wheel_rotation: super::WheelRotation,
+    pub contact_history: bool,
     pub scheduled_roughness: bool,
     pub java_bug_fixes: bool,
 }
@@ -25,7 +29,7 @@ impl Default for PhysicsOptions {
     fn default() -> Self {
         Self {
             experimental_scaling: true,
-            wheel_rotation: super::WheelRotation::default(),
+            contact_history: true,
             scheduled_roughness: true,
             java_bug_fixes: true,
         }
@@ -33,11 +37,15 @@ impl Default for PhysicsOptions {
 }
 
 #[derive(Clone, Copy)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent synchronized physics options, not mutually exclusive states"
+)]
 pub(crate) struct Step {
     /// Elapsed authored updates, not an impulse-strength multiplier.
     pub authored_dt: f32,
     pub experimental_scaling: bool,
-    pub wheel_rotation: super::WheelRotation,
+    pub contact_history: bool,
     pub scheduled_roughness: bool,
     pub java_bug_fixes: bool,
 }
@@ -46,7 +54,7 @@ impl Step {
     pub const SOURCE: Self = Self {
         authored_dt: 1.0,
         experimental_scaling: false,
-        wheel_rotation: super::WheelRotation::Compression,
+        contact_history: false,
         scheduled_roughness: false,
         java_bug_fixes: false,
     };
@@ -63,8 +71,8 @@ impl Step {
             ..Self::SOURCE
         }
     }
-    pub fn with_wheel_rotation(mut self, rotation: super::WheelRotation) -> Self {
-        self.wheel_rotation = rotation;
+    pub fn with_contact_history(mut self, enabled: bool) -> Self {
+        self.contact_history = enabled;
         self
     }
     pub fn with_scheduled_roughness(mut self, enabled: bool) -> Self {
@@ -84,6 +92,7 @@ impl Step {
 /// Saved clocks and sample validity, separate from source dynamics.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Integration {
+    pub(crate) contact_history: Option<super::contact_history::ContactHistory>,
     /// Last movement pass's contact, retained for the next AI sensing phase.
     pub(crate) wall_contact: bool,
     pub(crate) ground_contact_time: f32,
@@ -115,8 +124,49 @@ impl<'a> MotionStep<'a> {
     pub fn java_bug_fixes(&self) -> bool {
         self.timing.java_bug_fixes
     }
-    pub fn wheel_rotation(&self) -> super::WheelRotation {
-        self.timing.wheel_rotation
+    pub fn contact_history(&self) -> bool {
+        self.timing.contact_history
+    }
+    pub fn begin_contact_history(
+        &mut self,
+        body: &super::Body,
+        dynamics: &super::VehicleDynamics,
+        grat: i32,
+    ) -> Option<super::contact_history::Points> {
+        if !self.contact_history() || self.elapsed() >= 1.0 {
+            self.state.contact_history = None;
+        }
+        if self
+            .state
+            .contact_history
+            .as_ref()
+            .is_some_and(|h| !h.continues(body, dynamics, grat))
+        {
+            self.state.contact_history = None;
+        }
+        self.state.contact_history.as_ref().map(|history| {
+            let mut previous = super::contact_history::rigid(body, dynamics, grat);
+            history.apply(&mut previous, 1.0);
+            previous
+        })
+    }
+    pub fn apply_contact_history(&self, points: &mut super::contact_history::Points) {
+        if let Some(history) = &self.state.contact_history {
+            history.apply(points, (1.0 - self.elapsed()).max(0.0));
+        }
+    }
+    pub fn finish_contact_history(
+        &mut self,
+        body: &super::Body,
+        dynamics: &super::VehicleDynamics,
+        grat: i32,
+        projected: super::contact_history::Points,
+    ) {
+        self.state.contact_history = (self.contact_history() && self.elapsed() < 1.0)
+            .then(|| {
+                super::contact_history::ContactHistory::capture(body, dynamics, grat, projected)
+            })
+            .filter(|history| !history.is_empty());
     }
     pub fn experimental(&self) -> bool {
         self.timing.experimental_scaling

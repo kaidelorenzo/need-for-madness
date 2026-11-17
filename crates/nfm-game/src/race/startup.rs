@@ -281,7 +281,7 @@ pub(super) fn finish_loading(
         *startup = Startup::Complete;
         match result {
             Ok((race, geometry)) => {
-                info!(humans = race.definition.humans().get(), bots = race.definition.bot_count(), stage = %race.definition.track().name, wheel_rotation = ?race.definition.wheel_rotation(), "race content ready");
+                info!(humans = race.definition.humans().get(), bots = race.definition.bot_count(), stage = %race.definition.track().name, contact_history = ?race.definition.contact_history(), "race content ready");
                 phase.set_if_different(if race.mode.ready() {
                     RacePhase::Racing
                 } else {

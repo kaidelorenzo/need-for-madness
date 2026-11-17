@@ -987,20 +987,19 @@ adaptation prevents small outward steps from being repeatedly snapped back onto
 the road. `java_bug_fixes` contains repairs to independently reproduced source
 defects; it remains separate from these adaptations. Unsupported fitting,
 grip-budget and weak-turn replacements stay removed. See the
-[physics option audit](docs/physics-options.md) for ownership and evidence. Set both flags to false and select `wheel_rotation = "compression"` for ordinary configured-rate
+[physics option audit](docs/physics-options.md) for ownership and evidence. Set both flags to false and set `contact_history = false` for ordinary configured-rate
 comparisons. Physics choices are shared with multiplayer peers.
 Java handling mechanics remain the baseline, including unusual contact behavior.
 A source reproduction establishes origin; it does not by itself justify a change.
 Adaptations need a demonstrated timestep problem, while deliberate handling
-changes require an explicit gameplay decision. The explicitly approved
-`[race] wheel_rotation = "compression_with_stretch"` now defaults on for
-playtesting: positive compression is preserved, and stretching wheel pairs gain
-an angular response from their transverse free movement. Set
-`wheel_rotation = "compression"` to compare the original compression response.
-This selection is independent of the other physics flags. Matched launch files
-are provided in [compression-stretch.toml](examples/races/compression-stretch.toml)
-and [compression.toml](examples/races/compression.toml). The broader qualification
-remains mixed; see [the response findings](docs/stretch-response.md).
+changes require an explicit gameplay decision. `[race] contact_history = true` now defaults on. At fine tick rates it retains
+some relative collision-probe travel discarded by rigid reconstruction, then
+gradually regenerates fresh probes over one authored update. It adds no negative
+compression, bounce gain or angular response. Set `contact_history = false` to
+compare fresh probes. This setting is shared by multiplayer peers and its state
+participates in rollback and checksums. See [the model and constants](docs/contact-history.md).
+Matched launch files are [contact-history.toml](examples/races/contact-history.toml)
+and [fresh-probes.toml](examples/races/fresh-probes.toml).
 The [floor-rebuild repair](docs/floor-rebuild-repair.md) corrects physical position
 without adding a bounce impulse; ramp takeoff differences remain under investigation.
 

@@ -103,7 +103,7 @@ impl Service {
     ) -> Result<Lobby> {
         settings.tick_hz = self.defaults.tick_hz;
         settings.experimental_scaling = self.defaults.experimental_scaling;
-        settings.wheel_rotation = self.defaults.wheel_rotation;
+        settings.contact_history = self.defaults.contact_history;
         settings.scheduled_roughness = self.defaults.scheduled_roughness;
         settings.ai_planning_interval_ticks = self.defaults.ai_planning_interval_ticks;
         settings.java_bug_fixes = self.defaults.java_bug_fixes;
@@ -200,7 +200,7 @@ mod tests {
                 tick_hz: 21,
                 ai_planning_interval_ticks: Some(3),
                 experimental_scaling: true,
-                wheel_rotation: nfm_sim::legacy_physics::WheelRotation::CompressionWithStretch,
+                contact_history: true,
                 scheduled_roughness: true,
                 ..Default::default()
             },
@@ -225,10 +225,7 @@ mod tests {
             assert_eq!(settings.tick_hz, 21);
             assert_eq!(settings.ai_planning_interval_ticks, Some(3));
             assert!(settings.experimental_scaling);
-            assert_eq!(
-                settings.wheel_rotation,
-                nfm_sim::legacy_physics::WheelRotation::CompressionWithStretch
-            );
+            assert!(settings.contact_history);
             assert!(settings.scheduled_roughness);
             assert!(settings.java_bug_fixes);
         }

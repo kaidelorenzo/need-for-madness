@@ -426,10 +426,6 @@ mod tests {
         use nfm_net::casual::setup::Setup;
         use nfm_runtime::UdpSocket;
         use std::time::{Duration, Instant};
-        let sockets = [
-            UdpSocket::bind("127.0.0.1:0").unwrap(),
-            UdpSocket::bind("127.0.0.1:0").unwrap(),
-        ];
         let options = nfm_content::RaceOptions {
             stage: "practice".into(),
             bots: 1,
@@ -442,15 +438,25 @@ mod tests {
                 .unwrap()
                 .encode()
                 .unwrap();
-        let [host_socket, guest_socket] = sockets;
-        let host = Setup::host_with_socket(
-            host_socket,
-            None,
-            definition.humans(),
-            99,
-            PlayerSelection::default(),
-        )
-        .unwrap();
+        // Hosting uses the same numeric port for UDP inputs and TCP content.
+        // An OS-selected free UDP port may already be occupied in TCP by a
+        // parallel test. Retry fixture allocation only for that collision.
+        let host = loop {
+            let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+            match Setup::host_with_socket(
+                socket,
+                None,
+                definition.humans(),
+                99,
+                PlayerSelection::default(),
+            ) {
+                Ok(host) => break host,
+                Err(nfm_net::Error::Io(error)) if error.kind() == std::io::ErrorKind::AddrInUse => {
+                }
+                Err(error) => panic!("prepare casual host: {error}"),
+            }
+        };
+        let guest_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
         let guest = Setup::join_with_socket(
             host.local_addr().unwrap(),
             guest_socket,

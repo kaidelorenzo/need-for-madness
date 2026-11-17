@@ -6,7 +6,7 @@ use super::{
 use std::{cell::RefCell, fmt::Write};
 pub(crate) mod patch;
 pub(crate) mod probe_history;
-pub(crate) mod simple_stretch;
+
 pub(crate) mod translation_gate;
 pub(crate) const HEADER: &str =
     "tick,stage,roll,pitch,x,y,z,vy0,vy1,vy2,vy3,x0,x1,x2,x3,y0,y1,y2,y3,z0,z1,z2,z3,full,contact";
@@ -118,8 +118,6 @@ pub(crate) struct AlignmentSample {
     /// the clock under investigation; full-patch fitting is tagged separately.
     pub geometric: f64,
     pub motion: f64,
-    /// Additional response on the negative-compression branch only.
-    pub stretch: f64,
     pub applied: f64,
     /// Scalars passed to the experimental compression curve, before domain clamping.
     pub free_shortening: f64,

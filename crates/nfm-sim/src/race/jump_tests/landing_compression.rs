@@ -18,7 +18,8 @@ fn staggered_landings_rotate_during_real_compression_and_replay() {
                 .unwrap()
                 .with_tick_hz(hz)
                 .unwrap()
-                .with_experimental_scaling(true);
+                .with_experimental_scaling(true)
+                .with_contact_history(false);
                 let mut sim = Simulation::from_definition(&definition);
                 let mut initial = sim.snapshot();
                 initial.cars[0].body.y = -height;

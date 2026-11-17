@@ -15,7 +15,7 @@ fn run(case: Case, mode: Mode, start: &Snapshot, gated: bool) -> Run {
         rotation::simulation_with_rotation(mode.hz, mode.fixes, mode.scaling, mode.rotation, case);
     sim.restore(start);
     let mut result = Run {
-        samples: vec![observation(start, [0.0; 2])],
+        samples: vec![observation(start)],
         withheld: vec![0.0],
         lowest_anchor: vec![f32::NEG_INFINITY],
     };
@@ -34,7 +34,7 @@ fn run(case: Case, mode: Mode, start: &Snapshot, gated: bool) -> Run {
                     .into_iter()
                     .fold(f32::NEG_INFINITY, f32::max),
             );
-            result.samples.push(observation(&sim.snapshot(), [0.0; 2]));
+            result.samples.push(observation(&sim.snapshot()));
         }
     };
     if gated {
@@ -169,9 +169,9 @@ fn report_partial_upward_translation_gate() {
                 .unwrap();
             let start = &states[first - 1];
             for (label, rotation, gated) in [
-                ("compression", WheelRotation::Compression, false),
-                ("translation-gate", WheelRotation::Compression, true),
-                ("stretch", WheelRotation::CompressionWithStretch, false),
+                ("compression", false, false),
+                ("translation-gate", false, true),
+                ("stretch", true, false),
             ] {
                 let result = run(case, Mode { rotation, ..mode }, start, gated);
                 let row = report_row(name, mode, label, &result);

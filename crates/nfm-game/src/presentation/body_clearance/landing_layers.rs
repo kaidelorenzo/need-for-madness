@@ -11,6 +11,17 @@ use nfm_sim::{
 use std::fmt::Write;
 
 fn replay(hz: u32, roll: f32, pitch: f32, gap: f32, spread: f32) -> RollbackState {
+    replay_with_history(hz, roll, pitch, gap, spread, true)
+}
+
+fn replay_with_history(
+    hz: u32,
+    roll: f32,
+    pitch: f32,
+    gap: f32,
+    spread: f32,
+    history: bool,
+) -> RollbackState {
     let definition = RaceDefinition::new(
         Track {
             trackers: vec![],
@@ -20,6 +31,7 @@ fn replay(hz: u32, roll: f32, pitch: f32, gap: f32, spread: f32) -> RollbackStat
         0,
     )
     .unwrap()
+    .with_contact_history(history)
     .with_tick_hz(hz)
     .unwrap();
     let sim = Simulation::from_definition(&definition);
@@ -261,39 +273,42 @@ fn measured_tire_envelope_tracks_actual_mesh_clearance_across_spin_and_tilt() {
 #[test]
 fn large_landing_keeps_display_tires_clear_when_physical_tires_are_clear() {
     let mut reproduced = false;
-    for hz in [120, 240] {
-        let mut state = replay(hz, 20.0, 65.0, 2000.0, 30.0);
-        let tires = tires(&state.snapshot().cars[0]);
-        for _ in 0..hz * 2 {
-            let before = state.snapshot();
-            state
-                .apply(vec![GgrsRequest::AdvanceFrame {
-                    inputs: vec![(Input::NEUTRAL, InputStatus::Confirmed)],
-                }])
-                .unwrap();
-            let after = state.snapshot();
-            let old = &before.cars[0];
-            let new = &after.cars[0];
-            for alpha in [0.0, 0.25, 0.5, 0.75, 1.0] {
-                let physical = physical(old, new, alpha);
-                let steering = old.body.wxz + (new.body.wxz - old.body.wxz) * alpha;
-                if tire_gap(&tires, &physical, steering) < 0.0 {
-                    continue;
+    for history in [false, true] {
+        for hz in [120, 240] {
+            let mut state = replay_with_history(hz, 20.0, 65.0, 2000.0, 30.0, history);
+            let tires = tires(&state.snapshot().cars[0]);
+            for _ in 0..hz * 2 {
+                let before = state.snapshot();
+                state
+                    .apply(vec![GgrsRequest::AdvanceFrame {
+                        inputs: vec![(Input::NEUTRAL, InputStatus::Confirmed)],
+                    }])
+                    .unwrap();
+                let after = state.snapshot();
+                let old = &before.cars[0];
+                let new = &after.cars[0];
+                for alpha in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                    let physical = physical(old, new, alpha);
+                    let steering = old.body.wxz + (new.body.wxz - old.body.wxz) * alpha;
+                    if tire_gap(&tires, &physical, steering) < 0.0 {
+                        continue;
+                    }
+                    let mut body_only = Transform::from_translation(
+                        super::super::interpolated_position(old, new, alpha),
+                    )
+                    .with_rotation(rotation(old).slerp(rotation(new), alpha));
+                    body_only.translation.y +=
+                        floor_offset(&new.body.polygons, &physical, &body_only);
+                    reproduced |= tire_gap(&tires, &physical, steering) > 20.0
+                        && tire_mesh_gap(&tires, &body_only, steering, 0.0) < -5.0;
+                    let display = super::super::interpolated_transform(old, new, alpha);
+                    assert!(
+                        tire_gap(&tires, &display, steering) >= -0.001,
+                        "{hz} Hz alpha {alpha}: display tire clips a physically clear floor"
+                    );
                 }
-                let mut body_only = Transform::from_translation(
-                    super::super::interpolated_position(old, new, alpha),
-                )
-                .with_rotation(rotation(old).slerp(rotation(new), alpha));
-                body_only.translation.y += floor_offset(&new.body.polygons, &physical, &body_only);
-                reproduced |= tire_gap(&tires, &physical, steering) > 20.0
-                    && tire_mesh_gap(&tires, &body_only, steering, 0.0) < -5.0;
-                let display = super::super::interpolated_transform(old, new, alpha);
-                assert!(
-                    tire_gap(&tires, &display, steering) >= -0.001,
-                    "{hz} Hz alpha {alpha}: display tire clips a physically clear floor"
-                );
+                assert_eq!(state.snapshot(), after);
             }
-            assert_eq!(state.snapshot(), after);
         }
     }
     assert!(reproduced, "exercise the old body-only clearance omission");

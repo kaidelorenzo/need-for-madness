@@ -1405,8 +1405,7 @@ fn dedicated_rooms_keep_the_server_rate_through_edits_and_transfers() {
 }
 
 #[test]
-fn wheel_rotation_is_owned_by_the_server_or_casual_room_host() {
-    use nfm_sim::legacy_physics::WheelRotation;
+fn contact_history_is_owned_by_the_server_or_casual_room_host() {
     for kind in [Kind::Casual, Kind::Authoritative] {
         let lobby = Lobby::host(
             "127.0.0.1:0".parse().unwrap(),
@@ -1416,12 +1415,9 @@ fn wheel_rotation_is_owned_by_the_server_or_casual_room_host() {
         )
         .unwrap();
         let view = lobby.view().unwrap();
-        assert_eq!(
-            view.settings.wheel_rotation,
-            WheelRotation::CompressionWithStretch
-        );
+        assert!(view.settings.contact_history);
         let proposal = Settings {
-            wheel_rotation: WheelRotation::Compression,
+            contact_history: false,
             ..view.settings.clone()
         };
         assert_eq!(proposal.validate_change(view).is_ok(), kind == Kind::Casual);

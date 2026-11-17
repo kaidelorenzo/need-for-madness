@@ -17,23 +17,20 @@ fn continue_from(case: Case, mode: Mode, start: &Snapshot, steps: usize) -> Cont
         "changing the comparison option must not change the saved dynamic state"
     );
     let mut result = Continued {
-        samples: vec![observation(&sim.snapshot(), [0.0; 2])],
+        samples: vec![observation(&sim.snapshot())],
         travel: Travel::default(),
         contact_steps: 0,
         reflections: 0,
     };
     for _ in 0..steps {
-        let mut phases = Vec::new();
-        let angles = contact_trace::capture_alignment(|| {
-            phases = contact_trace::capture(|| advance(&mut sim, mode));
-        });
+        let phases = contact_trace::capture(|| advance(&mut sim, mode));
         let phase = |name| phases.iter().find(|p| p.stage == name).unwrap();
         for k in 0..4 {
             result.reflections += u32::from(
                 phase("collision").velocity[k] > 0.0 && phase("projected").velocity[k] < 0.0,
             );
         }
-        let after = observation(&sim.snapshot(), selected_delta(&angles));
+        let after = observation(&sim.snapshot());
         result.contact_steps += u32::from(after.contact);
         result.travel.add(*result.samples.last().unwrap(), after);
         result.samples.push(after);
@@ -45,12 +42,12 @@ fn continue_from(case: Case, mode: Mode, start: &Snapshot, steps: usize) -> Cont
 #[ignore = "same completed-rebound state, then compare optional response with unchanged compression"]
 fn report_rebound_after_last_counterfactual() {
     let mut csv = String::from(
-        "case,hz,continuation,window_ms,all_up_at_start,roll,pitch,view_roll,view_pitch,extra_roll,extra_pitch,contact_steps,new_reflections,max_channel_difference,max_centroid_difference,last_roll,last_pitch,v0,v1,v2,v3\n",
+        "case,hz,continuation,window_ms,all_up_at_start,roll,pitch,view_roll,view_pitch,contact_steps,new_reflections,max_channel_difference,max_centroid_difference,last_roll,last_pitch,v0,v1,v2,v3\n",
     );
     for (name, case) in selected() {
         for base in [MODES[3], MODES[4]] {
             let mode = Mode {
-                rotation: WheelRotation::CompressionWithStretch,
+                rotation: true,
                 ..base
             };
             let (samples, states) = rust_samples(case, mode);
@@ -69,11 +66,11 @@ fn report_rebound_after_last_counterfactual() {
                 }
             }
             let seed = shared.samples[0];
-            for (label, result) in [("stretch", shared), ("compression", compression)] {
+            for (label, result) in [("contact-history", shared), ("compression", compression)] {
                 let t = result.travel;
                 let ms = f64::from(u32::try_from(steps).unwrap()) / mode.rate() * 1000.0;
-                writeln!(csv,"{name},{},{label},{ms},{},{},{},{},{},{},{},{},{},{velocity_difference},{center_difference},{},{},{},{},{},{}",
-                    mode.hz,seed.velocity.into_iter().all(|v|v<0.0),t.physical[0],t.physical[1],t.visual[0],t.visual[1],t.extra[0],t.extra[1],
+                writeln!(csv,"{name},{},{label},{ms},{},{},{},{},{},{},{},{velocity_difference},{center_difference},{},{},{},{},{},{}",
+                    mode.hz,seed.velocity.into_iter().all(|v|v<0.0),t.physical[0],t.physical[1],t.visual[0],t.visual[1],
                     result.contact_steps,result.reflections,seed.physical[0],seed.physical[1],seed.velocity[0],seed.velocity[1],seed.velocity[2],seed.velocity[3]).unwrap();
                 println!(
                     "REBOUND_CONTINUATION case={name} hz={} mode={label} physical={:?} visual={:?} contacts={} reflections={} max_dv={velocity_difference} max_dcenter={center_difference}",
@@ -93,7 +90,7 @@ fn post_rebound_comparisons_start_identically_and_preserve_channels_without_new_
     {
         let base = MODES[4];
         let mode = Mode {
-            rotation: WheelRotation::CompressionWithStretch,
+            rotation: true,
             ..base
         };
         let (samples, states) = rust_samples(case, mode);

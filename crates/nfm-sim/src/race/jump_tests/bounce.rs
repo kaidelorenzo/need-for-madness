@@ -887,7 +887,7 @@ fn partial_impact_free_rotation_follows_observed_compression_and_replays() {
         let step = Step {
             authored_dt: 1.0 / f32::from(divisions),
             experimental_scaling: true,
-            wheel_rotation: crate::legacy_physics::WheelRotation::Compression,
+            contact_history: false,
             scheduled_roughness: false,
             java_bug_fixes: false,
         };
@@ -948,7 +948,7 @@ fn report_post_impact_free_rotation_subdivision() {
         let step = Step {
             authored_dt: 1.0 / f32::from(divisions),
             experimental_scaling: true,
-            wheel_rotation: crate::legacy_physics::WheelRotation::Compression,
+            contact_history: false,
             scheduled_roughness: false,
             java_bug_fixes: false,
         };
@@ -977,66 +977,4 @@ fn report_post_impact_free_rotation_subdivision() {
             car.physics.scy.iter().sum::<f32>() / 4.0
         );
     }
-}
-
-#[test]
-#[ignore = "paired neutral-landing rotation attribution, without fitted angle targets"]
-fn report_stretch_landing_rotation() {
-    use crate::legacy_physics::{WheelRotation, contact_trace};
-    use std::fmt::Write;
-    let mut csv = String::from(
-        "case,incoming,hz,mode,tick,axis,i,j,free_q,combined_q,source,stretch,applied,roll_step,pitch_step,v0,v1,v2,v3,contact\n",
-    );
-    for (name, roll, pitch) in [
-        ("rear20", 0.0, 20.0),
-        ("side20", 20.0, 0.0),
-        ("combined", 40.0, 20.0),
-    ] {
-        let base = contacts::definition();
-        let mut initial = before_contact(&base, roll, pitch);
-        for incoming in [40.0, 120.0, 220.0] {
-            initial.cars[0].physics.scy.fill(incoming);
-            for hz in [21, 120] {
-                for rotation in [
-                    WheelRotation::Compression,
-                    WheelRotation::CompressionWithStretch,
-                ] {
-                    let definition = base
-                        .clone()
-                        .with_tick_hz(hz)
-                        .unwrap()
-                        .with_wheel_rotation(rotation);
-                    let bounce = simulate_bounce(&definition, &initial, false);
-                    bounce.print(&format!("{name}-{incoming}"), &format!("{hz}-{rotation:?}"));
-                    let mut sim = Simulation::from_definition(&definition);
-                    sim.restore(&initial);
-                    for tick in 0..hz {
-                        let before = sim.snapshot();
-                        let mut phases = Vec::new();
-                        let angles = contact_trace::capture_alignment(|| {
-                            phases = contact_trace::capture(|| sim.step([Input::NEUTRAL]));
-                        });
-                        let state = sim.snapshot();
-                        let a = &before.cars[0];
-                        let b = &state.cars[0];
-                        let v = phases
-                            .iter()
-                            .find(|p| p.stage == "probe_start")
-                            .unwrap()
-                            .velocity;
-                        for pair in angles {
-                            writeln!(csv,"{name},{incoming},{hz},{rotation:?},{tick},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
-                                pair.axis,pair.pair[0],pair.pair[1],pair.free_shortening,pair.combined_shortening,
-                                pair.applied-pair.stretch,pair.stretch,pair.applied,
-                                delta(a.physics.pxy,b.physics.pxy),delta(a.physics.pzy,b.physics.pzy),
-                                v[0],v[1],v[2],v[3],b.physics.wtouch).unwrap();
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let path = std::env::temp_dir().join("nfm-stretch-landing-rotation.csv");
-    std::fs::write(&path, csv).unwrap();
-    println!("LANDING_ROTATION {}", path.display());
 }

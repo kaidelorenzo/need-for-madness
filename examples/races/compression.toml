@@ -1,8 +1,0 @@
-# Compression-only comparison against compression-stretch.toml at the same 120 Hz clock.
-[race]
-stage = "26"
-cars = ["2000tornados"]
-bots = 0
-laps = 1
-tick_hz = 120
-wheel_rotation = "compression"

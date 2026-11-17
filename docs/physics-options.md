@@ -1,21 +1,17 @@
 # Physics option ownership
 
-The existing horizontal-contact capture adaptation remains under
-`experimental_scaling`. Both `experimental_scaling` and `java_bug_fixes` default
-to true. Race agreement is v107 and the wire protocol is 146. Agreement includes
-collision-credit rule v1. `[race] wheel_rotation` defaults to
-`"compression_with_stretch"` for playtesting by explicit user choice. Set it to
-`"compression"` for the source compression response and existing timestep
-adaptations. Both choices are shared with peers and included in content agreement.
-The earlier transverse-only `"motion"` model remains unsupported.
-Contact may now restrict the added free stretch turn to movement surviving
-projection; it cannot create or amplify it. See the
-[ramp-contact reproduction and qualification](stretch-contact-projection.md).
-The optional response now uses a [shared reciprocal-length strain law](unified-wheel-strain.md)
-with the compression clock; the existing transverse/contact calculation limits
-permitted extra motion. Positive compression and source comparison are unchanged.
-See the [contact-skin study](contact-skin-clock.md) and
-[current work plan](current-work-plan.md) for evidence and open observations.
+`experimental_scaling`, `java_bug_fixes`, `scheduled_roughness`, and
+`contact_history` default to true. Race agreement is v108 and wire protocol 147.
+The server or P2P room host owns these settings; clients receive them with race
+content. No compatibility is retained for the retired `wheel_rotation` option.
+
+`[race] contact_history = true` enables bounded collision-trajectory memory.
+Each fine step retains `max(0, 1-h)` of the previous centered probe residual,
+where `h` is elapsed authored updates. This is an intentional model choice;
+it does not add negative-compression rotation or change restitution.
+Set `contact_history = false` for fresh probes. The source oracle always uses
+fresh probes. See [contact history](contact-history.md) for constants, state,
+lifecycle, qualification and limitations.
 
 ## Rules
 
@@ -37,11 +33,10 @@ See the [contact-skin study](contact-skin-clock.md) and
 - `java_bug_fixes` repairs independently reproduced source defects. An operation
   can need adaptation at small timesteps without being a demonstrated Java bug.
   The removed unsupported fitting, grip-budget and weak-turn policies stay removed.
-- `wheel_rotation` is the explicitly approved handling comparison. Its default
-  retains positive compression and adds transverse free-motion response for
-  negative compression. It is not classified as a proven Java bug fix. The
-  source oracle always uses compression; disabling experimental scaling alone
-  does not disable the selected wheel response.
+- `contact_history` is the explicitly approved collision-history extension.
+  Its state is per car, snapshotted and hashed. It retains the existing free
+  angular law; query-history and rigid wall constraints have distinct prior
+  geometry. It is independent of experimental scaling and Java bug repairs.
 - `scheduled_roughness` selects the existing authored disturbance clock. It
   does not replace source roughness targets or collision rules.
 

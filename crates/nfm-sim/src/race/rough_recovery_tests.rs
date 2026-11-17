@@ -21,24 +21,18 @@ pub(super) fn road() -> Track {
     .unwrap()
 }
 fn landing(hz: u32, roll: f32, speed: f32, random_seed: u64) -> Simulation {
-    landing_with_rotation(
-        hz,
-        roll,
-        speed,
-        random_seed,
-        crate::legacy_physics::WheelRotation::Compression,
-    )
+    landing_with_rotation(hz, roll, speed, random_seed, false)
 }
 fn landing_with_rotation(
     hz: u32,
     roll: f32,
     speed: f32,
     random_seed: u64,
-    rotation: crate::legacy_physics::WheelRotation,
+    rotation: bool,
 ) -> Simulation {
     let definition = RaceDefinition::new(road(), vec![CarDefinition::tornado()], random_seed)
         .unwrap()
-        .with_wheel_rotation(rotation)
+        .with_contact_history(rotation)
         .with_experimental_scaling(true)
         .with_tick_hz(hz)
         .unwrap();
@@ -64,10 +58,7 @@ fn landing_with_rotation(
 #[test]
 #[ignore = "rough landing recovery investigation; prints contact/timer observations"]
 fn report_rough_landing_recovery() {
-    for rotation in [
-        crate::legacy_physics::WheelRotation::Compression,
-        crate::legacy_physics::WheelRotation::CompressionWithStretch,
-    ] {
+    for rotation in [false, true] {
         for hz in [21, 120, 240] {
             for roll in [135.0, 180.0] {
                 for speed in [0.0, 25.0, 50.0] {

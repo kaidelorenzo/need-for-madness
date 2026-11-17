@@ -1,3 +1,19 @@
+# Production contact history (v108 / wire 147)
+
+- [x] Add default-on shared `contact_history` race flag; remove negative compression
+  and the old wheel-response setting without compatibility handling.
+- [x] Store centered trajectory residual per car in integration snapshots, forecasts
+  and digests. Clear it on repair, pose discontinuity or support-layout change.
+- [x] Separate query/rigid wall sidedness; constrain eligible rigid crossings while
+  preserving source surface ownership and traversable half-pipe joins.
+- [x] Report rigid-wall contact to forecast/AI safety rather than only moving the car.
+- [x] Verify runtime state replay/lifecycle, GGRS and all eight fingerprint policies.
+- [ ] Finish the broad workspace and descriptive matrix qualification; compare AI
+  failures against the preceding branch before classifying regressions.
+
+See [the implemented model and constants](contact-history.md). The older sections
+below describe historical experiments rather than current defaults.
+
 # Probe candidate diligence (v107, diagnostics only)
 
 - [x] Compare periodic/gradual/continuous history across walls, finite platform

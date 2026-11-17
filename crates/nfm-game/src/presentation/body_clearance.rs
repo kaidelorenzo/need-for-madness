@@ -223,81 +223,87 @@ mod tests {
         use ggrs::{GameStateCell, GgrsRequest, InputStatus};
         use nfm_sim::rollback::RollbackState;
         let mut reproduced = false;
-        for hz in [60, 120, 240] {
-            for bank in [-60.0, -30.0, 30.0, 60.0] {
-                let definition = RaceDefinition::new(
-                    Track {
-                        trackers: vec![],
-                        ..Track::default()
-                    },
-                    vec![CarDefinition::tornado()],
-                    0,
-                )
-                .unwrap()
-                .with_tick_hz(hz)
-                .unwrap();
-                let sim = Simulation::from_definition(&definition);
-                let mut initial = sim.snapshot();
-                initial.cars[0].body.y = -1800.0;
-                initial.cars[0].body.xy = bank;
-                initial.cars[0].physics.pxy = bank;
-                initial.cars[0].physics.scy.fill(220.0);
-                let mut state = RollbackState::new(sim);
-                let cell = GameStateCell::default();
-                cell.save(0, Some(initial), None);
-                state
-                    .apply(vec![GgrsRequest::LoadGameState { cell, frame: 0 }])
+        for history in [false, true] {
+            for hz in [60, 120, 240] {
+                for bank in [-60.0, -30.0, 30.0, 60.0] {
+                    let definition = RaceDefinition::new(
+                        Track {
+                            trackers: vec![],
+                            ..Track::default()
+                        },
+                        vec![CarDefinition::tornado()],
+                        0,
+                    )
+                    .unwrap()
+                    .with_contact_history(history)
+                    .with_tick_hz(hz)
                     .unwrap();
-                let mut landed = false;
-                for _ in 0..hz * 3 {
-                    let before = state.snapshot();
+                    let sim = Simulation::from_definition(&definition);
+                    let mut initial = sim.snapshot();
+                    initial.cars[0].body.y = -1800.0;
+                    initial.cars[0].body.xy = bank;
+                    initial.cars[0].physics.pxy = bank;
+                    initial.cars[0].physics.scy.fill(220.0);
+                    let mut state = RollbackState::new(sim);
+                    let cell = GameStateCell::default();
+                    cell.save(0, Some(initial), None);
                     state
-                        .apply(vec![GgrsRequest::AdvanceFrame {
-                            inputs: vec![(Input::NEUTRAL, InputStatus::Confirmed)],
-                        }])
+                        .apply(vec![GgrsRequest::LoadGameState { cell, frame: 0 }])
                         .unwrap();
-                    let after = state.snapshot();
-                    let old = &before.cars[0];
-                    let new = &after.cars[0];
-                    landed |= new.physics.wtouch;
-                    if !landed {
-                        continue;
-                    }
-                    for alpha in [0.0, 0.25, 0.5, 0.75, 1.0] {
-                        let physical = Transform::from_translation(
-                            super::super::physical_position(old)
-                                .lerp(super::super::physical_position(new), alpha),
-                        )
-                        .with_rotation(physical_rotation(old).slerp(physical_rotation(new), alpha));
-                        let uncorrected =
-                            Transform::from_translation(interpolated_position(old, new, alpha))
-                                .with_rotation(rotation(old).slerp(rotation(new), alpha));
-                        let rendered = interpolated_transform(old, new, alpha);
-                        let bottom = |pose: Transform| {
-                            new.body
-                                .polygons
-                                .iter()
-                                .flat_map(|p| p.vertices.iter().copied())
-                                .map(|v| pose.transform_point(model_position(v)).y)
-                                .fold(f32::INFINITY, f32::min)
-                        };
-                        let roundoff = 16.0 * f32::EPSILON * (physical.translation.y.abs() + 5.0);
-                        if bottom(physical) >= 0.0 {
-                            reproduced |= bottom(uncorrected) < -roundoff;
-                            assert!(
-                                bottom(rendered) >= -roundoff,
-                                "{hz} Hz bank={bank} alpha={alpha}: {}",
-                                bottom(rendered)
-                            );
+                    let mut landed = false;
+                    for _ in 0..hz * 3 {
+                        let before = state.snapshot();
+                        state
+                            .apply(vec![GgrsRequest::AdvanceFrame {
+                                inputs: vec![(Input::NEUTRAL, InputStatus::Confirmed)],
+                            }])
+                            .unwrap();
+                        let after = state.snapshot();
+                        let old = &before.cars[0];
+                        let new = &after.cars[0];
+                        landed |= new.physics.wtouch;
+                        if !landed {
+                            continue;
                         }
+                        for alpha in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                            let physical = Transform::from_translation(
+                                super::super::physical_position(old)
+                                    .lerp(super::super::physical_position(new), alpha),
+                            )
+                            .with_rotation(
+                                physical_rotation(old).slerp(physical_rotation(new), alpha),
+                            );
+                            let uncorrected =
+                                Transform::from_translation(interpolated_position(old, new, alpha))
+                                    .with_rotation(rotation(old).slerp(rotation(new), alpha));
+                            let rendered = interpolated_transform(old, new, alpha);
+                            let bottom = |pose: Transform| {
+                                new.body
+                                    .polygons
+                                    .iter()
+                                    .flat_map(|p| p.vertices.iter().copied())
+                                    .map(|v| pose.transform_point(model_position(v)).y)
+                                    .fold(f32::INFINITY, f32::min)
+                            };
+                            let roundoff =
+                                16.0 * f32::EPSILON * (physical.translation.y.abs() + 5.0);
+                            if bottom(physical) >= 0.0 {
+                                reproduced |= bottom(uncorrected) < -roundoff;
+                                assert!(
+                                    bottom(rendered) >= -roundoff,
+                                    "{hz} Hz bank={bank} alpha={alpha}: {}",
+                                    bottom(rendered)
+                                );
+                            }
+                        }
+                        assert_eq!(
+                            state.snapshot(),
+                            after,
+                            "display correction cannot change simulation state"
+                        );
                     }
-                    assert_eq!(
-                        state.snapshot(),
-                        after,
-                        "display correction cannot change simulation state"
-                    );
+                    assert!(landed);
                 }
-                assert!(landed);
             }
         }
         assert!(

@@ -9,21 +9,63 @@ struct Face {
     sign: f32,
     boundary: f32,
     tracker: usize,
+    eligible: u8,
 }
 
 pub(super) struct WallStep {
     previous: [[f32; 4]; 3],
+    rigid_previous: [[f32; 4]; 3],
+    retained_query: bool,
     incoming: [[f32; 4]; 2],
     contacts: Vec<Face>,
+    candidates: Vec<Face>,
 }
 
 impl WallStep {
     pub fn new(previous: [[f32; 4]; 3]) -> Self {
         Self {
             previous,
+            rigid_previous: previous,
+            retained_query: false,
             incoming: [[0.0; 4]; 2],
             contacts: Vec::new(),
+            candidates: Vec::new(),
         }
+    }
+    /// A query outside a tracker's box can hide a later rigid-body crossing.
+    /// The movement pass supplies its existing surface/ownership eligibility.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "Source tracker coordinates use f32 geometry"
+    )]
+    pub fn consider_rigid_face(&mut self, tracker: usize, t: &Tracker, eligible: u8) {
+        if !self.retained_query || eligible == 0 {
+            return;
+        }
+        for (z_axis, angle, center, radius) in
+            [(false, t.xy, t.x, t.radx), (true, t.zy, t.z, t.radz)]
+        {
+            if angle.abs() != 90 {
+                continue;
+            }
+            let sign = if angle < 0 { -1.0 } else { 1.0 };
+            self.candidates.push(Face {
+                tracker,
+                z_axis,
+                sign,
+                boundary: center as f32 - sign * radius as f32,
+                eligible,
+            });
+        }
+    }
+    /// Query trajectories can retain deformation, while the final chassis
+    /// constraint must use the rigid body's own prior sidedness.
+    pub fn with_query_previous(mut self, previous: Option<[[f32; 4]; 3]>) -> Self {
+        if let Some(previous) = previous {
+            self.previous = previous;
+            self.retained_query = true;
+        }
+        self
     }
 
     /// Capture momentum before this update's tyre/drive velocity correction.
@@ -58,7 +100,13 @@ impl WallStep {
         let sign = if angle < 0 { -1.0 } else { 1.0 };
         let boundary = center as f32 - sign * radius as f32;
         let previous = self.previous[if z_axis { 2 } else { 0 }][k];
-        if sign * (previous - boundary) > 0.0 || sign * (positions[k] - boundary) <= 0.0 {
+        let rigid_previous = self.rigid_previous[if z_axis { 2 } else { 0 }][k];
+        // Retained deformation must not make a rigid front-side contact look
+        // like an open back-face arrival. Both representations must be behind
+        // the face before we reject its sidedness.
+        if (sign * (previous - boundary) > 0.0 && sign * (rigid_previous - boundary) > 0.0)
+            || sign * (positions[k] - boundary) <= 0.0
+        {
             return false;
         }
         // Translate the complete patch, retaining relative wheel geometry.
@@ -77,6 +125,7 @@ impl WallStep {
                 sign,
                 boundary,
                 tracker,
+                eligible: 0b1111,
             });
         }
         true
@@ -96,19 +145,20 @@ impl WallStep {
         pitch: f32,
         roll: f32,
         trackers: &[Tracker],
-    ) {
+    ) -> bool {
         let orientation = chassis::Orientation {
             heading: body.xz,
             roll,
             pitch,
         };
-        for face in &self.contacts {
+        let mut contact = false;
+        let mut constrain_face = |face: Face| {
             let t = &trackers[face.tracker];
             let points =
                 chassis::wheel_points(body.geometry, grat, orientation, [body.x, body.y, body.z]);
             let axis = if face.z_axis { 2 } else { 0 };
             let mut correction = 0.0_f32;
-            for (k, previous) in self.previous[axis].iter().copied().enumerate() {
+            for (k, previous) in self.rigid_previous[axis].iter().copied().enumerate() {
                 let transverse = if face.z_axis {
                     points[0][k]
                 } else {
@@ -116,7 +166,8 @@ impl WallStep {
                 };
                 let center = if face.z_axis { t.x } else { t.z };
                 let radius = if face.z_axis { t.radx } else { t.radz };
-                if face.sign * (previous - face.boundary) <= 0.0
+                if face.eligible & (1 << k) != 0
+                    && face.sign * (previous - face.boundary) <= 0.0
                     && (transverse - center as f32).abs() < radius as f32
                     && (points[1][k] - t.y as f32).abs() < t.rady as f32
                 {
@@ -128,7 +179,24 @@ impl WallStep {
             } else {
                 body.x -= face.sign * correction;
             }
+            contact |= correction > 0.0 && !t.notwall;
+        };
+        for face in &self.contacts {
+            constrain_face(*face);
         }
+        // A carried query can remain outside while rigid reconstruction crosses
+        // a finite face. The chassis needs its own swept sidedness constraint;
+        // no query impact or reflected velocity is fabricated here.
+        for face in &self.candidates {
+            if !self
+                .contacts
+                .iter()
+                .any(|f| f.tracker == face.tracker && f.z_axis == face.z_axis)
+            {
+                constrain_face(*face);
+            }
+        }
+        contact
     }
 }
 

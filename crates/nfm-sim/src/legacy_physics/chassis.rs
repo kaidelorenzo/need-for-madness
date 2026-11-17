@@ -197,7 +197,6 @@ pub(super) fn horizontal_contact(height: f32, surface: f32) -> bool {
 
 #[derive(Clone, Copy)]
 pub(super) struct AlignmentFrame {
-    pub wheel_rotation: super::WheelRotation,
     pub orientation: Orientation,
     /// Map source candidates onto physical pitch/roll, including inverted poses.
     pub signs: [f32; 2],
@@ -288,10 +287,9 @@ pub(super) fn physical_axes(orientation: Orientation) -> [[f64; 3]; 2] {
 /// squared-shortening units; do not fit a replacement support orientation.
 /// The impact branch retains its velocity guard, weak response, pair selection
 /// and existing geometric-direction policy. Magnitude and its shortening gate
-/// share the same scalar clock; direction stays geometric. Optional tension uses
-/// the reciprocal-length continuation of that curve, then the same clock and
-/// existing transverse/contact admissibility limit. Compression is unchanged.
-/// See docs/grapefruit-playtest.md and docs/stretch-response.md.
+/// share the same scalar clock; direction stays geometric. No negative-strain
+/// angular extension is present. Collision history is a separate query operator.
+/// See docs/grapefruit-playtest.md and docs/contact-history.md.
 #[allow(
     clippy::float_cmp,
     reason = "Source velocity guard and exact identity when projection changes no edge"
@@ -351,30 +349,10 @@ pub(super) fn experimental_alignment(
         {
             sign = c.direction.signum() as f32 * frame.signs[axis];
         }
+        #[cfg(test)]
         let combined_shortening = contact.as_ref().map_or(free_shortening, |c| c.shortening);
         let source = magnitude * sign;
-        let stretch_enabled = frame.wheel_rotation == super::WheelRotation::CompressionWithStretch;
-        #[cfg(test)]
-        let stretch_enabled = stretch_enabled
-            && super::contact_trace::simple_stretch::pair_allowed(
-                vertical_velocity[i],
-                vertical_velocity[j],
-            );
-        let applied = if stretch_enabled {
-            let edge = |points: [[f32; 4]; 3]| points.map(|p| f64::from(p[j]) - f64::from(p[i]));
-            let allowed = super::wheel_rotation::transverse_limit(
-                source,
-                combined_shortening,
-                edge(frame.start),
-                edge(free),
-                edge(corrected),
-                axes[axis],
-                frame.signs[axis],
-            );
-            super::wheel_rotation::stretch_response(source, combined_shortening, elapsed, allowed)
-        } else {
-            source
-        };
+        let applied = source;
         #[cfg(test)]
         super::contact_trace::record_alignment(super::contact_trace::AlignmentSample {
             axis,
@@ -386,7 +364,6 @@ pub(super) fn experimental_alignment(
             motion: (contact_change - h * contact.as_ref().map_or(0.0, |c| c.geometric_rate))
                 .to_degrees()
                 * f64::from(sign * frame.signs[axis]),
-            stretch: f64::from((applied - source) * frame.signs[axis]),
             applied: f64::from(applied * frame.signs[axis]),
             free_shortening,
             combined_shortening,
@@ -538,10 +515,10 @@ pub(super) fn source_alignment(
     strongest_candidates(source_candidates(geometry, vertical_velocity, points))
 }
 
-/// Source candidates with independently enabled direction repair and stretching.
+/// Source candidates with independently enabled contact-direction repair.
 /// The direction repair turns shortening contacts toward the projected edge;
 /// its source fixture shows a rear pair projected up while channel order turns
-/// it down. The optional stretch response handles only negative shortening.
+/// it down. Negative shortening retains the original weak response.
 /// Native source magnitudes, equality guard and pair selection remain intact
 /// when the alternative response is disabled.
 pub(super) fn corrected_source_alignment(
@@ -570,33 +547,6 @@ pub(super) fn corrected_source_alignment(
             if direction != 0.0 {
                 *candidate = candidate.abs() * direction.signum() as f32 * frame.signs[axis];
             }
-        }
-        let stretch_enabled = frame.wheel_rotation == super::WheelRotation::CompressionWithStretch;
-        #[cfg(test)]
-        let stretch_enabled = stretch_enabled
-            && super::contact_trace::simple_stretch::pair_allowed(
-                vertical_velocity[i],
-                vertical_velocity[j],
-            );
-        if stretch_enabled && candidate.abs() > 0.0 {
-            let key = if axis == 0 {
-                geometry.keyz
-            } else {
-                geometry.keyx
-            };
-            let rest = f64::from(key[i].abs() + key[j].abs());
-            let shortening = 1.0 - squared(corrected_edge) / (rest * rest);
-            let allowed = super::wheel_rotation::transverse_limit(
-                *candidate,
-                shortening,
-                edge(frame.start),
-                free_edge,
-                corrected_edge,
-                axes[axis],
-                frame.signs[axis],
-            );
-            *candidate =
-                super::wheel_rotation::stretch_response(*candidate, shortening, 1.0, allowed);
         }
     }
     strongest_candidates(candidates)
@@ -878,7 +828,6 @@ mod tests {
             start: free,
             geometric: projected,
             java_bug_fixes: true,
-            wheel_rotation: crate::legacy_physics::WheelRotation::Compression,
         };
         let reference = experimental_alignment(
             geometry,
@@ -946,7 +895,6 @@ mod tests {
                     start: free,
                     geometric: projected,
                     java_bug_fixes: true,
-                    wheel_rotation: crate::legacy_physics::WheelRotation::Compression,
                 },
             );
             assert!(
@@ -1023,7 +971,6 @@ mod policy_tests {
                 start,
                 geometric: start,
                 java_bug_fixes: false,
-                wheel_rotation: crate::legacy_physics::WheelRotation::Compression,
             },
         )
     }

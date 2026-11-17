@@ -19,7 +19,7 @@ fn simulation(case: &matrix_metrics::Case, hz: u32, experimental: bool) -> Simul
         .unwrap()
         // These saved strain/minimum-turn and native-alarm controls measure
         // the compression baseline, independently of the playtest default.
-        .with_wheel_rotation(crate::legacy_physics::WheelRotation::Compression)
+        .with_contact_history(false)
         .with_experimental_scaling(experimental)
         .with_java_bug_fixes(true);
     let mut sim = Simulation::from_definition(&definition);

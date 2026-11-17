@@ -1,6 +1,6 @@
 //! Boundary qualification of diagnostic probe history; no production policy.
 use super::*;
-use crate::legacy_physics::{WheelRotation, contact_trace};
+use crate::legacy_physics::contact_trace;
 use contact_trace::probe_history::{self, Policy, Transport};
 use std::fmt::Write;
 
@@ -66,7 +66,7 @@ impl Scene {
             .unwrap()
             .with_tick_hz(hz)
             .unwrap()
-            .with_wheel_rotation(WheelRotation::Compression);
+            .with_contact_history(false);
         if matches!(self, Self::SteerRamp | Self::TrickRamp) {
             return approach_state(&definition, 282.0, 0.0, 0.0, 8.0);
         }

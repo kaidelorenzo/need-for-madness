@@ -5,10 +5,10 @@ mod chassis;
 mod collision;
 #[cfg(test)]
 pub(crate) mod collision_trace;
+mod contact_history;
 mod damage;
 mod impacts;
-mod wheel_rotation;
-pub use wheel_rotation::WheelRotation;
+
 mod movement;
 mod random;
 mod rates;
@@ -86,6 +86,7 @@ pub(crate) fn repair_vehicle(
     dynamics.cntdest = 0;
     dynamics.dest = false;
     integration.destruction_time = 0.0;
+    integration.contact_history = None;
     body.polygons = pristine.clone();
 }
 

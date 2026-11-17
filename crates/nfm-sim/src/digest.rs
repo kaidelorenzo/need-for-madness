@@ -190,6 +190,13 @@ fn digest_race(d: &mut Digest, race: &crate::race::RaceState) {
 }
 
 pub(crate) fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integration) {
+    d.flag(integration.contact_history.is_some());
+    if let Some(history) = &integration.contact_history {
+        for value in history.residual.into_iter().flatten().chain(history.pose) {
+            d.float(value);
+        }
+        d.i32(history.support_offset);
+    }
     d.float(integration.ground_contact_time);
     d.flag(integration.grip_heading_sampled);
     d.u64(integration.roughness_phase.to_bits());

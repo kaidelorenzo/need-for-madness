@@ -17,6 +17,7 @@ fn authored_tracks_have_no_abrupt_motion_under_throttle() {
                         cars: vec![model.into()],
                         tick_hz: hz,
                         experimental_scaling,
+                        contact_history: experimental_scaling,
                         seed: 0,
                         ..Default::default()
                     }

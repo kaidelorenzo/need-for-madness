@@ -256,6 +256,10 @@ fn apply_stage_effects(track: &mut Track, stage: &str) {
 /// Selection before joining. One car name repeats across the roster; a list specifies every slot.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent synchronized physics options, not mutually exclusive states"
+)]
 pub struct RaceOptions {
     /// Optional roster-ordered starting positions; empty uses the stage grid.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -282,8 +286,8 @@ pub struct RaceOptions {
     pub ai_planning_interval_ticks: Option<u16>,
     /// Shared timestep adaptations; enabled by default, independently of Java bug fixes.
     pub experimental_scaling: bool,
-    /// Wheel-pair response; negative-compression handling defaults on, independent of Java repairs.
-    pub wheel_rotation: nfm_sim::legacy_physics::WheelRotation,
+    /// Bounded collision-trajectory history; enabled by default, independent of Java repairs.
+    pub contact_history: bool,
     /// Whole roughness bursts at the authored cadence; enabled by default.
     pub scheduled_roughness: bool,
     /// Source behavior repairs, including candidates; see docs/physics-options.md.
@@ -312,7 +316,7 @@ impl Default for RaceOptions {
             tick_hz: nfm_sim::race::TICK_HZ,
             ai_planning_interval_ticks: None,
             experimental_scaling: true,
-            wheel_rotation: nfm_sim::legacy_physics::WheelRotation::default(),
+            contact_history: true,
             scheduled_roughness: true,
             java_bug_fixes: true,
             laps: None,
@@ -458,7 +462,7 @@ impl RaceOptions {
                 .with_tick_hz(self.tick_hz)?
                 .with_ai_planning_interval(self.ai_planning_interval_ticks)?
                 .with_experimental_scaling(self.experimental_scaling)
-                .with_wheel_rotation(self.wheel_rotation)
+                .with_contact_history(self.contact_history)
                 .with_scheduled_roughness(self.scheduled_roughness)
                 .with_java_bug_fixes(self.java_bug_fixes)
                 .with_bots(usize::from(self.bots))?

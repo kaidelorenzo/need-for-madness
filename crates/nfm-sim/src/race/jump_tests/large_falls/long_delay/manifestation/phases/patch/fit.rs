@@ -127,7 +127,7 @@ fn platform_pass(
         .unwrap()
         .with_tick_hz(hz)
         .unwrap()
-        .with_wheel_rotation(WheelRotation::Compression);
+        .with_contact_history(false);
     let mut start = Simulation::from_definition(&blank).snapshot();
     let car = &mut start.cars[0];
     car.body.x = 0.0;
@@ -181,7 +181,7 @@ fn platform_pass(
     .unwrap()
     .with_tick_hz(hz)
     .unwrap()
-    .with_wheel_rotation(WheelRotation::Compression);
+    .with_contact_history(false);
     let mut sim = Simulation::from_definition(&definition);
     sim.restore(&start);
     for _ in 0..hz {

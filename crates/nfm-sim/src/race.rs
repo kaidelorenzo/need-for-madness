@@ -388,7 +388,7 @@ impl Simulation {
     pub fn from_definition(definition: &crate::definition::RaceDefinition) -> Self {
         let options = crate::legacy_physics::PhysicsOptions {
             experimental_scaling: definition.experimental_scaling(),
-            wheel_rotation: definition.wheel_rotation(),
+            contact_history: definition.contact_history(),
             scheduled_roughness: definition.scheduled_roughness(),
             java_bug_fixes: definition.java_bug_fixes(),
         };
@@ -675,7 +675,7 @@ impl Simulation {
             .resource::<crate::legacy_physics::PhysicsOptions>();
         crate::legacy_physics::Step::at(self.world.resource::<TickRate>().0)
             .with_experimental_scaling(physics.experimental_scaling)
-            .with_wheel_rotation(physics.wheel_rotation)
+            .with_contact_history(physics.contact_history)
             .with_scheduled_roughness(physics.scheduled_roughness)
             .with_java_bug_fixes(physics.java_bug_fixes)
     }
@@ -939,6 +939,8 @@ fn grid_position(track: &Track, id: usize) -> crate::stage::GridPosition {
 
 #[cfg(test)]
 mod ai_repair_tests;
+#[cfg(test)]
+mod contact_history_tests;
 #[cfg(test)]
 mod continuous_tests;
 #[cfg(all(test, feature = "legacy-oracle"))]

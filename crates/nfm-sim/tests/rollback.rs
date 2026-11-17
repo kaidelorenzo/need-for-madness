@@ -81,22 +81,25 @@ fn complete_a_race_without_a_renderer() {
 }
 #[test]
 fn canonical_replay_fingerprint() {
-    // Pin all policy combinations. v91 removes pending landing channels; v85
-    // includes deterministic lap timing; v84
-    // removed the unsupported saved grip budget. Java phase fixtures retain
-    // independent source-motion parity; these pin current snapshot encoding.
+    // v108 hashes per-car collision history. Pin all eight option combinations;
+    // independent Java phase fixtures qualify the source motion separately.
     let mut actual = Vec::new();
     let mut expected_digests = Vec::new();
-    for (experimental_scaling, java_bug_fixes, expected) in [
-        (false, false, 8_389_985_232_661_898_089),
-        (false, true, 16_280_824_741_884_314_762),
-        (true, false, 9_919_987_561_352_841_183),
-        (true, true, 14_468_181_408_138_853_255),
+    for (experimental_scaling, java_bug_fixes, contact_history, expected) in [
+        (false, false, false, 6_464_641_082_171_798_425),
+        (false, false, true, 9_895_492_902_556_184_054),
+        (false, true, false, 13_238_042_437_379_541_236),
+        (false, true, true, 14_213_732_758_579_560_646),
+        (true, false, false, 3_188_973_278_089_288_879),
+        (true, false, true, 5_636_620_705_807_567_013),
+        (true, true, false, 5_495_308_630_672_441_393),
+        (true, true, true, 336_843_658_049_340_840),
     ] {
         let definition =
             nfm_sim::definition::RaceDefinition::practice(nfm_sim::roster::PlayerCount::default())
                 .with_experimental_scaling(experimental_scaling)
                 .with_scheduled_roughness(false)
+                .with_contact_history(contact_history)
                 .with_java_bug_fixes(java_bug_fixes)
                 .with_tick_hz(120)
                 .unwrap();
@@ -196,13 +199,13 @@ fn experimental_scaling_replays_every_tick_and_is_distinct_from_baseline() {
 
 #[test]
 fn wheel_pair_motion_replays_every_tick_at_each_rate() {
-    use nfm_sim::{definition::RaceDefinition, legacy_physics::WheelRotation, roster::PlayerCount};
+    use nfm_sim::{definition::RaceDefinition, roster::PlayerCount};
     for hz in [21, 120, 240] {
         let base = RaceDefinition::practice(PlayerCount::new(2).unwrap())
             .with_tick_hz(hz)
             .unwrap();
-        assert_eq!(base.wheel_rotation(), WheelRotation::CompressionWithStretch);
-        let comparison = base.clone().with_wheel_rotation(WheelRotation::Compression);
+        assert!(base.contact_history());
+        let comparison = base.clone().with_contact_history(false);
         assert_ne!(base.fingerprint(), comparison.fingerprint());
         let definition = base;
         let mut reference = Simulation::from_definition(&definition);

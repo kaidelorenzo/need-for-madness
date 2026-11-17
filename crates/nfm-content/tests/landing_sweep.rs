@@ -92,6 +92,8 @@ fn falling(car: &Arc<CarDefinition>, case: Landing) -> RollbackState {
     let definition = RaceDefinition::new(flat_track(), vec![car.clone()], 0)
         .unwrap()
         .with_experimental_scaling(case.experimental_scaling)
+        // Ordinary-port controls use fresh probes; modern controls qualify the default.
+        .with_contact_history(case.experimental_scaling)
         .with_java_bug_fixes(true)
         .with_tick_hz(case.hz)
         .unwrap();

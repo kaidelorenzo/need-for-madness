@@ -98,10 +98,7 @@ fn a_cancelled_pending_descent_has_the_same_residual_without_current_surface_res
     {
         let base = MODES[4];
         let (start, k) = saved_cancellation(case, base);
-        for rotation in [
-            WheelRotation::Compression,
-            WheelRotation::CompressionWithStretch,
-        ] {
+        for rotation in [false, true] {
             let mode = Mode { rotation, ..base };
             let near = observe(case, mode, &start, 0.0);
             let far = observe(case, mode, &start, 4096.0);
@@ -121,7 +118,7 @@ fn a_cancelled_pending_descent_has_the_same_residual_without_current_surface_res
                 }
                 assert!(a[axis].into_iter().sum::<f64>().abs() <= 4.0 * epsilon);
             }
-            if rotation == WheelRotation::Compression {
+            if !rotation {
                 for s in [&near, &far] {
                     assert!(phase(s, "free").points[1][k] > phase(s, "probe_start").points[1][k]);
                     assert!(inverse(s).points[1][k] < phase(s, "probe_start").points[1][k]);
@@ -143,10 +140,7 @@ fn report_reconstruction_residual_scope() {
     {
         let base = MODES[4];
         let (start, k) = saved_cancellation(case, base);
-        for rotation in [
-            WheelRotation::Compression,
-            WheelRotation::CompressionWithStretch,
-        ] {
+        for rotation in [false, true] {
             for translation in [0.0, 4096.0] {
                 let samples = observe(case, Mode { rotation, ..base }, &start, translation);
                 let begin = phase(&samples, "probe_start");
@@ -193,7 +187,7 @@ fn contact_pass_continuation(
     start: &Snapshot,
 ) -> (Vec<Observation>, usize, usize) {
     let shared = Mode {
-        rotation: WheelRotation::CompressionWithStretch,
+        rotation: true,
         ..base
     };
     let mut free =
@@ -206,7 +200,7 @@ fn contact_pass_continuation(
         case,
     );
     let mut saved = start.clone();
-    let mut observations = vec![observation(start, [0.0; 2])];
+    let mut observations = vec![observation(start)];
     let (mut accepted, mut excluded) = (0, 0);
     for _ in start.frame..base.frames() {
         free.restore(&saved);
@@ -243,7 +237,7 @@ fn contact_pass_continuation(
             saved = free.snapshot();
             excluded += 1;
         }
-        observations.push(observation(&saved, [0.0; 2]));
+        observations.push(observation(&saved));
     }
     (observations, accepted, excluded)
 }
@@ -295,7 +289,7 @@ fn report_current_contact_pass_residual_ablation() {
             let first = source.iter().position(|s| s.contact).unwrap();
             let start = &states[first - 1];
             let shared = Mode {
-                rotation: WheelRotation::CompressionWithStretch,
+                rotation: true,
                 ..base
             };
             let mut sim = rotation::simulation_with_rotation(

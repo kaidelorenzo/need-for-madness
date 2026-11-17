@@ -179,7 +179,6 @@ fn authored_unit_contact_composition_retains_the_virtual_source_response() {
                     start: initial,
                     geometric: initial,
                     java_bug_fixes: true,
-                    wheel_rotation: crate::legacy_physics::WheelRotation::Compression,
                 },
             );
             assert!((source.1 - modern.1).abs() < 1.001);
@@ -245,7 +244,6 @@ fn contact_motion_and_existing_overlap_share_the_squared_shortening_clock() {
                                 start,
                                 geometric,
                                 java_bug_fixes: true,
-                                wheel_rotation: crate::legacy_physics::WheelRotation::Compression,
                             },
                         );
                         let h = f64::from(elapsed);
@@ -352,7 +350,6 @@ fn contact_turn_is_directed_from_the_current_body_not_the_deformed_free_edge() {
             start,
             geometric: start,
             java_bug_fixes: true,
-            wheel_rotation: crate::legacy_physics::WheelRotation::Compression,
         },
     );
     let expected = -(73.0_f64.sqrt() / 10.0).acos().to_degrees();
@@ -406,7 +403,6 @@ fn mixed_constraint_pair(elapsed: f32) -> (Geometry, [[f32; 4]; 3], [[f32; 4]; 3
         start,
         geometric: project(start),
         java_bug_fixes: true,
-        wheel_rotation: crate::legacy_physics::WheelRotation::Compression,
     };
     (geometry, free, corrected, frame)
 }

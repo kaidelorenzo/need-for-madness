@@ -28,7 +28,7 @@ fn portable_settings_preserve_all_race_choices_and_content_hash() {
         ambush_spots: Some(vec![[100, 0, 200]]),
         tick_hz: 120,
         experimental_scaling: true,
-        wheel_rotation: nfm_sim::legacy_physics::WheelRotation::CompressionWithStretch,
+        contact_history: true,
         scheduled_roughness: true,
         java_bug_fixes: true,
         seed: u64::MAX,
@@ -462,38 +462,30 @@ fn remote_car_sidecars_are_validated_after_their_hash_is_verified() {
 }
 
 #[test]
-fn wheel_rotation_is_explicit_portable_and_content_addressed() {
-    use nfm_sim::legacy_physics::WheelRotation;
+fn contact_history_is_explicit_portable_and_content_addressed() {
     let default: RaceOptions = toml::from_str("").unwrap();
-    assert_eq!(
-        default.wheel_rotation,
-        WheelRotation::CompressionWithStretch
-    );
-    assert_eq!(
+    assert!(default.contact_history);
+    assert!(
         default
             .load(PlayerCount::new(1).unwrap())
             .unwrap()
-            .wheel_rotation(),
-        WheelRotation::CompressionWithStretch,
+            .contact_history(),
     );
     let mut hashes = std::collections::HashSet::new();
-    for choice in [
-        WheelRotation::Compression,
-        WheelRotation::CompressionWithStretch,
-    ] {
+    for choice in [false, true] {
         let options = RaceOptions {
-            wheel_rotation: choice,
+            contact_history: choice,
             ..RaceOptions::default()
         };
         let restored: RaceOptions = toml::from_str(&toml::to_string(&options).unwrap()).unwrap();
         assert_eq!(restored, options);
         let definition = restored.load(PlayerCount::new(1).unwrap()).unwrap();
-        assert_eq!(definition.wheel_rotation(), choice);
+        assert_eq!(definition.contact_history(), choice);
         assert!(hashes.insert(definition.fingerprint()));
     }
 }
 
 #[test]
-fn removed_motion_rotation_model_remains_unsupported() {
-    assert!(toml::from_str::<RaceOptions>("wheel_rotation = \"motion\"").is_err());
+fn removed_rotation_options_are_not_accepted() {
+    assert!(toml::from_str::<RaceOptions>("wheel_rotation = \"compression\"").is_err());
 }

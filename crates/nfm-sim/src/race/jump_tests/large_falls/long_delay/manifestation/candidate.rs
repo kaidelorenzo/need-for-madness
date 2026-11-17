@@ -11,11 +11,7 @@ fn report_mixed_pair_turn_candidate() {
         for mode in [MODES[0], MODES[3], MODES[4]] {
             for enabled in [false, true] {
                 let mode = Mode {
-                    rotation: if enabled {
-                        WheelRotation::CompressionWithStretch
-                    } else {
-                        WheelRotation::Compression
-                    },
+                    rotation: enabled,
                     ..mode
                 };
                 let mut previous: Option<(f32, f32)> = None;
@@ -64,19 +60,6 @@ fn report_mixed_pair_candidate_grid() {
     candidate_grid("nfm-mixed-pair-candidate-grid.csv");
 }
 
-#[test]
-#[ignore = "the same complete grid with minimal mirrored and reciprocal curves"]
-fn report_simple_stretch_grid() {
-    use contact_trace::simple_stretch::{Curve, with_curve};
-    candidate_grid("nfm-current-stretch-grid.csv");
-    with_curve(Curve::Mirrored, || {
-        candidate_grid("nfm-simple-stretch-grid.csv");
-    });
-    with_curve(Curve::Reciprocal, || {
-        candidate_grid("nfm-simple-reciprocal-grid.csv");
-    });
-}
-
 fn candidate_grid(output: &str) {
     candidate_grid_with_history(output, None, false);
 }
@@ -100,11 +83,7 @@ fn candidate_grid_with_history(
                     continue;
                 }
                 let mode = Mode {
-                    rotation: if enabled {
-                        WheelRotation::CompressionWithStretch
-                    } else {
-                        WheelRotation::Compression
-                    },
+                    rotation: enabled,
                     ..mode
                 };
                 let mut trace = motion::MotionTrace::new(mode.hz);
@@ -158,9 +137,9 @@ fn candidate_grid_with_history(
     fs::write(std::env::temp_dir().join(output), csv).unwrap();
 }
 
-fn with_motion(mode: Mode) -> Mode {
+fn with_history(mode: Mode) -> Mode {
     Mode {
-        rotation: WheelRotation::CompressionWithStretch,
+        rotation: true,
         ..mode
     }
 }
@@ -176,7 +155,7 @@ fn recorded_fast_landings_finish_the_initial_response_without_the_late_second_re
             baseline.reversals > 1,
             "{name} must reproduce the split response"
         );
-        let mode = with_motion(MODES[4]);
+        let mode = with_history(MODES[4]);
         let mut trace = motion::MotionTrace::new(mode.hz);
         let improved = run_snapshots(case, mode, |snapshot, _| {
             trace
@@ -223,7 +202,7 @@ fn recorded_fast_landings_finish_the_initial_response_without_the_late_second_re
 }
 
 #[test]
-fn symmetric_flat_landings_retain_every_state_bit_at_low_and_high_rates() {
+fn symmetric_flat_landings_do_not_create_tilt_or_split_channels() {
     for hz in [21, 120, 240] {
         for descent in [30.0, 125.0, 220.0] {
             for gap in [1.0, 75.0, 2000.0] {
@@ -237,16 +216,23 @@ fn symmetric_flat_landings_retain_every_state_bit_at_low_and_high_rates() {
                     buttons: 0,
                 };
                 let mode = Mode { hz, ..MODES[4] };
-                let collect = |mode| {
-                    let mut digests = Vec::new();
-                    run_snapshots(case, mode, |snapshot, _| digests.push(snapshot.digest()));
-                    digests
-                };
-                assert_eq!(
-                    collect(mode),
-                    collect(with_motion(mode)),
-                    "symmetric descent stays on the source response"
-                );
+                for mode in [mode, with_history(mode)] {
+                    run_snapshots(case, mode, |snapshot, _| {
+                        let car = &snapshot.cars[0];
+                        assert_eq!(
+                            [car.physics.pxy, car.physics.pzy],
+                            [0.0; 2],
+                            "symmetric contact must not create tilt"
+                        );
+                        assert!(
+                            car.physics
+                                .scy
+                                .windows(2)
+                                .all(|p| p[0].to_bits() == p[1].to_bits()),
+                            "symmetric contact must not split channels"
+                        );
+                    });
+                }
             }
         }
     }
@@ -283,7 +269,7 @@ fn report_mixed_pair_pose_matrix() {
                 };
                 for mode in [MODES[3], MODES[4]] {
                     for enabled in [false, true] {
-                        let mode = if enabled { with_motion(mode) } else { mode };
+                        let mode = if enabled { with_history(mode) } else { mode };
                         let mut trace = motion::MotionTrace::new(mode.hz);
                         let mut alarm = false;
                         let stats = run_snapshots(case, mode, |snapshot, _| {
@@ -317,10 +303,7 @@ fn report_motion_landing_trajectories() {
     );
     for (name, case) in selected() {
         for mode in [MODES[3], MODES[4]] {
-            for choice in [
-                WheelRotation::Compression,
-                WheelRotation::CompressionWithStretch,
-            ] {
+            for choice in [false, true] {
                 let mode = Mode {
                     rotation: choice,
                     ..mode
@@ -357,7 +340,7 @@ fn restoring_motion_rotation_replays_each_state_before_and_after_contact() {
             .find(|(name, _)| *name == "high2000")
             .unwrap()
             .1;
-        let mode = with_motion(Mode { hz, ..MODES[4] });
+        let mode = with_history(Mode { hz, ..MODES[4] });
         let mut simulation =
             rotation::simulation_with_rotation(hz, mode.fixes, mode.scaling, mode.rotation, case);
         let mut states = vec![simulation.snapshot()];
@@ -387,13 +370,8 @@ fn report_matched_touchdown_rotation() {
     );
     for (name, case) in selected() {
         for mode in [MODES[3], MODES[4]] {
-            let mut source = rotation::simulation_with_rotation(
-                mode.hz,
-                mode.fixes,
-                mode.scaling,
-                WheelRotation::Compression,
-                case,
-            );
+            let mut source =
+                rotation::simulation_with_rotation(mode.hz, mode.fixes, mode.scaling, false, case);
             let mut before = source.snapshot();
             loop {
                 advance(&mut source, mode);
@@ -404,10 +382,7 @@ fn report_matched_touchdown_rotation() {
                 assert!(state.frame < mode.frames(), "must reach the first contact");
                 before = state;
             }
-            for rotation in [
-                WheelRotation::Compression,
-                WheelRotation::CompressionWithStretch,
-            ] {
+            for rotation in [false, true] {
                 let choice = Mode { rotation, ..mode };
                 let mut sim = rotation::simulation_with_rotation(
                     mode.hz,
@@ -437,33 +412,6 @@ fn report_matched_touchdown_rotation() {
         csv,
     )
     .unwrap();
-}
-
-#[test]
-#[ignore = "broader current-response checks at reduced strengths; no gain is selected by this report"]
-fn report_stretch_strength_grid() {
-    use contact_trace::simple_stretch;
-    for (strength, output) in [
-        (0.125, "nfm-stretch-eighth-grid.csv"),
-        (0.25, "nfm-stretch-quarter-grid.csv"),
-        (0.5, "nfm-stretch-half-grid.csv"),
-    ] {
-        simple_stretch::with_strength(strength, || candidate_grid(output));
-    }
-}
-
-#[test]
-#[ignore = "current response at full and quarter strength, restricted to opposing outgoing pairs"]
-fn report_opposing_stretch_grid() {
-    use contact_trace::simple_stretch;
-    simple_stretch::with_opposing_pairs(|| {
-        for (strength, output) in [
-            (0.25, "nfm-opposing-quarter-grid.csv"),
-            (1.0, "nfm-opposing-full-grid.csv"),
-        ] {
-            simple_stretch::with_strength(strength, || candidate_grid(output));
-        }
-    });
 }
 
 #[test]

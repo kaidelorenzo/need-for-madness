@@ -85,6 +85,43 @@ fn experimental_slope_contacts_do_not_hide_solid_dirt_ramp_sides() {
 }
 
 #[test]
+#[ignore = "rigid/query geometry at the retained-history small dirt-ramp side encounter"]
+fn report_contact_history_side_geometry() {
+    use crate::legacy_physics::contact_trace;
+    let mut sim = approaching(ramp("sofframp"), -1, 120, true);
+    let mut csv = String::from("tick,stage,roll,pitch,x,y,z,point_x,point_y,point_z\n");
+    for tick in 0..26 {
+        let phases = contact_trace::capture(|| sim.step([Input::from_bits(Input::UP).unwrap()]));
+        if tick < 22 {
+            continue;
+        }
+        for phase in phases {
+            for k in 0..4 {
+                writeln!(
+                    csv,
+                    "{tick},{},{},{},{},{},{},{},{},{}",
+                    phase.stage,
+                    phase.pose[0],
+                    phase.pose[1],
+                    phase.origin[0],
+                    phase.origin[1],
+                    phase.origin[2],
+                    phase.points[0][k],
+                    phase.points[1][k],
+                    phase.points[2][k]
+                )
+                .unwrap();
+            }
+        }
+    }
+    std::fs::write(
+        std::env::temp_dir().join("nfm-contact-history-side-geometry.csv"),
+        csv,
+    )
+    .unwrap();
+}
+
+#[test]
 #[ignore = "compare side entry into original dirt ramps before choosing a repair"]
 fn report_dirt_ramp_side_entry() {
     for model_name in ["offramp", "sofframp"] {
