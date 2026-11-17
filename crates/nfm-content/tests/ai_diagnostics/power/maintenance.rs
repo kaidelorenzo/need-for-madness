@@ -485,59 +485,84 @@ fn report_power_exposure_by_leg() {
 #[ignore = "trace actual flight starts, pending refill and banked max-power awards"]
 fn report_earned_refill_timeline() {
     use std::fmt::Write;
-    let hz = 21;
-    let def = definition(1, "leadoxide", hz);
-    let mut sim = Simulation::from_definition(&def);
-    let mut csv = String::from(
-        "tick,x,y,z,pitch,roll,power,reserve,pending,grounded,trcnt,input,controller,damage,next_checkpoint,lap\n",
-    );
-    let mut states = String::new();
-    let mut previous = (true, false, 0);
-    for tick in 1..=hz * 35 {
-        sim.step([Input::NEUTRAL]);
-        let state = sim.snapshot();
-        let c = &state.cars[1];
-        let p = &c.physics;
-        let ai = c.ai.as_ref().unwrap();
-        let pending = p.stunt_progress().pending_power();
-        let grounded = p.wtouch || p.mtouch;
-        let full = p.power + pending >= 98.0;
-        writeln!(
-            csv,
-            "{tick},{},{},{},{},{},{},{},{pending},{grounded},{},{},{:?},{},{},{}",
-            c.body.x,
-            c.body.y,
-            c.body.z,
-            p.pzy,
-            p.pxy,
-            p.power,
-            p.xtpower,
-            p.trcnt,
-            sim.last_inputs()[1].bits(),
-            ai.controller(),
-            p.hitmag,
-            c.progress.next_checkpoint,
-            c.progress.completed_laps
-        )
-        .unwrap();
-        let now = (grounded, full, p.xtpower);
-        if grounded != previous.0 || full != previous.1 || p.xtpower > previous.2 {
+    for (hz, stage, model) in [
+        (21, 1, "leadoxide"),
+        (21, 17, "leadoxide"),
+        (120, 17, "leadoxide"),
+        (120, 17, "2000tornados"),
+    ] {
+        let def = definition(stage, model, hz);
+        let mut sim = Simulation::from_definition(&def);
+        let mut csv = String::from(
+            "tick,x,y,z,pitch,roll,power,reserve,pending,grounded,trcnt,input,controller,damage,next_checkpoint,lap,goal,objective\n",
+        );
+        let mut states = String::new();
+        let mut previous = (true, false, 0, None, None, None);
+        for tick in 1..=hz * 45 {
+            sim.step([Input::NEUTRAL]);
+            let state = sim.snapshot();
+            let c = &state.cars[1];
+            let p = &c.physics;
+            let ai = c.ai.as_ref().unwrap();
+            let pending = p.stunt_progress().pending_power();
+            let grounded = p.wtouch || p.mtouch;
+            let full = p.power + pending >= 98.0;
             writeln!(
-                states,
-                "tick={tick} pos={:?} power={} pending={pending} reserve={} input={} {ai:?}",
-                c.world_pose().position,
+                csv,
+                "{tick},{},{},{},{},{},{},{},{pending},{grounded},{},{},{:?},{},{},{},{:?},{:?}",
+                c.body.x,
+                c.body.y,
+                c.body.z,
+                p.pzy,
+                p.pxy,
                 p.power,
                 p.xtpower,
-                sim.last_inputs()[1].bits()
+                p.trcnt,
+                sim.last_inputs()[1].bits(),
+                ai.controller(),
+                p.hitmag,
+                c.progress.next_checkpoint,
+                c.progress.completed_laps,
+                ai.goal(),
+                ai.objective()
             )
             .unwrap();
+            let now = (
+                grounded,
+                full,
+                p.xtpower,
+                ai.goal(),
+                ai.objective(),
+                ai.controller(),
+            );
+            if grounded != previous.0
+                || full != previous.1
+                || p.xtpower > previous.2
+                || now.3 != previous.3
+                || now.4 != previous.4
+                || now.5 != previous.5
+            {
+                writeln!(
+                    states,
+                    "tick={tick} pos={:?} power={} pending={pending} reserve={} input={} {ai:?}",
+                    c.world_pose().position,
+                    p.power,
+                    p.xtpower,
+                    sim.last_inputs()[1].bits()
+                )
+                .unwrap();
+            }
+            previous = now;
         }
-        previous = now;
+        std::fs::write(
+            std::env::temp_dir().join(format!("nfm-earned-refill-{stage}-{model}-{hz}.csv")),
+            csv,
+        )
+        .unwrap();
+        std::fs::write(
+            std::env::temp_dir().join(format!("nfm-earned-refill-{stage}-{model}-{hz}-states.txt")),
+            states,
+        )
+        .unwrap();
     }
-    std::fs::write(std::env::temp_dir().join("nfm-earned-refill.csv"), csv).unwrap();
-    std::fs::write(
-        std::env::temp_dir().join("nfm-earned-refill-states.txt"),
-        states,
-    )
-    .unwrap();
 }

@@ -92,6 +92,10 @@ impl RepairMemory {
                 .as_ref()
                 .map_or(goal.target, super::Approach::entry);
             self.waiting = ctx.grounded()
+                // Strategic waiting applies before the run-up is captured.
+                // Its entry recedes behind a committed driver; that is progress,
+                // not a reason to hand the ramp back to ordinary racing.
+                && self.approach.as_ref().is_none_or(|a| !a.is_running())
                 && ctx.me.damage < config.urgent_damage_percent
                 && distance(ctx.me.position, [entry[0] as f32, entry[2] as f32])
                     > f64::from(config.opportunity_radius);

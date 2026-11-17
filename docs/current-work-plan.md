@@ -1,3 +1,19 @@
+# AI outcome follow-up (v108)
+
+- [x] Trace all five failures using actual simulation inputs.
+- [x] Fix repair deferral after runway capture; verify standing/moving approaches
+  and rollback, with a smaller ownership regression.
+- [x] Separate remaining failures into optimistic launch admission, missed runway
+  execution, first-landing death before repair, and an absent test setup.
+- [x] Compare stable-runway counterfactuals without changing physics or thresholds.
+- [ ] Isolate ground alignment/speed loss from ramp traversal in Nimi's repair.
+- [ ] Test runway ownership and crest continuation separately before changing
+  the power controller.
+- [ ] Isolate the low-power pack's fatal first landing and repair admission.
+- [ ] Give the refill reservation test a controlled overlapping starting state.
+
+See [findings and reproduction commands](ai-outcome-investigation.md).
+
 # Production contact history (v108 / wire 147)
 
 - [x] Add default-on shared `contact_history` race flag; remove negative compression

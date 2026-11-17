@@ -3,18 +3,18 @@ use super::*;
 use std::fmt::Write;
 
 #[test]
-#[ignore = "trace the low-power moving repair approach with the selected physics model"]
+#[ignore = "compare standing and moving low-power repair approaches with the selected physics model"]
 fn report_moving_low_power_repair() {
     let mut csv = String::from(
-        "hz,tick,x,y,z,yaw,pitch,speed,power,damage,contact,goal,controller,input,repairs,flight\n",
+        "hz,start_speed,tick,x,y,z,yaw,pitch,speed,power,damage,contact,goal,controller,input,repairs,flight\n",
     );
     let mut states = String::new();
-    for hz in [21, 120] {
+    for (hz, start_speed) in [(21, 0.0), (21, 160.0), (120, 0.0), (120, 160.0)] {
         let mut sim = scenario(hz, true);
         let mut saved = sim.snapshot();
         saved.cars[1].physics.power = 40.0;
-        saved.cars[1].physics.speed = 160.0;
-        saved.cars[1].physics.scz.fill(160.0);
+        saved.cars[1].physics.speed = start_speed;
+        saved.cars[1].physics.scz.fill(start_speed);
         sim.restore(&saved);
         let mut previous = None;
         for tick in 1..=hz * 10 {
@@ -25,7 +25,7 @@ fn report_moving_low_power_repair() {
             let input = sim.last_inputs()[1].bits();
             writeln!(
                 csv,
-                "{hz},{tick},{},{},{},{},{},{},{},{},{},{:?},{:?},{input},{},{}",
+                "{hz},{start_speed},{tick},{},{},{},{},{},{},{},{},{},{:?},{:?},{input},{},{}",
                 c.body.x,
                 c.body.y,
                 c.body.z,
@@ -50,7 +50,7 @@ fn report_moving_low_power_repair() {
             if previous != Some(key) || tick.is_multiple_of(hz / 5) {
                 writeln!(
                     states,
-                    "hz={hz} tick={tick} pos=[{:.1},{:.1},{:.1}] input={input} {ai:?}",
+                    "hz={hz} start_speed={start_speed} tick={tick} pos=[{:.1},{:.1},{:.1}] input={input} {ai:?}",
                     c.body.x, c.body.y, c.body.z
                 )
                 .unwrap();
@@ -59,7 +59,7 @@ fn report_moving_low_power_repair() {
         }
         let state = sim.snapshot();
         println!(
-            "REPAIR hz={hz} repairs={} power={} pos=[{},{},{}]",
+            "REPAIR hz={hz} start_speed={start_speed} repairs={} power={} pos=[{},{},{}]",
             state.cars[1].progress.repair.repairs,
             state.cars[1].physics.power,
             state.cars[1].body.x,
@@ -73,6 +73,37 @@ fn report_moving_low_power_repair() {
         states,
     )
     .unwrap();
+}
+
+#[test]
+fn a_captured_repair_runway_does_not_become_a_distant_future_opportunity() {
+    for hz in [21, 120] {
+        let mut sim = scenario(hz, true);
+        let mut start = sim.snapshot();
+        start.cars[1].physics.power = 40.0;
+        start.cars[1].physics.speed = 0.0;
+        start.cars[1].physics.scz.fill(0.0);
+        sim.restore(&start);
+        let mut repaired = false;
+        for tick in 1..=hz * 8 {
+            sim.step([Input::NEUTRAL]);
+            let state = sim.snapshot();
+            let car = &state.cars[1];
+            if car.progress.repair.repairs > 0 {
+                repaired = true;
+                break;
+            }
+            // This fixture starts inside the usable runway. Its entry falls
+            // behind as the car climbs: repair must continue owning control,
+            // rather than waiting for another future opportunity at that entry.
+            assert_eq!(
+                car.ai.as_ref().unwrap().goal(),
+                Some(GoalKind::Repair(0)),
+                "retain the committed run-up at {hz} Hz tick={tick}"
+            );
+        }
+        assert!(repaired, "finish the captured repair at {hz} Hz");
+    }
 }
 
 #[test]

@@ -256,6 +256,72 @@ fn report_repair_launch_execution() {
 }
 
 #[test]
+#[ignore = "compare the ideal launch estimate with the executed low-power Garden takeoff"]
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "diagnostic uses the same continuous world coordinates as the solver"
+)]
+fn report_garden_launch_admission() {
+    for hz in [21, 120] {
+        let (def, mut sim) = scenario_at(
+            Case {
+                stage: 17,
+                model: "nimi",
+                power: 40.0,
+                damage: 85,
+            },
+            hz,
+        );
+        let index = nfm_sim::ai::perception::TrackIndex::new(def.track());
+        let ring = &def.track().repairs[0];
+        let target = nfm_sim::world::position(ring.position).map(|v| v as f32);
+        let input = Input::from_bits(Input::HANDBRAKE | Input::UP | Input::DOWN).unwrap();
+        for tick in 0..hz * 8 {
+            super::traffic::advance(&mut sim);
+            let observed = &sim.simulation().ai_observations()[1];
+            if tick == hz / 5 {
+                let mut run_up = observed.clone();
+                run_up.speed = run_up.powered_speed();
+                for launch in index.view(def.track()).launches(&run_up, 20000.0, target) {
+                    let mut airborne = run_up.clone();
+                    airborne.aerial_control = nfm_sim::air_control::AerialControl::Ready;
+                    airborne.position = launch.origin;
+                    airborne.pose.position = launch.origin;
+                    airborne.velocity = launch.velocity;
+                    airborne.pose.yaw = (-launch.velocity[0])
+                        .atan2(-launch.velocity[2])
+                        .to_degrees();
+                    airborne.attitude = [
+                        0.0,
+                        launch.velocity[1]
+                            .atan2(launch.velocity[0].hypot(launch.velocity[2]))
+                            .to_degrees(),
+                    ];
+                    if let Some(hit) = airborne.flight_approach(target, input, 6.0, 6.0)
+                        && hit.distance < 600.0
+                    {
+                        println!(
+                            "ADMISSION hz={hz} ramp={} ring={target:?} assumed_speed={} velocity={:?} origin={:?} hit={hit:?}",
+                            launch.ramp, run_up.speed, launch.velocity, launch.origin
+                        );
+                    }
+                }
+            }
+            if tick > hz * 6 && tick.is_multiple_of(hz / 5) {
+                println!(
+                    "EXECUTION hz={hz} tick={tick} pos={:?} velocity={:?} speed={} input={} hit={:?}",
+                    observed.position,
+                    observed.velocity,
+                    observed.speed,
+                    sim.simulation().last_inputs()[1].bits(),
+                    observed.flight_approach(target, input, 6.0, 6.0)
+                );
+            }
+        }
+    }
+}
+
+#[test]
 #[ignore = "ordinary power flight/award and objective observations on the affected racers"]
 fn report_power_maintenance_decisions() {
     for case in [
