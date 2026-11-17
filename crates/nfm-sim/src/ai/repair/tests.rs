@@ -8,6 +8,91 @@ use crate::{
 };
 
 #[test]
+fn a_nearby_ramp_cannot_hide_an_out_of_range_staging_entry() {
+    let track = Track {
+        trackers: vec![crate::legacy_physics::Tracker {
+            source_object: None,
+            x: 0,
+            y: -327,
+            z: 5000,
+            radx: 1400,
+            rady: 1000,
+            radz: 1000,
+            xy: 0,
+            zy: -30,
+            skid: 0,
+            damage: 1,
+            notwall: false,
+        }],
+        repairs: vec![crate::stage::RepairStation {
+            position: [0, -1950, 9000],
+            rotated: false,
+            special: false,
+        }],
+        ..Track::default()
+    };
+    let index = TrackIndex::new(&track);
+    let mut sim = Simulation::default();
+    sim.step([Input::NEUTRAL; 2]);
+    let snapshot = sim.snapshot();
+    let mut car = sim.ai_observations()[0].clone();
+    car.position = [0.0, car.wheel_offset, -6500.0];
+    car.pose.yaw = 180.0;
+    car.power = 98.0;
+    car.speed = car.powered_speed();
+    car.velocity = [0.0, 0.0, car.speed];
+    let ctx = Context {
+        planning_lead: 0,
+        prediction: None,
+        me: &car,
+        cars: &[],
+        track: &track,
+        index: &index,
+        progress: &snapshot.cars[0].progress,
+        race: &snapshot.race,
+        hz: 120,
+    };
+    let target = crate::world::position(track.repairs[0].position);
+    let config = Repair {
+        max_distance: 7000,
+        ..Default::default()
+    };
+    let candidates = ctx
+        .geometry()
+        .launch_candidates(&car, 7000.0, target.map(|v| v as f32));
+    assert!(
+        !candidates.is_empty(),
+        "the nearby ramp is a geometric candidate"
+    );
+    assert!(
+        candidates
+            .iter()
+            .all(|launch| launch.approach_distance > 7000.0)
+    );
+    assert!(
+        candidates.iter().any(|launch| {
+            let mut airborne = car.clone();
+            airborne.aerial_control = crate::air_control::AerialControl::Ready;
+            airborne.position = launch.origin;
+            airborne.pose.position = launch.origin;
+            airborne.velocity = launch.velocity;
+            airborne.pose.yaw = libm::atan2f(-launch.velocity[0], -launch.velocity[2]).to_degrees();
+            airborne.attitude = [
+                0.0,
+                libm::atan2f(
+                    launch.velocity[1],
+                    launch.velocity[0].hypot(launch.velocity[2]),
+                )
+                .to_degrees(),
+            ];
+            interception(&ctx, &airborne, target, &config)
+        }),
+        "the ideal flight alone would admit this out-of-range approach"
+    );
+    assert!(repair_launch_with(&ctx, &car, target, &config).is_none());
+}
+
+#[test]
 fn no_plan_does_not_cool_down_a_newly_available_repair() {
     for hz in [21, 120] {
         let definition = RaceDefinition::new(

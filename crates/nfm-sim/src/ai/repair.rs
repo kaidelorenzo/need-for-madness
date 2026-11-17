@@ -482,6 +482,10 @@ fn repair_launch_with(
             target.map(|v| v as f32),
         )
         .into_iter()
+        // The ramp can be nearby while its usable staging entry is far away
+        // (especially when turning around at high speed). Bound the approach
+        // we actually intend to drive, not only the ramp's collision volume.
+        .filter(|launch| launch.approach_distance <= f32::from(config.max_distance))
         .filter(|launch| {
             let mut airborne = car.clone();
             airborne.aerial_control = crate::air_control::AerialControl::Ready;

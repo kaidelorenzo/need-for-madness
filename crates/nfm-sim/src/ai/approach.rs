@@ -41,7 +41,15 @@ impl Approach {
             }),
             target: self.checkpoint(),
             next: if self.running {
-                onward
+                // The crest is a through-point, not a stopping corner. Without
+                // an explicit destination, continue along the runway tangent;
+                // departure hands control back to the current race route.
+                Some(onward.unwrap_or_else(|| {
+                    std::array::from_fn(|axis| {
+                        self.exit[axis]
+                            .saturating_add(self.exit[axis].saturating_sub(self.entry[axis]))
+                    })
+                }))
             } else {
                 Some(self.exit)
             },
@@ -142,9 +150,13 @@ impl Approach {
                     .unwrap_or(false)
             })
     }
-    /// Launch points are opportunities, not mandatory gates. Passing the exit
-    /// ends this approach even when displacement prevented a takeoff.
+    /// Launch points are opportunities, not mandatory gates. Passing a captured
+    /// runway's exit ends the attempt even if displacement prevented takeoff.
+    /// Staging can still route back to the entry from beyond that plane.
     pub fn passed(&self, position: [f32; 3]) -> bool {
+        self.running && self.past_exit(position)
+    }
+    fn past_exit(&self, position: [f32; 3]) -> bool {
         let direction = [0, 2].map(|axis| f64::from(self.exit[axis]) - f64::from(self.entry[axis]));
         let offset = [0, 2].map(|axis| f64::from(position[axis]) - f64::from(self.exit[axis]));
         direction[0] * direction[0] + direction[1] * direction[1] > 0.0
@@ -181,7 +193,7 @@ impl Approach {
             && car.position[1] + car.wheel_offset >= self.exit[1] as f32
     }
     pub fn advance(&mut self, ctx: &Context<'_>) -> bool {
-        if self.running || self.passed(ctx.me.position) {
+        if self.running || self.past_exit(ctx.me.position) {
             return false;
         }
         let direction = [self.exit[0] - self.entry[0], self.exit[2] - self.entry[2]];
@@ -226,6 +238,25 @@ impl Approach {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_staging_route_may_start_beyond_the_crests_infinite_plane() {
+        let mut approach = Approach {
+            ramp: 0,
+            origin: [2000, 0, 3000],
+            entry: [0, 0, 1000],
+            exit: [0, 600, 2000],
+            lateral_clearance: [-200, 200],
+            running: false,
+        };
+        assert!(approach.past_exit([2000.0, 0.0, 3000.0]));
+        assert!(
+            !approach.passed([2000.0, 0.0, 3000.0]),
+            "routing back to the entry is not a missed takeoff"
+        );
+        approach.running = true;
+        assert!(!approach.passed([0.0, 500.0, 1900.0]));
+        assert!(approach.passed([0.0, 600.0, 2100.0]));
+    }
     #[test]
     fn alignment_brakes_for_the_turn_and_releases_the_limit_on_the_runway() {
         let mut sim = crate::race::Simulation::default();

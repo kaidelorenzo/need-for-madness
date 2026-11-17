@@ -153,7 +153,10 @@ impl PowerMemory {
         }
         let approach = self.approach.as_mut()?;
         approach.advance(ctx);
-        if approach.follows(ctx.me.position, route.goal) {
+        // Before capture an existing racing line can supply the run-up. Once
+        // captured, keep one corridor/owner through the crest: switching back
+        // to racing can install an obstacle detour around the selected ramp.
+        if !approach.is_running() && approach.follows(ctx.me.position, route.goal) {
             return Some(route.goal);
         }
         Some(approach.goal(ctx.me, GoalKind::Power(approach.ramp), None))
@@ -178,11 +181,13 @@ impl PowerMemory {
             return None;
         }
         approach.advance(ctx);
-        Some(if approach.follows(ctx.me.position, route) {
-            route
-        } else {
-            approach.goal(ctx.me, GoalKind::Power(approach.ramp), None)
-        })
+        Some(
+            if !approach.is_running() && approach.follows(ctx.me.position, route) {
+                route
+            } else {
+                approach.goal(ctx.me, GoalKind::Power(approach.ramp), None)
+            },
+        )
     }
     pub fn digest(&self, d: &mut Digest) {
         d.u64(self.flight.map_or(u64::MAX, |id| id as u64));
@@ -237,6 +242,66 @@ fn needed(ctx: &Context<'_>, config: &config::Power, stunts: &config::Stunts) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_captured_runway_retains_its_corridor_and_a_forward_exit() {
+        use crate::ai::perception::{Launch, TrackIndex};
+        let mut sim = crate::race::Simulation::default();
+        sim.step([crate::input::Input::NEUTRAL; 2]);
+        let snapshot = sim.snapshot();
+        let mut car = sim.ai_observations()[0].clone();
+        car.position = [0.0, car.wheel_offset, 0.0];
+        car.pose.yaw = 0.0;
+        let track = crate::race::Track::default();
+        let index = TrackIndex::new(&track);
+        let ctx = Context {
+            planning_lead: 0,
+            prediction: None,
+            progress: &snapshot.cars[0].progress,
+            track: &track,
+            cars: &[],
+            me: &car,
+            hz: 120,
+            index: &index,
+            race: &snapshot.race,
+        };
+        let launch = Launch {
+            ramp: 7,
+            tracker: 7,
+            entry: [0.0, 0.0, -3000.0],
+            approach_distance: 3000.0,
+            lateral_clearance: [-500.0, 500.0],
+            exit: [0.0, 1000.0, -5000.0],
+            origin: [0.0, 1000.0, -5000.0],
+            velocity: [0.0, 100.0, -200.0],
+            landing: ctx.geometry().landing(&car).unwrap(),
+        };
+        for target in [[0, 0, -1000], [0, 0, -10000]] {
+            let route = DriveGoal {
+                kind: GoalKind::Race,
+                approach: Some([0; 3]),
+                target,
+                next: Some([0, 0, -12000]),
+                speed_limit: None,
+            };
+            let mut memory = PowerMemory {
+                approach: Some(Approach::new(launch, car.position)),
+                ..Default::default()
+            };
+            assert!(
+                memory
+                    .approach
+                    .as_ref()
+                    .unwrap()
+                    .follows(car.position, route)
+            );
+            let goal = memory.follow(&ctx, route).unwrap();
+            assert_eq!(goal.kind, GoalKind::Power(7));
+            assert_eq!(goal.approach, Some([0, 0, -3000]));
+            assert_eq!(goal.target, [0, 1000, -5000]);
+            assert_eq!(goal.next, Some([0, 2000, -7000]));
+            assert_eq!(memory.follow(&ctx, route), Some(goal));
+        }
+    }
     #[test]
     fn a_refill_cancels_a_reservation_without_consuming_the_jump() {
         use crate::ai::perception::{Landing, Launch, Surface, SurfaceKind, TrackIndex};

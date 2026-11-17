@@ -46,7 +46,7 @@ pub(super) fn maneuver(
         .map(|(maneuver, _)| maneuver)
 }
 
-fn landing_error(ctx: &Context<'_>, goal: DriveGoal, landing: Landing) -> Option<f32> {
+pub(super) fn landing_error(ctx: &Context<'_>, goal: DriveGoal, landing: Landing) -> Option<f32> {
     if matches!(goal.kind, GoalKind::Repair(_)) {
         return None;
     }

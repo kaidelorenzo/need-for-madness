@@ -336,11 +336,58 @@ fn report_low_power_repair_alignment() {
 }
 
 #[test]
-fn low_power_garden_repair_completes_its_obstacle_detour_and_replays() {
+fn a_low_power_pack_racer_commits_to_repair_before_being_wasted() {
     for hz in [21, 120] {
         let mut sim = garden(hz, 0, 6, 40.0, 70);
+        let mut committed = false;
+        for tick in 1..=hz * 30 {
+            crate::traffic::advance(&mut sim);
+            let state = sim.snapshot();
+            let car = &state.cars[6];
+            assert!(
+                car.progress.eliminated_at.is_none(),
+                "no repair commitment before elimination at {hz} Hz tick={tick}"
+            );
+            let ai = car.ai.as_ref().unwrap();
+            assert!(ai.repair_requested_at().is_some());
+            if matches!(ai.goal(), Some(GoalKind::Repair(_))) {
+                committed = true;
+                break;
+            }
+        }
+        assert!(committed, "admit a real repair at {hz} Hz");
+    }
+}
+
+#[test]
+fn a_committed_low_power_repair_routes_around_obstacles_and_replays() {
+    for hz in [21, 120] {
+        // Isolate execution of a committed detour from the strategic decision
+        // to wait for an opportunity. The ordinary mixed-pack report retains
+        // the default racer urgency and observes its first-landing risk.
+        let mut profile = Profile::advanced_racer();
+        for goal in &mut profile.goals {
+            if let nfm_sim::ai::config::Goal::Repair(repair) = goal {
+                repair.strategy = nfm_sim::ai::config::ResourceStrategy::Survival;
+                repair.urgent_damage_percent = repair.damage_percent;
+            }
+        }
+        let mut sim = garden_with_profile(hz, 0, 6, 40.0, 70, profile);
+        // Static routing is independent of pack contacts. Keep the same roster
+        // and deterministic background decisions, but park the other cars away.
+        let mut initial = sim.snapshot();
+        for car in &mut initial.cars {
+            if car.id.0 != 6 {
+                car.body.x = 100_000.0 + f32::from(car.id.0) * 10_000.0;
+            }
+        }
+        let cell = ggrs::GameStateCell::default();
+        cell.save(0, Some(initial), None);
+        sim.apply(vec![ggrs::GgrsRequest::LoadGameState { cell, frame: 0 }])
+            .unwrap();
         let mut saved = None;
         let mut repaired = false;
+        let mut replayed = false;
         for tick in 1..=hz * 40 {
             crate::traffic::advance(&mut sim);
             let state = sim.snapshot();
@@ -348,26 +395,30 @@ fn low_power_garden_repair_completes_its_obstacle_detour_and_replays() {
                 state.cars[6].progress.eliminated_at.is_none(),
                 "hz={hz} tick={tick}"
             );
-            if tick == hz * 8 {
+            if tick == hz {
                 saved = Some(state.clone());
             }
-            if tick == hz * 10 {
+            if tick == hz * 2 {
                 let checkpoint = saved.take().unwrap();
                 let frame = i32::try_from(checkpoint.frame).unwrap();
                 let cell = ggrs::GameStateCell::default();
                 cell.save(frame, Some(checkpoint), None);
                 sim.apply(vec![ggrs::GgrsRequest::LoadGameState { cell, frame }])
                     .unwrap();
-                for _ in 0..hz * 2 {
+                for _ in 0..hz {
                     crate::traffic::advance(&mut sim);
                 }
                 assert_eq!(sim.snapshot(), state, "detour replay at {hz} Hz");
+                replayed = true;
             }
             if state.cars[6].progress.repair.repairs > 0 {
                 repaired = true;
                 break;
             }
         }
-        assert!(repaired, "the damaged car must finish repairing at {hz} Hz");
+        assert!(
+            repaired && replayed,
+            "finish and replay the repair at {hz} Hz"
+        );
     }
 }

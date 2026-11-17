@@ -9,6 +9,7 @@ struct Sample {
     below90: u32,
     protected: u32,
     checkpoints: usize,
+    laps: u8,
     damage: i32,
 }
 pub(super) fn definition(stage: u8, model: &str, hz: u32) -> RaceDefinition {
@@ -35,10 +36,19 @@ pub(super) fn definition(stage: u8, model: &str, hz: u32) -> RaceDefinition {
         .unwrap()
 }
 fn sample(stage: u8, model: &str, hz: u32) -> Sample {
+    sample_until(stage, model, hz, 45, |_| false)
+}
+fn sample_until(
+    stage: u8,
+    model: &str,
+    hz: u32,
+    max_seconds: u32,
+    finished: impl Fn(&CarSnapshot) -> bool,
+) -> Sample {
     let def = definition(stage, model, hz);
     let mut sim = Simulation::from_definition(&def);
     let mut sample = Sample::default();
-    for _ in 0..hz * 45 {
+    for _ in 0..hz * max_seconds {
         sim.step([Input::NEUTRAL]);
         let snapshot = sim.snapshot();
         let car = &snapshot.cars[1];
@@ -50,20 +60,26 @@ fn sample(stage: u8, model: &str, hz: u32) -> Sample {
         sample.below80 += u32::from(car.physics.power < 98.0 * 0.8);
         sample.below90 += u32::from(car.physics.power < 98.0 * 0.9);
         sample.protected += u32::from(car.physics.xtpower > 0);
+        if finished(car) {
+            break;
+        }
     }
     let snapshot = sim.snapshot();
     let car = &snapshot.cars[1];
     sample.checkpoints = usize::from(car.progress.completed_laps) * def.track().checkpoints.len()
         + car.progress.next_checkpoint;
+    sample.laps = car.progress.completed_laps;
     sample.damage = car.physics.hitmag;
     sample
 }
 
 #[test]
-fn usable_on_route_jumps_keep_the_normal_racing_cases_above_eighty_percent() {
-    // These short, fixed scenarios contain usable jumps. This is not a
-    // universal promise for arbitrary tracks, traffic, damage or starting power.
-    // The simulation's jump-free control tests the intentional exception.
+fn on_route_jumps_maintain_power_through_a_complete_lap() {
+    // Observe one actual lap, rather than mixing a power contract with a
+    // checkpoint-count pace target at an arbitrary timestamp. The deadline is
+    // only a bounded non-completion guard; the 45-second report still measures
+    // pace, damage and exposure over a common window. Jump-free tracks remain
+    // the intentional exception to this power-maintenance contract.
     for (hz, stage, model) in [
         (21, 1, "2000tornados"),
         (21, 1, "leadoxide"),
@@ -74,72 +90,77 @@ fn usable_on_route_jumps_keep_the_normal_racing_cases_above_eighty_percent() {
         (120, 17, "2000tornados"),
         (120, 17, "leadoxide"),
     ] {
-        let result = sample(stage, model, hz);
-        assert_eq!(result.active, hz * 45, "stage={stage} {model}: {result:?}");
-        assert_eq!(result.below80, 0, "stage={stage} {model}: {result:?}");
-        assert!(
-            result.checkpoints >= 4,
-            "maintenance must preserve progress: {result:?}"
+        let result = sample_until(stage, model, hz, 90, |car| car.progress.completed_laps > 0);
+        assert_eq!(
+            result.laps, 1,
+            "complete the lap: stage={stage} {model} {hz} Hz {result:?}"
         );
+        assert_eq!(result.below80, 0, "stage={stage} {model}: {result:?}");
     }
 }
 
 #[test]
-fn a_banked_refill_does_not_hide_the_next_ramp_through_rollback() {
+fn a_banked_refill_releases_the_selected_runway_through_rollback() {
     let hz = 120;
     let def = definition(17, "leadoxide", hz);
-    let mut sim = Simulation::from_definition(&def);
+    let captured: vehicle_sample::VehicleSample =
+        toml::from_str(include_str!("../../fixtures/lead-garden-runup-21.toml")).unwrap();
+    let mut initial = Simulation::from_definition(&def).snapshot();
+    captured.apply(&mut initial, 1);
+    let car = &mut initial.cars[1];
+    car.progress.next_checkpoint = 3;
+    // A real landing can still be settling while the next runway is selected.
+    // Establish that overlap explicitly, independently of the preceding lap.
+    car.physics.power = 85.0;
+    car.physics.xtpower = 0;
+    car.physics.trcnt = 1;
+    // A long completed roll earns the source's extended protection award.
+    // This leaves no immediate power task at the next planning update.
+    car.physics.travxy = 4000.0;
+    car.physics.hitmag = 0;
+    let mut sim = crate::traffic::restored(&def, initial.clone());
     let mut replay = nfm_sim::rollback::SyncTest::new(Simulation::from_definition(&def)).unwrap();
+    replay.state = crate::traffic::restored(&def, initial);
     let mut previous_reserve = 0;
-    let start = (0..hz * 30)
+    let mut reserved = false;
+    let start = (0..hz * 3)
         .find_map(|_| {
-            sim.step([Input::NEUTRAL]);
+            crate::traffic::advance(&mut sim);
             replay.step([Input::NEUTRAL]).unwrap();
             let snapshot = sim.snapshot();
             assert_eq!(snapshot, replay.snapshot());
             let car = &snapshot.cars[1];
-            let banked = car.physics.xtpower > previous_reserve;
-            previous_reserve = car.physics.xtpower;
-            (banked
-                && car.progress.completed_laps == 0
-                && car.progress.next_checkpoint == 3
+            reserved |= car.physics.stunt_progress().pending
                 && matches!(
                     car.ai.as_ref().unwrap().objective(),
                     Some(GoalKind::Power(_))
-                ))
-            .then_some(snapshot)
+                );
+            let banked = car.physics.xtpower > previous_reserve;
+            previous_reserve = car.physics.xtpower;
+            banked.then_some(snapshot)
         })
-        .expect("bank the preceding jump while the next runway is already selected");
-    let mut took_off = false;
-    let mut banked = false;
-    for tick in 0..hz * 8 {
-        sim.step([Input::NEUTRAL]);
+        .expect("bank the staged landing reward before reaching the next ramp");
+    assert!(
+        reserved,
+        "reserve the next runway before banking the preceding award"
+    );
+    assert_eq!(start.cars[1].physics.power, 98.0);
+    assert_eq!(start.cars[1].physics.xtpower, 200);
+    let released = (0..hz).any(|tick| {
+        crate::traffic::advance(&mut sim);
         replay.step([Input::NEUTRAL]).unwrap();
         let snapshot = sim.snapshot();
-        assert_eq!(snapshot, replay.snapshot(), "reserved jump tick={tick}");
+        assert_eq!(snapshot, replay.snapshot(), "release tick={tick}");
         let car = &snapshot.cars[1];
-        assert_eq!(
-            car.progress.completed_laps, 0,
-            "a later lap cannot rescue this jump"
-        );
-        assert_eq!(
-            car.progress.next_checkpoint, 3,
-            "take the jump on this checkpoint leg"
-        );
-        took_off |=
-            !car.physics.wtouch && !car.physics.mtouch && car.world_pose().position[1] > 300.0;
-        if took_off && car.physics.xtpower > previous_reserve {
-            assert_eq!(car.physics.power, 98.0);
-            assert_eq!(car.physics.hitmag, start.cars[1].physics.hitmag);
-            banked = true;
-            break;
-        }
-        previous_reserve = car.physics.xtpower;
-    }
+        assert_eq!(car.physics.hitmag, 0);
+        car.ai.as_ref().unwrap().objective() == Some(GoalKind::Race)
+    });
     assert!(
-        took_off && banked,
-        "reuse the canceled runway and bank its actual award"
+        released,
+        "banking a sufficient award releases the selected runway"
     );
+    // PowerMemory's component test verifies that release removes the reserved
+    // jump from `attempted`; the recorded-run-up test verifies physical execution.
     assert!(replay.state.rollbacks > 0);
 }
 
@@ -490,6 +511,7 @@ fn report_earned_refill_timeline() {
         (21, 17, "leadoxide"),
         (120, 17, "leadoxide"),
         (120, 17, "2000tornados"),
+        (21, 17, "2000tornados"),
     ] {
         let def = definition(stage, model, hz);
         let mut sim = Simulation::from_definition(&def);

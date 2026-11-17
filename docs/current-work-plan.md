@@ -1,3 +1,20 @@
+# AI runway and outcome contracts (driver v58)
+
+- [x] Keep captured power runways stable through the crest, with tangent continuation.
+- [x] Separate staging from a completed/missed run-up and reject out-of-range entries.
+- [x] Use existing actuator estimates to choose between equivalent stunt directions.
+- [x] Replace incidental refill setup with a controlled pending award/reservation.
+- [x] Split strategic pack admission, isolated committed routing and live traffic repair.
+- [x] Combine high-/low-power repair episodes with actual awards and replay.
+- [x] Verify zero exposure below 80% through a complete lap in all eight stock cases;
+  retain common-window pace/damage observations separately.
+- [ ] Continue improving default damaged-pack survival and checkpoint/landing precision
+  from the broader reports; passing these contracts does not establish expert play.
+
+Simulation/content verification: **763 passed, zero failed, 224 ignored** across
+all targets, including rollback. Strict all-target/all-feature Clippy passes.
+See [the updated findings and test scopes](ai-outcome-investigation.md).
+
 # AI outcome follow-up (v108)
 
 - [x] Trace all five failures using actual simulation inputs.
@@ -7,10 +24,10 @@
   execution, first-landing death before repair, and an absent test setup.
 - [x] Compare stable-runway counterfactuals without changing physics or thresholds.
 - [ ] Isolate ground alignment/speed loss from ramp traversal in Nimi's repair.
-- [ ] Test runway ownership and crest continuation separately before changing
+- [x] Test runway ownership and crest continuation separately before changing
   the power controller.
-- [ ] Isolate the low-power pack's fatal first landing and repair admission.
-- [ ] Give the refill reservation test a controlled overlapping starting state.
+- [x] Separate low-power pack admission from committed routing; retain landing risk reports.
+- [x] Give the refill reservation test a controlled overlapping starting state.
 
 See [findings and reproduction commands](ai-outcome-investigation.md).
 

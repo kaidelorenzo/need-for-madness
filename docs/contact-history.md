@@ -108,9 +108,9 @@ correction was added to accommodate this physics change.
 
 ### AI qualification
 
-The subsequent [AI investigation](ai-outcome-investigation.md) fixes the
-standstill repair ownership failure. Four content outcome tests remain; the
-findings distinguish actual execution failures from an absent test setup.
+The subsequent [AI investigation](ai-outcome-investigation.md) records the
+repair/runway fixes and revised component/episode contracts in AI driver v58.
+The five-failure counts below describe the original integration run.
 
 The final full-workspace run has **1,292 passing tests, five failing AI outcome
 tests, and 241 ignored tests**. The game/menu/rendering suite passes 316 tests

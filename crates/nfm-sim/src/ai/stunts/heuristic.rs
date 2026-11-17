@@ -22,6 +22,8 @@ struct Candidate {
     reward: f32,
     target: bool,
     navigation: bool,
+    /// Advisory tie-break only: resource sufficiency and effort come first.
+    landing_error: f32,
     lift: bool,
     estimated_seconds: f64,
 }
@@ -38,6 +40,7 @@ impl Candidate {
                 }
             })
             .then_with(|| other.total_time().total_cmp(&self.total_time()))
+            .then_with(|| other.landing_error.total_cmp(&self.landing_error))
             .is_gt()
     }
     fn total_time(&self) -> f64 {
@@ -64,13 +67,24 @@ pub(super) fn choose(
     ctx: &Context<'_>,
     config: &Stunts,
     navigation: Option<Maneuver>,
+    landing_error: Option<f32>,
     airtime_ms: f64,
 ) -> Option<Choice> {
     // A partial scoring threshold is not a complete landing budget. Use it
     // only when no complete maneuver fits, rather than outbidding a safe return.
     [true, false]
         .into_iter()
-        .find_map(|finished| best_candidate(memory, ctx, config, navigation, airtime_ms, finished))
+        .find_map(|finished| {
+            best_candidate(
+                memory,
+                ctx,
+                config,
+                navigation,
+                landing_error,
+                airtime_ms,
+                finished,
+            )
+        })
         .map(|best| {
             if best.preparation > 0.0 {
                 Choice::Lift
@@ -89,6 +103,7 @@ fn best_candidate(
     ctx: &Context<'_>,
     config: &Stunts,
     navigation: Option<Maneuver>,
+    landing_error: Option<f32>,
     airtime_ms: f64,
     finished: bool,
 ) -> Option<Candidate> {
@@ -155,6 +170,20 @@ fn best_candidate(
             reward,
             target: resource_goal(ctx, config, reward),
             navigation: navigation == Some(maneuver),
+            landing_error: landing_error.map_or(0.0, |error| {
+                // Signed input duration comes from the existing actuator
+                // estimate. Source lateral translation is direct displacement,
+                // so comparing mirrored rolls needs no additional rollout.
+                let shift = if maneuver.roll() {
+                    -maneuver.direction() as f32
+                        * ctx.me.handling.airc as f32
+                        * LEGACY_UPDATES_PER_SECOND
+                        * estimate.input_seconds as f32
+                } else {
+                    0.0
+                };
+                (error + shift).abs()
+            }),
             lift: roll_lift,
             estimated_seconds: estimate.seconds,
         };
@@ -290,6 +319,53 @@ mod tests {
     use super::{expected_reward, lift_time};
 
     #[test]
+    fn equally_useful_rolls_choose_the_direction_that_reduces_lateral_error() {
+        use crate::ai::{
+            Context,
+            config::{Maneuver, ManeuverSelection, Stunts},
+            perception::TrackIndex,
+        };
+        let mut sim = crate::race::Simulation::default();
+        sim.step([crate::input::Input::NEUTRAL; 2]);
+        let snapshot = sim.snapshot();
+        let mut car = sim.ai_observations()[0].clone();
+        car.attitude = [0.0; 2];
+        car.air_control = [0.0; 4];
+        car.power = 40.0;
+        car.power_reserve_seconds = 0.0;
+        car.stunt = crate::legacy_physics::StuntProgress::default();
+        let track = crate::race::Track::default();
+        let index = TrackIndex::new(&track);
+        let ctx = Context {
+            planning_lead: 0,
+            prediction: None,
+            progress: &snapshot.cars[0].progress,
+            track: &track,
+            cars: &[],
+            me: &car,
+            hz: 120,
+            index: &index,
+            race: &snapshot.race,
+        };
+        let config = Stunts {
+            maneuvers: vec![Maneuver::RollLeft, Maneuver::RollRight],
+            selection: ManeuverSelection::Reward,
+            max_maneuver_ms: 4000,
+            ..Default::default()
+        };
+        let memory = crate::ai::stunts::StuntMemory::default();
+        let choose = |error| {
+            super::best_candidate(&memory, &ctx, &config, None, Some(error), 6000.0, true).unwrap()
+        };
+        let left = choose(-500.0);
+        let right = choose(500.0);
+        assert_ne!(left.maneuver, right.maneuver);
+        assert_eq!(left.reward, right.reward);
+        assert_eq!(left.milliseconds, right.milliseconds);
+        assert!(left.landing_error < 500.0 && right.landing_error < 500.0);
+    }
+
+    #[test]
     fn a_completed_roll_does_not_promise_ideal_rotation_or_incidental_yaw() {
         let mut sim = crate::race::Simulation::default();
         sim.step([crate::input::Input::NEUTRAL; 2]);
@@ -363,6 +439,7 @@ mod tests {
                 &ctx,
                 &config,
                 Some(crate::ai::config::Maneuver::RollLeft),
+                None,
                 2000.0,
                 false
             )
@@ -374,6 +451,7 @@ mod tests {
                 &ctx,
                 &config,
                 Some(crate::ai::config::Maneuver::RollLeft),
+                None,
                 4000.0,
                 true
             )
@@ -391,6 +469,7 @@ mod tests {
                 &deficit,
                 &config,
                 Some(crate::ai::config::Maneuver::RollLeft),
+                None,
                 2000.0,
                 false
             )

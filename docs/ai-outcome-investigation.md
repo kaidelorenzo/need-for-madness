@@ -1,12 +1,69 @@
 # AI outcome investigation after contact history
 
+## AI driver v58 follow-up
+
+The runtime now keeps a captured power runway's movement corridor through the
+crest. An unspecified onward point continues along the runway tangent; ordinary
+racing resumes on departure. This prevents both controller-owner oscillation
+and treating the crest as a stopping point or an early turn toward a later bend.
+
+Two additional staging errors were isolated:
+
+- Being beyond the crest's infinite plane does not mean a launch was missed
+  while still routing to its entry. Passing ends an already captured run-up;
+  alignment cannot capture the runway from beyond its crest.
+- A nearby ramp can have a distant usable entry, particularly for a fast
+  turnaround. Repair admission now rejects entries whose approach-distance
+  lower bound already exceeds the configured search range.
+
+Stunt selection uses the actuator estimate's existing signed input duration to
+estimate lateral displacement. Landing-line error breaks ties between equally
+useful, equally costly candidates. It does not override reward sufficiency,
+navigation requests or effort, and starts no additional physics rollouts.
+
+### Updated test contracts
+
+- Refill release starts from a recorded run-up with a deliberately pending award
+  and runway reservation. It verifies a real banked award and release through
+  rollback. The component test verifies that cancellation leaves the runway
+  reusable; the recorded run-up test separately verifies physical execution.
+- The urgent and low-power repair episodes share one replay matrix. It requires
+  real health restoration, no elimination, and real prerequisite awards where
+  needed. It allows a heuristic launch to fail and be retried. The bound covers
+  ground alignment as well as the separately timed run-up/flight.
+- Default low-power pack admission and committed static detour execution are
+  separate tests. The latter explicitly requests urgent survival repair and
+  parks other cars away, while retaining their deterministic simulation. The
+  existing urgent mixed-pack test still covers repair with live traffic. The
+  general pack report retains the default strategy and its survival weaknesses.
+- Power maintenance requires an actual completed lap with **zero ticks below
+  80% power** in all eight Stage 1/Garden car/rate cases. A bounded completion
+  guard replaces the unrelated requirement for four checkpoints at exactly
+  45 seconds. The fixed 45-second pace/damage/exposure report remains available.
+
+New component tests cover staging beyond the crest plane, distant entry
+admission, stable runway ownership/continuation, and mirrored roll selection.
+The AI agreement domain is v58; physics, race-format v108 and wire 147 are
+unchanged. This prevents mixed AI implementations from agreeing on a bot race.
+
+See [the fixed-window measurements](measurements/ai-power-maintenance-v58.csv).
+All eight rows have zero observed exposure below 80%. These observations do not
+qualify expert pace or promise that damaged cars in arbitrary traffic survive.
+
+Verification: all simulation/content targets pass: **763 passed, zero failed,
+224 ignored**. The active AI diagnostics have 41 passing cases; simulation has
+590 passing unit tests. Strict all-target/all-feature Clippy passes for both
+crates. The strengthened staging-entry reproduction also passes independently.
+
+## Starting point: AI driver v57
+
 The v108 follow-up starts from five active AI failures. One repair ownership bug
-is fixed. Four content outcome tests remain active and failing; their rollback
+is fixed. Four content outcome tests remained active and failing; their rollback
 comparisons do not report divergent state. Physics and acceptance thresholds
 were not changed in this investigation.
 
-Verification: 586 simulation unit tests pass (148 ignored). The content AI
-diagnostics suite has 37 passing, four failing and 65 ignored tests. Strict
+At that point, 586 simulation unit tests passed (148 ignored). The content AI
+diagnostics suite had 37 passing, four failing and 65 ignored tests. Strict
 Clippy passes for simulation/content, including all their targets.
 
 ## Fixed: a captured repair was deferred again

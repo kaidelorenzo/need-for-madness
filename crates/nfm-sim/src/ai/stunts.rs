@@ -336,7 +336,15 @@ impl StuntMemory {
             heuristic::needs_reward(ctx, config)
         };
         let choice = if can_plan && (needs_power || navigation.is_some()) {
-            heuristic::choose(self, ctx, config, navigation, airtime_ms)
+            heuristic::choose(
+                self,
+                ctx,
+                config,
+                navigation,
+                goal.zip(forecast)
+                    .and_then(|(goal, landing)| navigation::landing_error(ctx, goal, landing)),
+                airtime_ms,
+            )
         } else {
             None
         };
