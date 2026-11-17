@@ -5,6 +5,7 @@ use super::{
 };
 use std::{cell::RefCell, fmt::Write};
 pub(crate) mod patch;
+pub(crate) mod probe_history;
 pub(crate) mod simple_stretch;
 pub(crate) mod translation_gate;
 pub(crate) const HEADER: &str =

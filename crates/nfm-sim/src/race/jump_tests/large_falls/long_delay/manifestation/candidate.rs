@@ -78,13 +78,26 @@ fn report_simple_stretch_grid() {
 }
 
 fn candidate_grid(output: &str) {
+    candidate_grid_with_history(output, None);
+}
+
+fn candidate_grid_with_history(
+    output: &str,
+    history: Option<contact_trace::probe_history::Policy>,
+) {
     let mut csv = String::from(
         "roll,pitch,descent,spread,gap,mode,candidate,contact,first_up,last_up,last_first_negative,reversals,first_mean,last_mean,peak_rise,end_roll,end_pitch,view_roll,view_pitch,motion_alarm,max_roll_step,max_pitch_step\n",
     );
     for line in JAVA.lines().skip(1) {
         let (case, _) = row(line);
         for mode in [MODES[3], MODES[4]] {
+            if history.is_some() && mode.hz != 120 {
+                continue;
+            }
             for enabled in [false, true] {
+                if history.is_some() && enabled {
+                    continue;
+                }
                 let mode = Mode {
                     rotation: if enabled {
                         WheelRotation::CompressionWithStretch
@@ -112,7 +125,13 @@ fn candidate_grid(output: &str) {
                         previous = Some((car.physics.pxy, car.physics.pzy));
                     })
                 };
-                let stats = replay();
+                let stats = if let Some(policy) = history {
+                    // Each case owns a fresh history; never carry geometry
+                    // from one independently initialized race to another.
+                    contact_trace::probe_history::with_policy(policy, replay).0
+                } else {
+                    replay()
+                };
                 write!(
                     csv,
                     "{},{},{},{},{},{},{enabled}",
@@ -435,4 +454,22 @@ fn report_opposing_stretch_grid() {
             simple_stretch::with_strength(strength, || candidate_grid(output));
         }
     });
+}
+
+#[test]
+#[ignore = "721-condition 120 Hz grid: reset-every-tick, six-tick phases and continuous carry"]
+fn report_probe_history_grid() {
+    use contact_trace::probe_history::{self, Policy};
+    for (label, policy) in probe_history::policies() {
+        if matches!(
+            policy,
+            Policy::Periodic {
+                interval: 2 | 3,
+                ..
+            }
+        ) {
+            continue;
+        }
+        candidate_grid_with_history(&format!("nfm-probe-grid-{label}.csv"), Some(policy));
+    }
 }

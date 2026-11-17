@@ -1,3 +1,19 @@
+# Bounded probe-reset clock (v107, diagnostics only)
+
+- [x] Separate per-tick rigid pose reconstruction from probe regeneration.
+- [x] Compare bounded and continuous history, including every reset phase.
+- [x] Run 721-condition controls, unsupported flight, and nominal 20 Hz probe
+  resets at 20/60/120/240 Hz; all 132 ramp approaches remain upright.
+- [x] Preserve exact every-update baseline snapshots; full simulation suite and
+  strict simulation Clippy pass.
+- [ ] Audit steering transport, wall/platform boundaries and angular-predictor
+  geometry before introducing persistent runtime state.
+
+Both saved delayed falls have one rise across all high-rate reset phases.
+Continuous carry drifts in free flight; bounded carry is promising but height
+still varies. See [probe-reset clock investigation](probe-reset-clock-investigation.md).
+No runtime/default/agreement change.
+
 # Pending-wheel progress across rebuilding (v107, diagnostics only)
 
 - [x] Isolate 25 ms from identical saved states: a coarse prediction reaches the

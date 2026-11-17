@@ -643,6 +643,7 @@ impl Mad {
         #[cfg(test)]
         {
             let mut points = [x, y, z];
+            super::contact_trace::probe_history::apply(&mut points);
             super::contact_trace::apply_probe_offset(&mut points);
             [x, y, z] = points;
         }
@@ -1409,6 +1410,8 @@ impl Mad {
         }
         #[cfg(test)]
         super::contact_trace::record("reconstructed", self, body, grat, None);
+        #[cfg(test)]
+        super::contact_trace::probe_history::finish([x, y, z], self, body, grat);
         // The body follower has an authored-time settling response. Applying
         // its half-error correction on every fine tick accelerates the visible
         // rotation even when the physical target has the correct rate.

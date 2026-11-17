@@ -1,5 +1,10 @@
 # Pending-wheel progress across rigid rebuilding
 
+Follow-up: the [bounded probe-reset clock study](probe-reset-clock-investigation.md)
+extends the short causal handoff to full falls, ramps, unsupported flight and a
+721-case matrix. It distinguishes per-tick rigid reconstruction from resetting
+temporary geometry, with no runtime change.
+
 This investigation returns to compression-only motion after the broad stretch
 experiments. It changes no runtime physics/defaults, impulses, snapshots or
 agreement (v107 / wire 146). It adds short reproductions and a bounded diagnostic
