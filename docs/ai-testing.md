@@ -40,6 +40,13 @@ Keep fast Rust tests beside the capability they exercise. Examples include:
   solver without accidentally applying the drivetrain brake.
 - Checking conservative wall-query filtering against the complete collider list.
 
+Checkpoint recovery scenarios cover both collection axes and both directions,
+including sideways and backwards-facing landings outside the opening. They use
+an authored route so outgoing-road preview cannot hide an uncollected gate, and
+compare complete state with rollback replay at 21 and 120 Hz. A diagonal road's
+arrival plane is not the checkpoint's actual collection plane. These are
+collection and guidance contracts, not identical-trajectory or lap-time targets.
+
 Use exact assertions for discrete gates and deterministic state. Use physical
 bounds for geometric/continuous behavior. Raising a binding cruise cap should increase attainable pace on an empty
 straight; it need not improve lap time through bends and jumps.

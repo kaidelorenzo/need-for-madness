@@ -13,14 +13,13 @@ pub(super) struct RoutePlan {
 pub(super) fn goal(ctx: &Context<'_>, config: &super::config::Racing) -> DriveGoal {
     let route_index = ctx.me.route.and_then(|position| position.marker);
     let segment_end = route_index.map(|index| pursuit::segment_end(ctx.track, index));
+    let gate = ctx
+        .track
+        .next_checkpoint(ctx.progress)
+        .expect("validated checkpoint progress");
+    let gate_position = crate::world::position([gate.x, gate.y, gate.z]);
     let point = segment_end.map_or_else(
-        || {
-            let gate = ctx
-                .track
-                .next_checkpoint(ctx.progress)
-                .expect("validated checkpoint progress");
-            crate::world::position([gate.x, gate.y, gate.z])
-        },
+        || gate_position,
         |index| crate::world::position(ctx.track.racing_route()[index].position),
     );
     let [x, z] = [point[0], point[2]];
@@ -63,10 +62,33 @@ pub(super) fn goal(ctx: &Context<'_>, config: &super::config::Racing) -> DriveGo
             .find(|&index| route[index].kind != -3)
             .map(|index| crate::world::position(route[index].position))
     });
+    // A route's outgoing leg is only useful after its gate is collected.
+    // Beyond an uncollected gate, approach from our present side instead of
+    // letting path pursuit advance onto the outgoing road. Use the actual
+    // collection plane, not the incoming road's heading: diagonal approaches
+    // and lateral displacements need not have crossed the gate's plane.
+    let axis = match gate.axis {
+        crate::race::Axis::X => 0,
+        crate::race::Axis::Z => 2,
+    };
+    let returning = point == gate_position
+        && approach.is_some_and(|before| {
+            (f64::from(ctx.me.position[axis]) - f64::from(gate_position[axis]))
+                * f64::from(gate_position[axis] - before[axis])
+                > 0.0
+        });
     DriveGoal {
-        approach,
-        target: [x, ctx.me.position[1] as i32, z],
-        next,
+        approach: if returning { None } else { approach },
+        target: if returning {
+            [
+                gate_position[0],
+                ctx.me.position[1] as i32,
+                gate_position[2],
+            ]
+        } else {
+            [x, ctx.me.position[1] as i32, z]
+        },
+        next: if returning { None } else { next },
         speed_limit: None,
         kind: GoalKind::Race,
     }
@@ -259,5 +281,27 @@ mod tests {
         let after = at([0.0, 0.0, -500.0], 1);
         assert_eq!(after.target[0], 0);
         assert!(after.target[2] < -500 && after.target[2] >= -10000);
+    }
+
+    #[test]
+    fn an_uncollected_gate_can_be_approached_from_its_far_side() {
+        let goal = at([-12000.0, 0.0, -10000.0], 1);
+        assert_eq!([goal.target[0], goal.target[2]], [-10000, -10000]);
+        assert_eq!(goal.approach, None, "return from the current position");
+        assert_eq!(
+            goal.next, None,
+            "collect before following the outgoing road"
+        );
+    }
+
+    #[test]
+    fn a_diagonal_approach_is_not_an_overshoot_of_the_actual_gate_plane() {
+        // The incoming road runs diagonally from (-10000, -10000). This
+        // displacement is beyond its perpendicular arrival plane, but still
+        // on the original side of the axis-Z checkpoint's collection plane.
+        let goal = at([10000.0, 0.0, -500.0], 0);
+        assert_eq!([goal.target[0], goal.target[2]], [0, 0]);
+        assert!(goal.approach.is_some());
+        assert!(goal.next.is_some());
     }
 }

@@ -1,3 +1,23 @@
+# Checkpoint recovery from either direction (driver v60)
+
+- [x] Keep checkpoint collection direction-independent; leave source physics/rules unchanged.
+- [x] On a final approach beyond an uncollected gate, aim back through the gate
+  from the current position instead of following the authored outgoing road.
+- [x] Use the actual collection axis to distinguish an overshoot from a lateral
+  displacement on a diagonal incoming road; retain normal route/corner preview.
+- [x] Cover both axes/directions, grounded starts, sideways/backwards-facing
+  airborne landings and complete-state rollback at 21 and 120 Hz (32 scenarios).
+- [x] Qualify simulation/content integration and strict Clippy.
+
+The original predictive controller already recovered through the controlled
+cases. This change removes the conflicting underlying route intent; it does not
+claim an improvement in lap times. The airborne checks require actual collection
+within a bounded ten-second observation, rather than identical paths or a tight
+recovery-time target. No new persistent AI state or physics changes are needed.
+
+Verification: **816 passed, zero failed, 230 ignored** across simulation/content
+features and targets; the expanded airborne scenarios also pass separately.
+
 # Tactical opportunity systems and behavioral tests (driver v59)
 
 - [x] Base chase admission on current-power capability while retaining existing momentum.
