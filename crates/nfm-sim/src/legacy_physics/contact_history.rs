@@ -1,7 +1,7 @@
 //! Bounded collision-trajectory memory. This does not add an angular response.
 //! Java regenerates its probes each update. Interpret that reset as one explicit
 //! relaxation step: retain max(0, 1-h) of differential travel at finer resolution.
-//! Source reconstruction: https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1427
+//! [Source reconstruction](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1427).
 use super::{Body, VehicleDynamics, chassis};
 
 pub(crate) type Points = [[f32; 4]; 3];

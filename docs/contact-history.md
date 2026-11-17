@@ -108,6 +108,13 @@ correction was added to accommodate this physics change.
 
 ### AI qualification
 
+The final full-workspace run has **1,292 passing tests, five failing AI outcome
+tests, and 241 ignored tests**. The game/menu/rendering suite passes 316 tests
+with 15 ignored. All networking/server and GGRS targets pass. These results are
+from Linux; they do not establish cross-platform hash qualification.
+Strict workspace Clippy (`--all-targets --all-features -- -D warnings`) passes.
+Cargo still reports the existing `bluer 0.16.1` future-compatibility notice.
+
 Compared against the previous branch (`40101c4`), two existing content-AI failures
 remain, one previously failing case now passes, and three previously passing AI
 outcome checks regress. These remain active tests:

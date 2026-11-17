@@ -8,8 +8,16 @@
   preserving source surface ownership and traversable half-pipe joins.
 - [x] Report rigid-wall contact to forecast/AI safety rather than only moving the car.
 - [x] Verify runtime state replay/lifecycle, GGRS and all eight fingerprint policies.
-- [ ] Finish the broad workspace and descriptive matrix qualification; compare AI
+- [x] Finish the full workspace and descriptive matrix qualification; compare AI
   failures against the preceding branch before classifying regressions.
+
+The full workspace run reports **1,292 passed, five failed, 241 ignored**. All
+five failures are active AI power/repair outcome checks: two already failed on
+the previous branch, three newly regress, and one old failure now passes.
+The 29,232-row landing matrix (9,024 contact-history scenarios) has no motion
+alarms. All game/menu/rendering, GGRS, protocol, networking and server targets pass.
+The eight replay fingerprints cover the new flag, and independent Java fixtures
+remain unchanged. See the AI qualification table in the model notes.
 
 See [the implemented model and constants](contact-history.md). The older sections
 below describe historical experiments rather than current defaults.
