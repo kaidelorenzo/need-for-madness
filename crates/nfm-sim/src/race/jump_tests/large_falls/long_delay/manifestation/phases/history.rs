@@ -123,22 +123,34 @@ fn probe_history_every_tick_reset_preserves_compression_snapshots() {
     let mode = MODES[4];
     for (_, case) in selected() {
         let expected = rust_samples(case, mode).1;
-        let (actual, history) = probe_history::with_policy(
+        for policy in [
             Policy::Periodic {
                 interval: 1,
                 phase: 0,
             },
-            || rust_samples(case, mode).1,
-        );
-        assert_eq!(actual, expected);
-        assert_eq!(history.len(), usize::try_from(mode.frames()).unwrap());
-        assert!(history.iter().all(|h| h.applied.abs() < f64::EPSILON));
+            // A whole authored relaxation step must discard exactly as much
+            // history as source regeneration, independently of the replay rate.
+            Policy::Relaxed { elapsed: 1.0 },
+        ] {
+            let (actual, history) =
+                probe_history::with_policy(policy, || rust_samples(case, mode).1);
+            assert_eq!(actual, expected);
+            assert_eq!(history.len(), usize::try_from(mode.frames()).unwrap());
+            assert!(history.iter().all(|h| h.applied.abs() < f64::EPSILON));
+        }
     }
 }
 
 #[test]
 #[ignore = "unsupported mixed-channel control: body/probe separation without ground responses"]
 fn report_probe_history_unsupported_flight() {
+    unsupported_flight(
+        probe_history::Component::All,
+        "nfm-probe-history-flight.csv",
+    );
+}
+
+fn unsupported_flight(component: probe_history::Component, output: &str) {
     let mode = MODES[4];
     let case = selected()[2].1;
     let (mut start, _) = super::residual::saved_cancellation(case, mode);
@@ -154,10 +166,10 @@ fn report_probe_history_unsupported_flight() {
             baseline.snapshot()
         })
         .collect();
-    for (label, policy) in probe_history::policies() {
+    for (label, policy) in component_policies(mode.hz) {
         let mut sim = rotation::simulation(mode.hz, mode.fixes, mode.scaling, case);
         sim.restore(&start);
-        let (actual, history) = probe_history::with_policy(policy, || {
+        let (actual, history) = probe_history::with_component(policy, component, || {
             (0..mode.hz)
                 .map(|_| {
                     advance(&mut sim, mode);
@@ -195,11 +207,7 @@ fn report_probe_history_unsupported_flight() {
         )
         .unwrap();
     }
-    fs::write(
-        std::env::temp_dir().join("nfm-probe-history-flight.csv"),
-        csv,
-    )
-    .unwrap();
+    fs::write(std::env::temp_dir().join(output), csv).unwrap();
 }
 
 #[test]
@@ -240,3 +248,6 @@ fn report_probe_history_rate_landings() {
     )
     .unwrap();
 }
+
+mod components;
+use components::component_policies;

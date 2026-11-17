@@ -1,5 +1,10 @@
 # Bounded collision-probe history
 
+The [probe-adaptation follow-up](probe-adaptation-investigation.md) separates
+angular and nonrigid residuals, audits same-state rate budgets, and compares a
+gradual source-step relaxation against these periodic resets. It adds no runtime
+state or default change.
+
 This is a diagnostic continuation of the [rebuild-progress investigation](rebuild-progress-investigation.md).
 Runtime physics, defaults, rollback state and agreement remain unchanged
 (v107 / wire 146). All experiments explicitly select compression-only rotation.

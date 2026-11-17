@@ -1,3 +1,20 @@
+# Probe adaptation and regeneration alternatives (v107, diagnostics only)
+
+- [x] Split discarded motion into rigid angular tangent and orthogonal deformation;
+  qualify the projection independently of the solver.
+- [x] Compare component carry and frozen-state rate budgets: no omitted travel
+  multiplier identified; both components affect pending-contact progress.
+- [x] Test source-step relaxation instead of periodic resets: saved cases retain
+  one rise at 21/60/120/240 Hz, with no 721-grid alarms or 24 ramp overturns.
+- [x] Preserve fresh-probe snapshots at one authored relaxation step; full active
+  sim suite and strict simulation Clippy pass.
+- [ ] Qualify geometry boundaries and frame/state semantics before any runtime
+  candidate. Relaxation is an intentional model interpretation, not a proven
+  missing time conversion or Java bug fix.
+
+See [probe-adaptation investigation](probe-adaptation-investigation.md).
+Runtime/defaults/agreement are unchanged.
+
 # Bounded probe-reset clock (v107, diagnostics only)
 
 - [x] Separate per-tick rigid pose reconstruction from probe regeneration.

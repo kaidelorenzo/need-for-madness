@@ -2,11 +2,21 @@
 //! update. The residual stays world-aligned; this is not production state.
 use super::{Body, VehicleDynamics, rigid_points};
 use std::cell::RefCell;
+mod modes;
+pub(crate) use modes::{Component, filter as project_component};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Policy {
-    Periodic { interval: u32, phase: u32 },
+    Periodic {
+        interval: u32,
+        phase: u32,
+    },
     Continuous,
+    /// Diagnostic explicit-Euler relaxation of regeneration over one authored
+    /// update. Matches a full reset at h=1; not a uniquely derived source law.
+    Relaxed {
+        elapsed: f32,
+    },
 }
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Sample {
@@ -17,6 +27,7 @@ pub(crate) struct Sample {
 }
 struct History {
     policy: Policy,
+    component: Component,
     tick: u32,
     offset: Option<[[f32; 4]; 3]>,
     applied: f64,
@@ -32,6 +43,13 @@ fn norm(offset: [[f32; 4]; 3]) -> f64 {
         .fold(0.0, f64::max)
 }
 pub(crate) fn with_policy<R>(policy: Policy, run: impl FnOnce() -> R) -> (R, Vec<Sample>) {
+    with_component(policy, Component::All, run)
+}
+pub(crate) fn with_component<R>(
+    policy: Policy,
+    component: Component,
+    run: impl FnOnce() -> R,
+) -> (R, Vec<Sample>) {
     struct Reset;
     impl Drop for Reset {
         fn drop(&mut self) {
@@ -41,6 +59,9 @@ pub(crate) fn with_policy<R>(policy: Policy, run: impl FnOnce() -> R) -> (R, Vec
     if let Policy::Periodic { interval, phase } = policy {
         assert!(interval > 0 && phase < interval);
     }
+    if let Policy::Relaxed { elapsed } = policy {
+        assert!(elapsed.is_finite() && elapsed > 0.0);
+    }
     HISTORY.with_borrow_mut(|h| {
         assert!(
             h.is_none(),
@@ -48,6 +69,7 @@ pub(crate) fn with_policy<R>(policy: Policy, run: impl FnOnce() -> R) -> (R, Vec
         );
         *h = Some(History {
             policy,
+            component,
             tick: 0,
             offset: None,
             applied: 0.0,
@@ -67,14 +89,24 @@ pub(crate) fn apply(points: &mut [[f32; 4]; 3]) {
         };
         h.applied = 0.0;
         h.reset = 0.0;
-        let reset = match h.policy {
-            Policy::Periodic { interval, phase } => (h.tick + phase).is_multiple_of(interval),
-            Policy::Continuous => false,
+        let retention = match h.policy {
+            Policy::Periodic { interval, phase } => {
+                if (h.tick + phase).is_multiple_of(interval) {
+                    0.0
+                } else {
+                    1.0
+                }
+            }
+            Policy::Continuous => 1.0,
+            Policy::Relaxed { elapsed } => (1.0 - elapsed).max(0.0),
         };
         if let Some(offset) = h.offset {
-            if reset {
+            if retention <= 0.0 {
                 h.reset = norm(offset);
             } else {
+                let removed = offset.map(|a| a.map(|v| v * (1.0 - retention)));
+                let offset = offset.map(|a| a.map(|v| v * retention));
+                h.reset = norm(removed);
                 h.applied = norm(offset);
                 for (p, d) in points.iter_mut().zip(offset) {
                     for (p, d) in p.iter_mut().zip(d) {
@@ -96,6 +128,7 @@ pub(crate) fn finish(projected: [[f32; 4]; 3], mad: &VehicleDynamics, body: &Bod
             let mean = super::super::chassis::mean(residual);
             residual.map(|r| r - mean)
         });
+        let offset = modes::filter(rigid, offset, h.component);
         h.offset = Some(offset);
         h.samples.push(Sample {
             tick: h.tick,

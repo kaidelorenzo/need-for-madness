@@ -473,3 +473,14 @@ fn report_probe_history_grid() {
         candidate_grid_with_history(&format!("nfm-probe-grid-{label}.csv"), Some(policy));
     }
 }
+
+#[test]
+#[ignore = "721-condition source-step probe-relaxation control, without stretch"]
+fn report_relaxed_probe_grid() {
+    candidate_grid_with_history(
+        "nfm-probe-grid-relaxed.csv",
+        Some(contact_trace::probe_history::Policy::Relaxed {
+            elapsed: crate::race::LEGACY_UPDATES_PER_SECOND / 120.0,
+        }),
+    );
+}
