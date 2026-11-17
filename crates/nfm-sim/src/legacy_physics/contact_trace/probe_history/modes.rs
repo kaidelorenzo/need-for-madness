@@ -17,6 +17,36 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
         a[0] * b[1] - a[1] * b[0],
     ]
 }
+fn basis(points: Points) -> [[f64; 3]; 3] {
+    let edge = |i| std::array::from_fn(|a| f64::from(points[a][i]) - f64::from(points[a][0]));
+    let unit = |v: [f64; 3]| {
+        let length = libm::sqrt(dot(v, v));
+        assert!(length > 0.0);
+        v.map(|v| v / length)
+    };
+    let first = unit(edge(1));
+    let second = edge(2);
+    let second = unit(std::array::from_fn(|a| {
+        second[a] - dot(second, first) * first[a]
+    }));
+    [first, second, cross(first, second)]
+}
+/// Alternative interpretation: deformation attached to the body's local frame,
+/// versus world-space independent probe motion. Neither is assumed correct.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "Diagnostic frame transport returns to f32 probes"
+)]
+pub(super) fn transport(previous: Points, current: Points, offset: Points) -> Points {
+    let old = basis(previous);
+    let new = basis(current);
+    std::array::from_fn(|a| {
+        std::array::from_fn(|k| {
+            let world = std::array::from_fn(|b| f64::from(offset[b][k]));
+            (0..3).map(|b| dot(old[b], world) * new[b][a]).sum::<f64>() as f32
+        })
+    })
+}
 fn tangent(points: Points, residual: Points) -> [[f64; 3]; 4] {
     let mean: [f64; 3] = points.map(|a| a.into_iter().map(f64::from).sum::<f64>() / 4.0);
     let arms: [[f64; 3]; 4] =
@@ -80,6 +110,32 @@ mod tests {
         [0.0; 4],
         [150.0, 150.0, -150.0, -150.0],
     ];
+    #[test]
+    fn probe_transport_follows_a_quarter_turn_without_origin_translation() {
+        let rotated = [
+            POINTS[2].map(|v| v + 500.0),
+            POINTS[1].map(|v| v - 300.0),
+            POINTS[0].map(|v| -v + 200.0),
+        ];
+        let offset = [
+            [1.0, -2.0, 3.0, -2.0],
+            [4.0, -1.0, -1.0, -2.0],
+            [2.0, 3.0, -4.0, -1.0],
+        ];
+        let actual = transport(POINTS, rotated, offset);
+        let expected = [offset[2], offset[1], offset[0].map(|v| -v)];
+        for a in 0..3 {
+            for k in 0..4 {
+                assert!((actual[a][k] - expected[a][k]).abs() < 1e-5);
+            }
+        }
+        let returned = transport(rotated, POINTS, actual);
+        for a in 0..3 {
+            for k in 0..4 {
+                assert!((returned[a][k] - offset[a][k]).abs() < 1e-5);
+            }
+        }
+    }
     #[test]
     fn probe_modes_retain_rotational_tangents_and_remove_axial_and_diagonal_strain() {
         for residual in [

@@ -231,6 +231,43 @@ mod tests {
     }
 
     #[test]
+    fn reconciling_channels_to_rigid_travel_can_reverse_a_pending_channel_without_contact() {
+        // Characterize a proposed alternative, not a desired runtime rule.
+        // There is no floor/contact here. The pending channel must stay down
+        // under the existing source model, even if its rigid corner moves up.
+        for elapsed in [1.0, 0.173] {
+            let velocity = [109.0, -90.0, -90.0, -90.0];
+            let mut f = flat(0.0);
+            f.free_velocity = velocity;
+            let mut free = f.start;
+            for (y, v) in free[1].iter_mut().zip(velocity) {
+                *y += v * elapsed;
+            }
+            let (pitch, roll) = super::super::chassis::experimental_alignment(
+                GEOMETRY, velocity, free, free, elapsed, f,
+            );
+            let pose = Orientation {
+                roll,
+                pitch,
+                ..f.orientation
+            };
+            let origin = super::super::chassis::reconstruct_origin(GEOMETRY, 0, pose, free);
+            let rigid = wheel_points(GEOMETRY, 0, pose, origin);
+            let inferred =
+                std::array::from_fn::<_, 4, _>(|k| (rigid[1][k] - f.start[1][k]) / elapsed);
+            assert!(
+                velocity[0] > 0.0 && inferred[0] < 0.0,
+                "a velocity fit would synthesize a sign reversal without collision"
+            );
+            let mean = |a: [f32; 4]| a.into_iter().sum::<f32>() / 4.0;
+            assert!(
+                (mean(inferred) - mean(velocity)).abs() < 0.0001,
+                "centroid preservation does not preserve individual rebound channels"
+            );
+        }
+    }
+
+    #[test]
     #[ignore = "known failure: optional stretch interprets diagonal probe warp as rigid pitch/roll"]
     fn diagonal_probe_warp_does_not_add_rigid_body_rotation() {
         for h in [1.0, 0.173] {

@@ -78,12 +78,13 @@ fn report_simple_stretch_grid() {
 }
 
 fn candidate_grid(output: &str) {
-    candidate_grid_with_history(output, None);
+    candidate_grid_with_history(output, None, false);
 }
 
 fn candidate_grid_with_history(
     output: &str,
     history: Option<contact_trace::probe_history::Policy>,
+    probe_angles: bool,
 ) {
     let mut csv = String::from(
         "roll,pitch,descent,spread,gap,mode,candidate,contact,first_up,last_up,last_first_negative,reversals,first_mean,last_mean,peak_rise,end_roll,end_pitch,view_roll,view_pitch,motion_alarm,max_roll_step,max_pitch_step\n",
@@ -128,7 +129,16 @@ fn candidate_grid_with_history(
                 let stats = if let Some(policy) = history {
                     // Each case owns a fresh history; never carry geometry
                     // from one independently initialized race to another.
-                    contact_trace::probe_history::with_policy(policy, replay).0
+                    if probe_angles {
+                        contact_trace::probe_history::with_probe_angles(
+                            policy,
+                            contact_trace::probe_history::Transport::World,
+                            replay,
+                        )
+                        .0
+                    } else {
+                        contact_trace::probe_history::with_policy(policy, replay).0
+                    }
                 } else {
                     replay()
                 };
@@ -470,7 +480,7 @@ fn report_probe_history_grid() {
         ) {
             continue;
         }
-        candidate_grid_with_history(&format!("nfm-probe-grid-{label}.csv"), Some(policy));
+        candidate_grid_with_history(&format!("nfm-probe-grid-{label}.csv"), Some(policy), false);
     }
 }
 
@@ -482,5 +492,18 @@ fn report_relaxed_probe_grid() {
         Some(contact_trace::probe_history::Policy::Relaxed {
             elapsed: crate::race::LEGACY_UPDATES_PER_SECOND / 120.0,
         }),
+        false,
+    );
+}
+
+#[test]
+#[ignore = "721-condition control measuring free compression from carried probes"]
+fn report_probe_history_angle_grid() {
+    candidate_grid_with_history(
+        "nfm-probe-grid-angle.csv",
+        Some(contact_trace::probe_history::Policy::Relaxed {
+            elapsed: crate::race::LEGACY_UPDATES_PER_SECOND / 120.0,
+        }),
+        true,
     );
 }

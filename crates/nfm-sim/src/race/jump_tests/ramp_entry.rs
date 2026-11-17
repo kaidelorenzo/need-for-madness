@@ -2,6 +2,7 @@
 use super::*;
 mod contact_report;
 mod feedback;
+mod history_boundaries;
 mod landing_pose_tests;
 mod landing_report;
 mod playtest_report;

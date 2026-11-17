@@ -319,6 +319,15 @@ pub(super) fn experimental_alignment(
             rest,
             h,
         );
+        #[cfg(test)]
+        let free_shortening = super::contact_trace::probe_history::actual_shortening(
+            frame.start,
+            free,
+            [i, j],
+            rest,
+            h,
+        )
+        .unwrap_or(free_shortening);
         let free_rate = compression_radians(free_shortening);
         // Free motion and contact share the squared-shortening clock.
         // Projection stays geometric; its angular response advances over time.

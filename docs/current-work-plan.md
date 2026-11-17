@@ -1,3 +1,21 @@
+# Probe candidate diligence (v107, diagnostics only)
+
+- [x] Compare periodic/gradual/continuous history across walls, finite platform
+  departure/partial landing, steering and trick-ramp boundaries: 170 runs per model.
+- [x] Compare world-space history against body-frame transport.
+- [x] Measure angular response from carried geometry as a separate counterfactual;
+  retain its large small-fall rotation change and native multiple-rise differences.
+- [x] Characterize channel reconciliation: it can reverse a pending channel without
+  an impact. Review conventional rigid-body impulses as a larger model replacement.
+- [x] Prove replay needs predictor state; restoring it alongside the sim reproduces
+  the continuation exactly. Full active suite and strict simulation Clippy pass.
+- [ ] Before runtime integration, choose contact-query versus shape-history semantics
+  and qualify wall prior geometry, lifecycle transitions and multi-car collisions.
+
+Gradual contact-history draining remains the narrow leading candidate, not a
+proven source conversion. No runtime/default change. See
+[candidate diligence](probe-candidate-diligence.md).
+
 # Probe adaptation and regeneration alternatives (v107, diagnostics only)
 
 - [x] Split discarded motion into rigid angular tangent and orthogonal deformation;

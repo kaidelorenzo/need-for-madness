@@ -153,3 +153,34 @@ fn report_relaxed_probe_history_rates() {
     )
     .unwrap();
 }
+
+#[test]
+#[ignore = "free angular geometry consistency for source-step probe relaxation"]
+fn report_probe_history_angle_landings() {
+    use probe_history::Transport;
+    let mut csv = String::from(
+        "hz,case,policy,first_contact_ms,last_initial_ms,mean_channel_rises,peak_rise_cm,initial_roll_travel,initial_pitch_travel,max_angle_step,max_probe_reset_cm,max_residual_cm,max_applied_cm\n",
+    );
+    for hz in [21, 60, 120, 240] {
+        let mode = Mode { hz, ..MODES[4] };
+        let policy = component_policies(hz).pop().unwrap().1;
+        for (name, case) in selected() {
+            let sim = rotation::simulation(hz, mode.fixes, mode.scaling, case);
+            let ((samples, _), history) =
+                probe_history::with_probe_angles(policy, Transport::World, || {
+                    collect_samples(sim, mode)
+                });
+            write!(
+                csv,
+                "{hz},{}",
+                measure(name, "probe-angles", &samples, &history, hz, false)
+            )
+            .unwrap();
+        }
+    }
+    fs::write(
+        std::env::temp_dir().join("nfm-probe-history-angle-landings.csv"),
+        csv,
+    )
+    .unwrap();
+}

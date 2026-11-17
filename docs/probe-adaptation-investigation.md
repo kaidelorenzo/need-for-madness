@@ -1,5 +1,10 @@
 # Probe adaptation before adding a new solver model
 
+The [candidate-diligence follow-up](probe-candidate-diligence.md) adds steering,
+wall/platform and replay controls, compares frame transport and actual-probe
+angular geometry, and reviews channel reconciliation and rigid-body alternatives.
+It keeps all candidate behavior test-only.
+
 This follows the [bounded-history study](probe-reset-clock-investigation.md).
 All interventions remain test-only, compression-only controls. Runtime physics,
 defaults, agreement (v107 / wire 146), network state and production dependencies
