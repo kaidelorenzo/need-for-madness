@@ -1,3 +1,18 @@
+# Current playtest follow-up
+
+- [ ] Reproduce persistent near-ground alternating-wheel bouncing and spinning; compare source-rate and high-rate behavior before selecting a fix.
+- [ ] Reproduce and investigate the center collision in the paired half-pipe, including AI obstacle perception and Java behavior.
+- [x] Label single-player restart directly and verify multiplayer wording.
+- [ ] Improve the navigation arrow and distinguish forward from backward bearings.
+- [ ] Investigate white areas on normal ramps on Dr Monsta’s first NFM 2 stage against Java.
+- [ ] Compare car damage paint and appearance against Java and improve any confirmed discrepancies.
+
+Half-pipe investigation: the AI wall query detects an inner cap on crossing the join,
+while a cap-free control is clear. Along-seam physics samples also show differences
+with caps at 120 Hz; their starting height and support require qualification before
+interpreting the effect. Diagnostics: `report_halfpipe_ai_wall_queries` and
+`report_driving_along_halfpipe_seam` with the `legacy-oracle` feature.
+
 # Checkpoint recovery from either direction (driver v60)
 
 - [x] Keep checkpoint collection direction-independent; leave source physics/rules unchanged.

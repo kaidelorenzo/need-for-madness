@@ -162,3 +162,57 @@ fn repaired_walls_preserve_the_sources_traversable_halfpipe_join() {
         );
     }
 }
+
+#[test]
+#[ignore = "diagnose paths along the paired-pipe seam"]
+fn report_driving_along_halfpipe_seam() {
+    for hz in [21, 120] {
+        for fixes in [false, true] {
+            for x in [800.0_f32, 980.0, 1160.0] {
+                for direction in [-1.0_f32, 1.0] {
+                    for walls in [false, true] {
+                        let mut sim = simulation(hz, fixes, walls);
+                        let e = sim.entities[0];
+                        {
+                            let mut body = sim.world.get_mut::<VehicleBody>(e).unwrap();
+                            body.x = x;
+                            body.z = -700.0 * direction;
+                            body.xz = if direction > 0.0 { 0.0 } else { 180.0 };
+                        }
+                        {
+                            let mut physics = sim.world.get_mut::<VehiclePhysics>(e).unwrap();
+                            physics.scx = [0.0; 4];
+                            physics.scz = [120.0 * direction; 4];
+                        }
+                        for _ in 0..hz * 2 {
+                            sim.step([Input::from_bits(Input::UP).unwrap()]);
+                        }
+                        let c = &sim.snapshot().cars[0];
+                        println!(
+                            "SEAM hz={hz} fixes={fixes} x={x} dir={direction} walls={walls} end_x={} end_z={} speed={} damage={}",
+                            c.body.x, c.body.z, c.physics.speed, c.physics.hitmag
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "compare AI wall queries across the half-pipe join"]
+fn report_halfpipe_ai_wall_queries() {
+    use crate::ai::perception::{TrackIndex, TrackView};
+    for caps in [false, true] {
+        let track = track(caps);
+        let index = TrackIndex::new(&track);
+        let view = TrackView {
+            track: &track,
+            index: &index,
+        };
+        for z in [-700.0, -200.0, 200.0, 700.0] {
+            let hit = view.wall_clearance([0.0, 84.0, -z], [1960.0, 84.0, -z], 100.0);
+            println!("AI_SEAM caps={caps} z={z} hit={hit:?}");
+        }
+    }
+}

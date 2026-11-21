@@ -93,7 +93,13 @@ impl Context<'_> {
             return Vec::new();
         };
         if let View::Pause(page) = view {
-            let mut specs = pause_specs(page, self.session.as_ref().is_some_and(|l| l.is_host()));
+            let mut specs = pause_specs(
+                page,
+                self.session.as_ref().is_some_and(|l| l.is_host()),
+                self.race
+                    .as_ref()
+                    .is_some_and(|r| matches!(r.mode, crate::race::Mode::Offline(_))),
+            );
             if self.race.as_ref().is_some_and(|r| r.is_spectator()) {
                 specs.retain(|s| s.intent != Intent::Pause(crate::race::PauseChoice::Restart));
             }
@@ -645,7 +651,7 @@ fn text_specs(page: Page, network: &NetworkMenu) -> Vec<Spec> {
     specs
 }
 
-fn pause_specs(page: crate::race::PausePage, host: bool) -> Vec<Spec> {
+fn pause_specs(page: crate::race::PausePage, host: bool, offline: bool) -> Vec<Spec> {
     use crate::race::{PauseChoice, PausePage};
     if page == PausePage::Controls {
         return vec![Spec::back("Back", Intent::PauseBack)];
@@ -657,7 +663,14 @@ fn pause_specs(page: crate::race::PausePage, host: bool) -> Vec<Spec> {
             if choice == PauseChoice::Resume {
                 Spec::back(choice.label(), Intent::Pause(choice))
             } else {
-                Spec::new(choice.label(), Intent::Pause(choice))
+                Spec::new(
+                    if offline && choice == PauseChoice::Restart {
+                        "Restart"
+                    } else {
+                        choice.label()
+                    },
+                    Intent::Pause(choice),
+                )
             }
         })
         .collect()
@@ -724,4 +737,21 @@ fn nearby_specs(page: Page, nearby: &crate::menu::nearby::Nearby, back: Spec) ->
         return vec![back];
     }
     unreachable!("nearby page")
+}
+
+#[cfg(test)]
+mod pause_label_tests {
+    use super::*;
+    #[test]
+    fn restart_label_matches_session_type() {
+        use crate::race::{PauseChoice, PausePage};
+        for (offline, expected) in [(true, "Restart"), (false, "Request restart")] {
+            let specs = pause_specs(PausePage::Menu, false, offline);
+            let restart = specs
+                .iter()
+                .find(|spec| spec.intent == Intent::Pause(PauseChoice::Restart))
+                .unwrap();
+            assert_eq!(restart.label, expected);
+        }
+    }
 }
