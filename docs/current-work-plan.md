@@ -13,9 +13,11 @@ Four Dimensional Vertigo opening trace: at 120 Hz several race-goal cars brake n
 Neutral flat-ground ten-second landing sweep: 15 Tornado Shark poses at 21 and 120 Hz all settled; this does not reproduce the reported alternating-wheel motion on tracks.
 
 Half-pipe investigation: the AI wall query detects an inner cap on crossing the join,
-while a cap-free control is clear. Along-seam physics samples also show differences
-with caps at 120 Hz; their starting height and support require qualification before
-interpreting the effect. Diagnostics: `report_halfpipe_ai_wall_queries` and
+while a cap-free control is clear. A new 42-update Java fixture starting along the
+seam has identical motion and damage with and without the internal caps. The Rust
+120 Hz counterfactual first differs when a reconstructed wheel crosses an inner face;
+its pose differs from the Java trajectory, so the correct response in that exact
+configuration still needs qualification before changing wall eligibility. Diagnostics: `report_halfpipe_ai_wall_queries` and
 `report_driving_along_halfpipe_seam` with the `legacy-oracle` feature.
 
 # Checkpoint recovery from either direction (driver v60)

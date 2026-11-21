@@ -249,6 +249,7 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
         ("WallRunner", None, "wall_contacts"),
         ("WallMotionRunner", None, "wall_motion"),
         ("HalfpipeSeamRunner", None, "halfpipe_seam"),
+        ("HalfpipeSeamRunner", Some("along"), "halfpipe_seam_along"),
         ("Runner", Some("rough:3:0"), "rough3_tornado"),
         ("Runner", Some("rough:4:0"), "rough4_tornado"),
         ("Runner", Some("rough:3:8"), "rough3_slot8"),

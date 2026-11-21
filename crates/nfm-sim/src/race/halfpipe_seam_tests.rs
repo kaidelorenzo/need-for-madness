@@ -216,3 +216,94 @@ fn report_halfpipe_ai_wall_queries() {
         }
     }
 }
+
+#[test]
+#[ignore = "identify first cap-dependent response for the along-seam case"]
+#[allow(
+    clippy::float_cmp,
+    reason = "Trace the first bit-identical deterministic state divergence"
+)]
+fn report_halfpipe_seam_first_difference() {
+    for hz in [21, 120] {
+        let mut control = simulation(hz, true, false);
+        let mut full = simulation(hz, true, true);
+        for sim in [&mut control, &mut full] {
+            let entity = sim.entities[0];
+            let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
+            body.x = 980.0;
+            body.z = -700.0;
+            body.xz = 0.0;
+            let mut physics = sim.world.get_mut::<VehiclePhysics>(entity).unwrap();
+            physics.scx = [0.0; 4];
+            physics.scz = [120.0; 4];
+        }
+        for tick in 0..hz * 2 {
+            control.step([Input::from_bits(Input::UP).unwrap()]);
+            let trace = crate::legacy_physics::contact_trace::capture(|| {
+                full.step([Input::from_bits(Input::UP).unwrap()]);
+            });
+            let a = control.snapshot();
+            let b = full.snapshot();
+            let a = &a.cars[0];
+            let b = &b.cars[0];
+            let pa = [
+                a.body.x,
+                a.body.y,
+                a.body.z,
+                a.body.xz,
+                a.body.xy,
+                a.body.zy,
+                a.physics.speed,
+            ];
+            let pb = [
+                b.body.x,
+                b.body.y,
+                b.body.z,
+                b.body.xz,
+                b.body.xy,
+                b.body.zy,
+                b.physics.speed,
+            ];
+            if pa != pb
+                || a.physics.scx != b.physics.scx
+                || a.physics.scy != b.physics.scy
+                || a.physics.scz != b.physics.scz
+            {
+                for sample in trace.iter().filter(|s| {
+                    ["probe_start", "free", "collision", "projected"].contains(&s.stage)
+                }) {
+                    println!(
+                        "SEAM_PHASE hz={hz} tick={tick} stage={} points={:?} vx={:?}",
+                        sample.stage, sample.points, sample.lateral_velocity
+                    );
+                }
+                println!(
+                    "SEAM_FIRST hz={hz} tick={tick} without={pa:?} with={pb:?} ax={:?} bx={:?} ay={:?} by={:?} az={:?} bz={:?}",
+                    a.physics.scx,
+                    b.physics.scx,
+                    a.physics.scy,
+                    b.physics.scy,
+                    a.physics.scz,
+                    b.physics.scz
+                );
+                break;
+            }
+        }
+    }
+}
+
+#[test]
+fn java_along_join_motion_does_not_depend_on_internal_caps() {
+    let rows: Vec<Vec<_>> = include_str!("../../tests/fixtures/halfpipe_seam_along.csv")
+        .lines()
+        .map(|line| line.split(',').collect())
+        .collect();
+    assert_eq!(rows.len(), 84);
+    for tick in 0..42 {
+        assert_eq!(
+            &rows[tick][2..7],
+            &rows[tick + 42][2..7],
+            "Java tick {tick}"
+        );
+    }
+}
