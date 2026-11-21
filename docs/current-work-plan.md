@@ -1,11 +1,16 @@
 # Current playtest follow-up
 
+- [ ] Investigate AI slowing at the start of 4 Dimensional Vertigo; trace the decision and control before changing it.
 - [ ] Reproduce persistent near-ground alternating-wheel bouncing and spinning; compare source-rate and high-rate behavior before selecting a fix.
 - [ ] Reproduce and investigate the center collision in the paired half-pipe, including AI obstacle perception and Java behavior.
 - [x] Label single-player restart directly and verify multiplayer wording.
-- [ ] Improve the navigation arrow and distinguish forward from backward bearings.
+- [x] Enlarge the navigation arrow and distinguish forward from backward bearings; verify its rendered silhouette.
 - [ ] Investigate white areas on normal ramps on Dr Monsta’s first NFM 2 stage against Java.
 - [ ] Compare car damage paint and appearance against Java and improve any confirmed discrepancies.
+
+Four Dimensional Vertigo opening trace: at 120 Hz several race-goal cars brake near one second; investigate traffic following and lane choices before changing policy.
+
+Neutral flat-ground ten-second landing sweep: 15 Tornado Shark poses at 21 and 120 Hz all settled; this does not reproduce the reported alternating-wheel motion on tracks.
 
 Half-pipe investigation: the AI wall query detects an inner cap on crossing the join,
 while a cap-free control is clear. Along-seam physics samples also show differences

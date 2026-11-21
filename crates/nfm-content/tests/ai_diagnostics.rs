@@ -839,3 +839,35 @@ mod clearance;
 
 #[path = "ai_diagnostics/lines.rs"]
 mod lines;
+
+#[test]
+#[ignore = "trace starting decisions and inputs on Four Dimensional Vertigo"]
+fn report_vertigo_opening_decisions() {
+    let hz = 120;
+    let definition = definition(26, hz, 0, 6, true);
+    let mut sim = Simulation::from_definition(&definition);
+    for frame in 1..=hz * 8 {
+        sim.step([Input::NEUTRAL]);
+        if frame % (hz / 4) != 0 {
+            continue;
+        }
+        let state = sim.snapshot();
+        let plans = sim.ai_plans();
+        for (slot, car) in state.cars.iter().enumerate().skip(1) {
+            println!(
+                "VERTIGO frame={frame} slot={slot} x={:.0} z={:.0} speed={:.1} power={:.1} damage={} controller={:?} plan={:?} input={}",
+                car.body.x,
+                car.body.z,
+                car.physics.speed,
+                car.physics.power,
+                car.physics.hitmag,
+                car.ai.as_ref().and_then(nfm_sim::ai::AiState::controller),
+                plans
+                    .iter()
+                    .find(|(id, _)| usize::from(id.0) == slot)
+                    .map(|(_, p)| p),
+                sim.last_inputs()[slot].bits()
+            );
+        }
+    }
+}

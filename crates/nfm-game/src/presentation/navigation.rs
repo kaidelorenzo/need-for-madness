@@ -81,8 +81,8 @@ pub(super) fn spawn(commands: &mut Commands, materials: &mut Assets<arrow::Mater
                 Arrow,
                 MaterialNode(material),
                 Node {
-                    width: px(112),
-                    height: px(64),
+                    width: px(140),
+                    height: px(80),
                     margin: UiRect::bottom(px(12)),
                     ..default()
                 },

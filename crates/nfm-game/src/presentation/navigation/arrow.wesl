@@ -10,9 +10,9 @@ struct Arrow {
 // narrow shaft remain distinguishable even when the target is directly behind.
 fn outline(p: vec2<f32>) -> f32 {
     let vertices = array<vec2<f32>, 7>(
-        vec2(0.0, 1.2), vec2(-0.55, 0.3), vec2(-0.18, 0.3),
-        vec2(-0.18, -0.9), vec2(0.18, -0.9),
-        vec2(0.18, 0.3), vec2(0.55, 0.3),
+        vec2(0.0, 1.2), vec2(-0.68, 0.22), vec2(-0.15, 0.22),
+        vec2(-0.15, -1.0), vec2(0.15, -1.0),
+        vec2(0.15, 0.22), vec2(0.68, 0.22),
     );
     var distance_squared = 100.0;
     var inside = false;
@@ -33,7 +33,7 @@ fn outline(p: vec2<f32>) -> f32 {
 
 @fragment
 fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
-    let screen = (in.uv - 0.5) * vec2(in.size.x / in.size.y, 1.0) * 2.0;
+    let screen = (in.uv - 0.5) * vec2(in.size.x / in.size.y, 1.0) * 1.6;
     // Invert perspective onto a horizontal plane viewed obliquely from above.
     // Eye distance 4.5, focal length 4, elevation sin/cos 0.6/0.8.
     // The near arrowhead grows and points down when behind; the far head
@@ -48,6 +48,9 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let pixel = max(fwidth(distance), 0.00001);
     let coverage = 1.0 - smoothstep(-0.5 * pixel, 0.5 * pixel, distance);
     let fill = 1.0 - smoothstep(-2.0 * pixel, -pixel, distance);
-    let color = mix(vec3(0.025), arrow.color.rgb, fill);
+    // Subtle face lighting helps the arrow read as a solid shape without
+    // changing the route/opponent color or obscuring its black outline.
+    let lighting = 0.88 + 0.12 * clamp(local.y + 0.4, 0.0, 1.0);
+    let color = mix(vec3(0.025), arrow.color.rgb * lighting, fill);
     return vec4(color, arrow.color.a * coverage);
 }

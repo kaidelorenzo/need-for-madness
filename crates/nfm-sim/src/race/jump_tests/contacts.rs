@@ -430,3 +430,48 @@ fn print_comparison(
         f64::from(window_ticks(updates, hz)) * 1000.0 / f64::from(hz)
     );
 }
+
+#[test]
+#[ignore = "search long-running neutral landing motion for the alternating-wheel report"]
+fn report_long_landing_motion() {
+    let base = definition();
+    for (name, roll, pitch) in POSES {
+        let start = before_contact(&base, roll, pitch);
+        for hz in [21, 120] {
+            let def = base.clone().with_tick_hz(hz).unwrap();
+            let mut sim = Simulation::from_definition(&def);
+            sim.restore(&start);
+            let mut midpoint = None;
+            let mut max_vertical = 0.0_f32;
+            for tick in 0..hz * 10 {
+                sim.step([Input::NEUTRAL]);
+                let state = sim.snapshot();
+                let c = &state.cars[0];
+                if tick == hz * 5 {
+                    midpoint = Some((c.body.x, c.body.y, c.body.z, c.physics.pxy, c.physics.pzy));
+                }
+                if tick >= hz * 5 {
+                    max_vertical = max_vertical.max(
+                        c.physics
+                            .scy
+                            .iter()
+                            .copied()
+                            .map(f32::abs)
+                            .fold(0.0, f32::max),
+                    );
+                }
+            }
+            let state = sim.snapshot();
+            let c = &state.cars[0];
+            let start = midpoint.unwrap();
+            println!(
+                "SETTLE {name} hz={hz} dx={} dy={} dz={} roll={} pitch={} vy={max_vertical}",
+                c.body.x - start.0,
+                c.body.y - start.1,
+                c.body.z - start.2,
+                c.physics.pxy - start.3,
+                c.physics.pzy - start.4
+            );
+        }
+    }
+}

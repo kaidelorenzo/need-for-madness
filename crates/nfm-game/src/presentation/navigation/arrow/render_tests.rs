@@ -66,14 +66,19 @@ fn perspective_arrow_distinguishes_front_back_and_side_without_an_extra_camera()
             .count();
         assert!(colored > 150, "visible arrow in column {column}: {colored}");
     }
-    // Perspective makes the rear-facing head near/wide; ahead it is far/narrow.
-    // Compare silhouettes, independently of gold/blue color.
-    let colored_at = |x, y| {
-        let p = pixels.get_pixel(x, y);
-        p[0].max(p[2]) > 120 && p[1] > 70
+    // The broad head must appear at the far end for an ahead target and
+    // at the near end for a behind target, even when both share a shaft.
+    let width = |column: u32, y| {
+        (column * 112..(column + 1) * 112)
+            .filter(|&x| {
+                let p = pixels.get_pixel(x, y);
+                p[0].max(p[2]) > 120 && p[1] > 70
+            })
+            .count()
     };
-    assert!(colored_at(56, 50), "ahead tip points upward");
-    assert!(colored_at(168, 85), "behind tip points downward");
-    assert!(!colored_at(56, 85), "ahead does not fill the behind tip");
-    assert!(!colored_at(168, 42), "behind does not fill the ahead tip");
+    assert!(width(0, 56) > width(1, 56), "ahead head appears at the top");
+    assert!(
+        width(1, 72) > width(0, 72),
+        "behind head appears at the bottom"
+    );
 }
