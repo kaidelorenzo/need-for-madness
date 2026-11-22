@@ -14,7 +14,7 @@ struct Settings {
     player: u8,
     players: PlayerCount,
     content: [u8; 32],
-    manifest: Vec<u8>,
+    manifest: crate::SharedContent,
 }
 pub(super) struct Guest {
     connecting: Option<nfm_runtime::Task<Result<Channel>>>,
@@ -140,7 +140,7 @@ impl Guest {
         self.settings.as_ref().map(|s| s.players)
     }
     pub fn manifest(&self) -> Option<&[u8]> {
-        self.settings.as_ref().map(|s| s.manifest.as_slice())
+        self.settings.as_ref().map(|s| s.manifest.as_ref())
     }
     pub fn provide(&mut self, definition: &RaceDefinition) -> Result<()> {
         let settings = self.settings.as_ref().ok_or(Error::MatchChanged)?;

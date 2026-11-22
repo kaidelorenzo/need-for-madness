@@ -24,7 +24,7 @@ pub(super) struct Guest {
     pub(super) spectating: bool,
     pub identity: Identity,
     pub(super) key: Option<String>,
-    pub host_content: Option<(nfm_sim::roster::PlayerCount, Vec<u8>)>,
+    pub host_content: Option<(nfm_sim::roster::PlayerCount, crate::SharedContent)>,
     pub notice: Option<String>,
     outgoing_state: Option<Vec<u8>>,
     pub state: Option<Vec<u8>>,
@@ -36,7 +36,7 @@ pub(super) struct Guest {
     pub(super) pending: Option<(PlayerSelection, bool, u64)>,
     pub(super) visibility_pending: Option<(u64, bool)>,
     pub(super) settings_pending: Option<(u64, super::Settings)>,
-    pub(super) commit: Option<(View, Vec<u8>)>,
+    pub(super) commit: Option<(View, crate::SharedContent)>,
     pub(super) heard: Instant,
     pub(super) sent: Instant,
     pub(super) consumed: bool,
@@ -245,7 +245,7 @@ impl Guest {
         }
         Ok(())
     }
-    pub fn transfer_host(&mut self, target: u64, manifest: Vec<u8>) -> Result<()> {
+    pub fn transfer_host(&mut self, target: u64, manifest: crate::SharedContent) -> Result<()> {
         let view = self.view.as_ref().ok_or(Error::MatchChanged)?;
         if self.commit.is_some()
             || self.consumed
@@ -262,7 +262,7 @@ impl Guest {
             manifest,
         })
     }
-    pub fn start(&mut self, manifest: Vec<u8>) -> Result<()> {
+    pub fn start(&mut self, manifest: crate::SharedContent) -> Result<()> {
         if self.settings_pending.is_some() {
             return Err(Error::Setup("wait for room settings to be acknowledged"));
         }
@@ -419,17 +419,18 @@ impl Guest {
         if channel.flushed()
             && let Some(request) = self.requests.pop_front()
         {
-            channel.queue(&request)?;
+            let size = request.payload_size();
+            channel.queue_sized(size, move || request)?;
             self.sent = now;
         }
         if channel.flushed()
             && let Some(state) = self.outgoing_state.take()
         {
-            channel.queue(&Frame::SpectatorState { state })?;
+            channel.queue_sized(state.len(), move || Frame::SpectatorState { state })?;
         }
         if channel.flushed() && self.commit.is_none() {
             if let Some((key, source)) = self.assets.pop_first() {
-                channel.queue(&Frame::Asset { key, source })?;
+                channel.queue_sized(source.len(), move || Frame::Asset { key, source })?;
                 self.sent = now;
             } else if self.settings_pending.is_none()
                 && let Some((selection, ready, generation)) = self.pending.take()
@@ -451,7 +452,7 @@ impl Guest {
         }
         channel.flush()
     }
-    pub fn take_commit(&mut self) -> Option<(View, Vec<u8>)> {
+    pub fn take_commit(&mut self) -> Option<(View, crate::SharedContent)> {
         if self.consumed || !self.channel.as_ref()?.flushed() {
             return None;
         }

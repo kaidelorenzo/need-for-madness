@@ -1,5 +1,7 @@
 //! Runtime-neutral connection policy and readiness composition.
+mod completion;
 mod connect;
+pub use completion::Completion;
 pub use connect::connect;
 use std::task::{Context, Poll};
 /// Poll every owned I/O source so each can register the task's waker.

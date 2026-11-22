@@ -116,7 +116,7 @@ pub(super) struct NetworkMenu {
     pub(super) content_root: Option<std::path::PathBuf>,
     host_options: Option<nfm_content::RaceOptions>,
     cached_view: Option<nfm_net::lobby::View>,
-    cached_manifest: Option<Vec<u8>>,
+    cached_manifest: Option<nfm_net::SharedContent>,
     cache: Option<cache::Pending>,
     operation: Option<operation::Pending>,
     received: Option<content::Pending>,
@@ -521,7 +521,7 @@ impl NetworkMenu {
             let launch = self.launch.as_mut().ok_or("missing committed lobby")?;
             let players = launch.view.players().map_err(|error| error.to_string())?;
             self.received = Some(content::Pending::start(
-                std::mem::take(&mut launch.manifest),
+                launch.manifest.clone(),
                 players,
                 library.clone(),
             ));

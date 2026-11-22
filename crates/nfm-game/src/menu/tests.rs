@@ -3233,7 +3233,7 @@ fn room_operation_discards_a_package_for_an_outdated_roster() {
             .any(|member| member.id == target && member.ready)
     );
     // An invalid old package must never reach the lobby after the view changes.
-    release.send(Ok(b"obsolete".to_vec())).ok().unwrap();
+    release.send(Ok(b"obsolete".to_vec().into())).ok().unwrap();
     pump_apps(&mut [&mut host, &mut guest], |apps| {
         apps.iter()
             .all(|app| room_view(app).is_some_and(|view| view.owner == target))
@@ -3276,7 +3276,7 @@ fn leaving_cancels_an_uncommitted_host_transfer() {
     pump_apps(&mut [&mut host, &mut guest], |apps| {
         *apps[0].world().resource::<Page>() == Page::Connection
     });
-    let _ = release.send(Ok(b"cancelled transfer".to_vec()));
+    let _ = release.send(Ok(b"cancelled transfer".to_vec().into()));
     assert!(!host.world().contains_resource::<Race>());
     assert!(
         host.world()

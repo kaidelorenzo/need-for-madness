@@ -3,7 +3,7 @@ use super::NetworkMenu;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 pub(super) struct Pending {
     pub(super) view: nfm_net::lobby::View,
-    pub(super) task: Task<Result<Vec<u8>, String>>,
+    pub(super) task: Task<Result<nfm_net::SharedContent, String>>,
 }
 pub(super) fn build(
     view: nfm_net::lobby::View,
@@ -11,7 +11,7 @@ pub(super) fn build(
     content_root: Option<std::path::PathBuf>,
     defaults: nfm_content::RaceOptions,
     cars: std::collections::BTreeMap<String, String>,
-) -> Task<Result<Vec<u8>, String>> {
+) -> Task<Result<nfm_net::SharedContent, String>> {
     AsyncComputeTaskPool::get().spawn(async move {
         let players = view.players().map_err(|error| error.to_string())?;
         let options = NetworkMenu::options_for_view(
@@ -28,6 +28,7 @@ pub(super) fn build(
             &cars,
         )
         .and_then(|manifest| manifest.encode())
+        .map(nfm_net::SharedContent::from)
         .map_err(|error| error.to_string())
     })
 }

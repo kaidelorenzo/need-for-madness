@@ -139,7 +139,8 @@ impl Lobby {
     /// Keep race options and custom assets available for automatic owner succession.
     /// # Errors
     /// Rejects non-owners and oversized bundles.
-    pub fn cache_content(&mut self, manifest: Vec<u8>) -> Result<()> {
+    pub fn cache_content(&mut self, manifest: impl Into<crate::SharedContent>) -> Result<()> {
+        let manifest = manifest.into();
         if !self.is_host() || manifest.len() > crate::protocol::MAX_MANIFEST_BYTES {
             return Err(Error::MatchChanged);
         }

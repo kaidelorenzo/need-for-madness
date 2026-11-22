@@ -38,8 +38,7 @@ impl Host {
             self.guests.clear();
             return Ok(());
         }
-        self.prepare_replica();
-        let Some(replica) = self.primary.prepared.clone() else {
+        let Some(replica) = self.replica_snapshot() else {
             return Ok(());
         };
         let old_voters = self.primary.committed.as_ref().map_or_else(Vec::new, |r| {
@@ -62,7 +61,6 @@ impl Host {
                     source: source.clone(),
                 });
             }
-            messages.push_back(Frame::ReplicaPrepare(Box::new(replica.clone())));
             channels.push((id, guest.channel, messages));
         }
         let departure = Departing {
@@ -81,6 +79,21 @@ impl Host {
 }
 impl Departing {
     async fn run(mut self) {
+        let replica = self.replica.clone();
+        let Ok(task) = nfm_runtime::spawn_blocking(move || {
+            let mut replica = replica;
+            replica.key = replica.digest();
+            replica
+        }) else {
+            return;
+        };
+        let Ok(replica) = task.await else {
+            return;
+        };
+        self.replica = replica;
+        for (_, _, messages) in &mut self.channels {
+            messages.push_back(Frame::ReplicaPrepare(Box::new(self.replica.clone())));
+        }
         let deadline = Instant::now() + Duration::from_secs(15);
         let mut acks = BTreeSet::from([self.replica.primary.nonce]);
         let mut nominated = false;
@@ -101,7 +114,8 @@ impl Departing {
                     if channel.flushed()
                         && let Some(frame) = messages.pop_front()
                     {
-                        channel.queue(&frame)?;
+                        let size = frame.payload_size();
+                        channel.queue_sized(size, move || frame)?;
                     }
                     Ok(())
                 })();
@@ -176,7 +190,9 @@ pub(super) async fn deliver(mut channels: Vec<(Channel, VecDeque<Frame>)>) {
             }
             if channel.flushed()
                 && let Some(frame) = messages.pop_front()
-                && channel.queue(&frame).is_err()
+                && channel
+                    .queue_sized(frame.payload_size(), move || frame)
+                    .is_err()
             {
                 return false;
             }

@@ -21,7 +21,7 @@ struct Guest {
 }
 struct Published {
     content: [u8; 32],
-    manifest: Vec<u8>,
+    manifest: crate::SharedContent,
 }
 pub(super) struct Host {
     listener: TcpListener,
@@ -72,7 +72,7 @@ impl Host {
     pub fn manifest(&self) -> Option<&[u8]> {
         self.settings
             .as_ref()
-            .map(|settings| settings.manifest.as_slice())
+            .map(|settings| settings.manifest.as_ref())
     }
     pub fn content(&self) -> Option<[u8; 32]> {
         self.settings.as_ref().map(|settings| settings.content)
@@ -84,14 +84,21 @@ impl Host {
         {
             return Err(Error::InvalidManifest);
         }
+        let manifest = crate::SharedContent::from(manifest);
         for (index, guest) in self.guests.iter_mut().enumerate() {
-            guest.channel.queue(&Message::Settings {
-                session: self.endpoint.nonce,
-                player: u8::try_from(index + 1).map_err(|_| Error::InvalidPeerSlot)?,
-                players: self.players,
-                content,
-                manifest: manifest.clone(),
-            })?;
+            let player = u8::try_from(index + 1).map_err(|_| Error::InvalidPeerSlot)?;
+            let session = self.endpoint.nonce;
+            let players = self.players;
+            let shared = manifest.clone();
+            guest
+                .channel
+                .queue_sized(manifest.len(), move || Message::Settings {
+                    session,
+                    player,
+                    players,
+                    content,
+                    manifest: shared,
+                })?;
         }
         self.settings = Some(Published { content, manifest });
         Ok(())

@@ -1,52 +1,30 @@
 //! Blocking content work for a room, with readiness integrated into its task.
-use futures::{FutureExt, future::Future};
 use nfm_content::{RaceOptions, manifest::Manifest};
+use nfm_io::{Completion, Ready};
 use nfm_net::lobby::View;
 use nfm_sim::{definition::RaceDefinition, player::PlayerSelection, roster::PlayerCount};
 use std::{
     io,
-    pin::Pin,
     task::{Context, Poll},
 };
 
-pub(super) struct Worker<T> {
-    task: Option<nfm_runtime::Task<io::Result<T>>>,
-    result: Option<io::Result<T>>,
-}
+pub(super) struct Worker<T: 'static>(Completion<nfm_runtime::Task<io::Result<T>>>);
 impl<T: Send + 'static> Worker<T> {
     fn spawn(work: impl FnOnce() -> T + Send + 'static) -> io::Result<Self> {
-        Ok(Self {
-            task: Some(nfm_runtime::spawn_blocking(work)?),
-            result: None,
-        })
+        Ok(Self(Completion::new(nfm_runtime::spawn_blocking(work)?)))
     }
     pub(super) fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
-        if self.result.is_some() {
-            return Poll::Ready(());
-        }
-        if let Some(task) = &mut self.task
-            && let Poll::Ready(result) = Pin::new(task).poll(cx)
-        {
-            self.result = Some(result);
-            self.task = None;
-            return Poll::Ready(());
-        }
-        Poll::Pending
+        self.0.poll_ready(cx)
     }
     pub(super) fn take(&mut self) -> Option<io::Result<T>> {
-        if let Some(result) = self.result.take() {
-            return Some(result);
-        }
-        let result = self.task.as_mut()?.now_or_never()?;
-        self.task = None;
-        Some(result)
+        self.0.take()
     }
 }
 
 pub(super) struct ReadyStart {
     pub options: RaceOptions,
     pub definition: RaceDefinition,
-    pub lobby_manifest: Vec<u8>,
+    pub lobby_manifest: nfm_net::SharedContent,
     pub publication: Vec<u8>,
 }
 pub(super) struct Start {
@@ -54,7 +32,7 @@ pub(super) struct Start {
     pub worker: Worker<Result<ReadyStart, String>>,
 }
 impl Start {
-    pub fn new(view: View, bytes: Vec<u8>) -> io::Result<Self> {
+    pub fn new(view: View, bytes: nfm_net::SharedContent) -> io::Result<Self> {
         let snapshot = view.clone();
         let worker = Worker::spawn(move || {
             let humans = snapshot.players().map_err(|e| e.to_string())?;
@@ -78,7 +56,7 @@ impl Start {
                 options,
                 definition,
                 lobby_manifest: bytes.clone(),
-                publication: bytes,
+                publication: bytes.to_vec(),
             })
         })?;
         Ok(Self { view, worker })
@@ -164,11 +142,11 @@ mod tests {
             .encode()
             .unwrap();
         let expected = options.load(humans).unwrap().fingerprint();
-        let mut start = Start::new(view, bytes.clone()).unwrap();
+        let mut start = Start::new(view, bytes.clone().into()).unwrap();
         nfm_runtime::block_on(futures::future::poll_fn(|cx| start.worker.poll_ready(cx))).unwrap();
         let ready = start.worker.take().unwrap().unwrap().unwrap();
         assert_eq!(ready.definition.fingerprint(), expected);
-        assert_eq!(ready.lobby_manifest, bytes);
+        assert_eq!(ready.lobby_manifest.as_ref(), bytes);
         assert_eq!(ready.publication, bytes);
         assert_eq!(ready.options, options);
     }

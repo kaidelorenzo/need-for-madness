@@ -716,7 +716,7 @@ fn ownership_moves_without_changing_the_mesh_or_ready_roster() {
     assert_eq!(host.view().unwrap().members, before.members);
     assert_eq!(
         guest.take_host_content(),
-        Some((before.players().unwrap(), vec![9]))
+        Some((before.players().unwrap(), vec![9].into()))
     );
     assert!(!host.is_host());
     assert!(guest.is_host());
@@ -729,7 +729,7 @@ fn ownership_moves_without_changing_the_mesh_or_ready_roster() {
     });
     assert_eq!(
         host.take_host_content(),
-        Some((before.players().unwrap(), vec![8]))
+        Some((before.players().unwrap(), vec![8].into()))
     );
     host.transfer_host(target, vec![9]).unwrap();
     pump(&mut host, &mut [&mut guest], |h, g| {
@@ -860,7 +860,7 @@ fn leaving_the_original_p2p_host_migrates_drivers_spectators_and_rejoin_credenti
             && g.iter().all(|g| g.view() == h.view())
     });
     let identity = b.local_id();
-    host.cache_content(vec![7; 200_000]).unwrap();
+    host.cache_content(vec![7; 1_000_000]).unwrap();
     host.leave().unwrap();
     drop(host);
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -880,7 +880,7 @@ fn leaving_the_original_p2p_host_migrates_drivers_spectators_and_rejoin_credenti
     }
     assert_eq!(a.view().unwrap().members.len(), 2);
     assert!(watcher.is_spectator());
-    assert_eq!(a.take_host_content().unwrap().1, vec![7; 200_000]);
+    assert_eq!(a.take_host_content().unwrap().1, vec![7; 1_000_000]);
     assert_eq!(b.rejoin_ticket().unwrap().host, a.host_addr());
     assert_eq!(b.local_id(), identity);
     ready_all(&mut a, &mut [&mut b]);
@@ -979,7 +979,7 @@ fn a_crashed_listener_is_replaced_by_a_majority_without_rejoining_the_room() {
     let mut a = Lobby::join(old_address, PlayerSelection::default()).unwrap();
     pump(&mut host, &mut [&mut a], |h, g| g[0].view() == h.view());
     let mut b = Lobby::join(old_address, PlayerSelection::default()).unwrap();
-    host.cache_content(vec![7; 200_000]).unwrap();
+    host.cache_content(vec![7; 1_000_000]).unwrap();
     pump(&mut host, &mut [&mut a, &mut b], |_, g| {
         g.iter().all(|g|
         matches!(&g.role, Role::Guest(p) if p.recovery.committed.as_ref().is_some_and(|r| r.view.members.len() == 3 && r.payload.is_some())))

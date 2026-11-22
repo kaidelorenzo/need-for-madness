@@ -20,6 +20,8 @@ mod clock;
 mod control;
 mod inputs;
 mod manifest;
+mod shared_content;
+pub use shared_content::SharedContent;
 pub mod session;
 mod transport;
 pub type Result<T> = std::result::Result<T, Error>;

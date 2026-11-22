@@ -197,10 +197,10 @@ pub(crate) enum Frame {
     },
     RequestStart {
         #[serde(
-            deserialize_with = "manifest",
+            deserialize_with = "crate::shared_content::deserialize",
             serialize_with = "crate::protocol::serialize_bytes"
         )]
-        manifest: Vec<u8>,
+        manifest: crate::SharedContent,
     },
     RequestReturn,
     ReplicaPrepare(Box<recovery::Replica>),
@@ -225,10 +225,10 @@ pub(crate) enum Frame {
     CacheContent {
         players: PlayerCount,
         #[serde(
-            deserialize_with = "manifest",
+            deserialize_with = "crate::shared_content::deserialize",
             serialize_with = "crate::protocol::serialize_bytes"
         )]
-        manifest: Vec<u8>,
+        manifest: crate::SharedContent,
     },
     Nominate {
         base: [u8; 32],
@@ -240,19 +240,19 @@ pub(crate) enum Frame {
         target: u64,
         players: PlayerCount,
         #[serde(
-            deserialize_with = "manifest",
+            deserialize_with = "crate::shared_content::deserialize",
             serialize_with = "crate::protocol::serialize_bytes"
         )]
-        manifest: Vec<u8>,
+        manifest: crate::SharedContent,
     },
     HostContent {
         // Joins may change the live roster while this bundle is in transit.
         players: PlayerCount,
         #[serde(
-            deserialize_with = "manifest",
+            deserialize_with = "crate::shared_content::deserialize",
             serialize_with = "crate::protocol::serialize_bytes"
         )]
-        manifest: Vec<u8>,
+        manifest: crate::SharedContent,
     },
     ServerRedirect {
         destination: transfer::Destination,
@@ -287,10 +287,10 @@ pub(crate) enum Frame {
     Start {
         view: View,
         #[serde(
-            deserialize_with = "manifest",
+            deserialize_with = "crate::shared_content::deserialize",
             serialize_with = "crate::protocol::serialize_bytes"
         )]
-        manifest: Vec<u8>,
+        manifest: crate::SharedContent,
     },
     Asset {
         key: String,
@@ -301,6 +301,21 @@ pub(crate) enum Frame {
     Rejected(String),
     Return(u64),
     Endpoint(Endpoint),
+}
+impl Frame {
+    fn payload_size(&self) -> usize {
+        match self {
+            Self::RequestStart { manifest }
+            | Self::CacheContent { manifest, .. }
+            | Self::TransferHost { manifest, .. }
+            | Self::HostContent { manifest, .. }
+            | Self::Start { manifest, .. } => manifest.len(),
+            Self::SpectatorState { state } => state.len(),
+            Self::Asset { source, .. } => source.len(),
+            Self::ReplicaPrepare(replica) => replica.payload.as_ref().map_or(0, |p| p.bytes.len()),
+            _ => 0,
+        }
+    }
 }
 fn manifest<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<u8>, D::Error> {
     crate::protocol::bounded_bytes::<_, { crate::protocol::MAX_MANIFEST_BYTES }>(d)
@@ -320,7 +335,7 @@ pub struct Lobby {
 /// Frozen roster and portable content, consumed exactly once at race startup.
 pub struct Launch {
     pub view: View,
-    pub manifest: Vec<u8>,
+    pub manifest: crate::SharedContent,
     pub host: Route,
     pub local: u64,
     socket: UdpSocket,
@@ -679,7 +694,12 @@ impl Lobby {
     /// The content bundle lets the new owner retain custom track/music and race options.
     /// # Errors
     /// Rejects non-owners, absent drivers, oversized content and transfers after starting.
-    pub fn transfer_host(&mut self, target: u64, manifest: Vec<u8>) -> Result<()> {
+    pub fn transfer_host(
+        &mut self,
+        target: u64,
+        manifest: impl Into<crate::SharedContent>,
+    ) -> Result<()> {
+        let manifest = manifest.into();
         let players = self.view().ok_or(Error::MatchChanged)?.players()?;
         match &mut self.role {
             Role::Host(h) if h.owns_controls() => h.transfer_host(target, players, manifest),
@@ -688,7 +708,7 @@ impl Lobby {
         }
     }
     /// Take the content bundle accompanying a transfer of lobby ownership.
-    pub fn take_host_content(&mut self) -> Option<(PlayerCount, Vec<u8>)> {
+    pub fn take_host_content(&mut self) -> Option<(PlayerCount, crate::SharedContent)> {
         match &mut self.role {
             Role::Host(h) => h.transferred_content.take(),
             Role::Guest(g) => g.host_content.take(),
@@ -717,7 +737,8 @@ impl Lobby {
     }
     /// # Errors
     /// Rejects non-host requests, incomplete readiness or oversized content.
-    pub fn start(&mut self, manifest: Vec<u8>) -> Result<()> {
+    pub fn start(&mut self, manifest: impl Into<crate::SharedContent>) -> Result<()> {
+        let manifest = manifest.into();
         match &mut self.role {
             Role::Host(h) if h.owns_controls() => h.start(manifest),
             Role::Host(_) => Err(Error::MatchChanged),
@@ -858,7 +879,7 @@ impl Lobby {
         }
     }
     /// Consume a creator's start request on a dedicated room server.
-    pub fn take_start_request(&mut self) -> Option<Vec<u8>> {
+    pub fn take_start_request(&mut self) -> Option<crate::SharedContent> {
         match &mut self.role {
             Role::Host(h) => h.start_request.take(),
             Role::Guest(_) => None,

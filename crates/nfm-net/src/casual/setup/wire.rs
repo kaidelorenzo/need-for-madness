@@ -1,6 +1,6 @@
 //! Configured casual setup messages; TCP framing is shared with interactive lobbies.
 pub(super) use crate::peer::Endpoint;
-use crate::protocol::{Bounded, MAX_MANIFEST_BYTES};
+use crate::protocol::Bounded;
 use nfm_sim::roster::PlayerCount;
 use serde::{Deserialize, Deserializer, Serialize};
 #[derive(Serialize, Deserialize)]
@@ -15,10 +15,10 @@ pub(super) enum Message {
         players: PlayerCount,
         content: [u8; 32],
         #[serde(
-            deserialize_with = "manifest",
+            deserialize_with = "crate::shared_content::deserialize",
             serialize_with = "crate::protocol::serialize_bytes"
         )]
-        manifest: Vec<u8>,
+        manifest: crate::SharedContent,
     },
     Loaded {
         session: u64,
@@ -34,9 +34,6 @@ pub(super) enum Message {
         session: u64,
         nonce: u64,
     },
-}
-fn manifest<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<u8>, D::Error> {
-    crate::protocol::bounded_bytes::<_, MAX_MANIFEST_BYTES>(d)
 }
 fn endpoints<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<Endpoint>, D::Error> {
     Bounded::<_, 256>::deserialize(d).map(|value| value.0)

@@ -38,14 +38,22 @@ pub(crate) fn bind_host_on<T>(
 }
 const MAX_FRAME: usize = MAX_MANIFEST_BYTES + 256 * 1024;
 const IO_BUDGET: usize = 64 * 1024;
-pub(crate) struct Channel<M, const TAG: u8, const LIMIT: usize = MAX_FRAME> {
+// Small control messages stay synchronous; larger payloads can cost a frame.
+pub(super) const BACKGROUND_CODEC_BYTES: usize = 256 * 1024;
+type Job<T> = nfm_io::Completion<nfm_runtime::Task<io::Result<Result<T>>>>;
+enum Outgoing {
+    Ready(Vec<u8>),
+    Encoding(Job<Vec<u8>>),
+}
+pub(crate) struct Channel<M: 'static, const TAG: u8, const LIMIT: usize = MAX_FRAME> {
     message: std::marker::PhantomData<fn() -> M>,
     stream: crate::link::Stream,
     header: Vec<u8>,
     body: Vec<u8>,
     expected: Option<usize>,
     received: u64,
-    outgoing: VecDeque<Vec<u8>>,
+    outgoing: VecDeque<Outgoing>,
+    decoding: Option<Job<M>>,
     written: usize,
     needs_flush: bool,
     pub closed: bool,
@@ -86,6 +94,7 @@ impl<
             expected: None,
             received: 0,
             outgoing: VecDeque::new(),
+            decoding: None,
             written: 0,
             needs_flush: false,
             closed: false,
@@ -95,6 +104,12 @@ impl<
         if self.outgoing.len() >= 4 {
             return Err(Error::InvalidManifest);
         }
+        self.outgoing
+            .push_back(Outgoing::Ready(Self::encode(message)?));
+        self.needs_flush = true;
+        Ok(())
+    }
+    fn encode(message: &M) -> Result<Vec<u8>> {
         let mut frame = Self::MAGIC.to_vec();
         frame.extend([0; 4]);
         let mut frame = postcard::to_extend(message, frame).map_err(|_| Error::InvalidManifest)?;
@@ -107,9 +122,29 @@ impl<
                 .map_err(|_| Error::InvalidManifest)?
                 .to_be_bytes(),
         );
-        self.outgoing.push_back(frame);
+        Ok(frame)
+    }
+    /// Prepare a large frame on the shared blocking pool, preserving queue order.
+    pub fn queue_background(&mut self, build: impl FnOnce() -> M + Send + 'static) -> Result<()> {
+        if self.outgoing.len() >= 4 {
+            return Err(Error::InvalidManifest);
+        }
+        let task = nfm_runtime::spawn_blocking(move || Self::encode(&build()))?;
+        self.outgoing
+            .push_back(Outgoing::Encoding(nfm_io::Completion::new(task)));
         self.needs_flush = true;
         Ok(())
+    }
+    pub fn queue_sized(
+        &mut self,
+        size: usize,
+        build: impl FnOnce() -> M + Send + 'static,
+    ) -> Result<()> {
+        if size >= BACKGROUND_CODEC_BYTES {
+            self.queue_background(build)
+        } else {
+            self.queue(&build())
+        }
     }
     pub fn received_bytes(&self) -> u64 {
         self.received
@@ -120,7 +155,16 @@ impl<
     pub fn flush(&mut self) -> Result<()> {
         self.needs_flush = false;
         let mut budget = IO_BUDGET;
-        while let Some(frame) = self.outgoing.front() {
+        while let Some(front) = self.outgoing.front_mut() {
+            if let Outgoing::Encoding(job) = front {
+                let Some(result) = job.take() else {
+                    break;
+                };
+                *front = Outgoing::Ready(result??);
+            }
+            let Outgoing::Ready(frame) = front else {
+                unreachable!()
+            };
             let end = frame.len().min(self.written + budget);
             match self.stream.write(&frame[self.written..end]) {
                 Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero).into()),
@@ -145,6 +189,13 @@ impl<
     }
     pub fn receive(&mut self) -> Result<Vec<M>> {
         let mut messages = Vec::new();
+        if let Some(job) = &mut self.decoding {
+            let Some(result) = job.take() else {
+                return Ok(messages);
+            };
+            messages.push(result??);
+            self.decoding = None;
+        }
         let mut budget = IO_BUDGET;
         while !self.closed && budget > 0 && messages.len() < 4 {
             let remaining = self
@@ -170,6 +221,9 @@ impl<
                 self.header.extend_from_slice(&buffer[..count]);
             }
             self.decode(&mut messages)?;
+            if self.decoding.is_some() {
+                break;
+            }
         }
         Ok(messages)
     }
@@ -187,28 +241,59 @@ impl<
             if size == 0 || size > LIMIT {
                 return Err(Error::InvalidManifest);
             }
+            // Reserve once so large transfers do not repeatedly copy an
+            // increasingly large body while the game thread reads it.
+            self.body.reserve(size.saturating_sub(self.body.len()));
             self.expected = Some(size);
         }
         if self.expected == Some(self.body.len()) {
-            let (message, rest) =
-                postcard::take_from_bytes(&self.body).map_err(|_| Error::InvalidManifest)?;
-            if !rest.is_empty() {
-                return Err(Error::InvalidManifest);
+            if self.body.len() >= BACKGROUND_CODEC_BYTES {
+                let body = std::mem::take(&mut self.body);
+                let task = nfm_runtime::spawn_blocking(move || Self::decode_body(&body))?;
+                self.decoding = Some(nfm_io::Completion::new(task));
+            } else {
+                messages.push(Self::decode_body(&self.body)?);
+                self.body.clear();
             }
-            messages.push(message);
             self.header.clear();
-            self.body.clear();
             self.expected = None;
         }
         Ok(())
     }
+    fn decode_body(body: &[u8]) -> Result<M> {
+        let (message, rest) =
+            postcard::take_from_bytes(body).map_err(|_| Error::InvalidManifest)?;
+        if !rest.is_empty() {
+            return Err(Error::InvalidManifest);
+        }
+        Ok(message)
+    }
 }
 
-impl<M, const TAG: u8, const LIMIT: usize> nfm_io::Ready for Channel<M, TAG, LIMIT> {
+impl<
+    M: serde::Serialize + serde::de::DeserializeOwned + Send + 'static,
+    const TAG: u8,
+    const LIMIT: usize,
+> nfm_io::Ready for Channel<M, TAG, LIMIT>
+{
     fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        if let Some(job) = &mut self.decoding
+            && nfm_io::Ready::poll_ready(job, cx).is_ready()
+        {
+            return std::task::Poll::Ready(());
+        }
+        if let Some(Outgoing::Encoding(job)) = self.outgoing.front_mut()
+            && nfm_io::Ready::poll_ready(job, cx).is_ready()
+        {
+            return std::task::Poll::Ready(());
+        }
         if self.needs_flush {
             // Newly queued frames have not necessarily had a flush attempt yet.
             return std::task::Poll::Ready(());
+        }
+        // Do not spin on unread socket bytes while a preceding frame is being decoded.
+        if self.decoding.is_some() {
+            return std::task::Poll::Pending;
         }
         self.stream.poll_ready(cx)
     }
@@ -218,9 +303,10 @@ impl<M, const TAG: u8, const LIMIT: usize> nfm_io::Ready for Channel<M, TAG, LIM
 mod tests {
     use super::*;
     use std::net::{TcpListener, TcpStream};
-    #[derive(serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     enum Message {
         Ack { session: u64, nonce: u64 },
+        Blob(Vec<u8>),
     }
     type Channel = super::Channel<Message, b'T'>;
     const MAGIC: [u8; 5] = [b'N', b'F', b'M', b'T', crate::protocol::VERSION];
@@ -231,7 +317,7 @@ mod tests {
         for size in [1024 * 1024, 8 * 1024 * 1024, 24 * 1024 * 1024] {
             let message = crate::lobby::Frame::HostContent {
                 players: PlayerCount::new(2).unwrap(),
-                manifest: vec![42; size],
+                manifest: vec![42; size].into(),
             };
             let mut encode = Vec::new();
             let mut framed_encode = Vec::new();
@@ -272,11 +358,173 @@ mod tests {
             nonce: 43,
         };
         channel.queue(&message).unwrap();
-        let frame = channel.outgoing.front().unwrap();
+        let Some(Outgoing::Ready(frame)) = channel.outgoing.front() else {
+            panic!("synchronous frame is missing");
+        };
         assert_eq!(&frame[..5], &MAGIC);
         let size = usize::try_from(u32::from_be_bytes(frame[5..9].try_into().unwrap())).unwrap();
         assert_eq!(size, frame.len() - 9);
         assert_eq!(&frame[9..], postcard::to_allocvec(&message).unwrap());
+    }
+    #[test]
+    fn background_encoding_is_bounded_and_keeps_message_order() {
+        let (mut stream, mut channel) = pair();
+        stream.set_nonblocking(true).unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let (started, observing) = std::sync::mpsc::channel();
+        channel
+            .queue_background(move || {
+                started.send(()).unwrap();
+                wait.recv().unwrap();
+                Message::Blob(vec![7; BACKGROUND_CODEC_BYTES])
+            })
+            .unwrap();
+        observing
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        channel
+            .queue(&Message::Ack {
+                session: 1,
+                nonce: 2,
+            })
+            .unwrap();
+        channel
+            .queue(&Message::Ack {
+                session: 3,
+                nonce: 4,
+            })
+            .unwrap();
+        channel
+            .queue(&Message::Ack {
+                session: 5,
+                nonce: 6,
+            })
+            .unwrap();
+        assert!(
+            channel
+                .queue(&Message::Ack {
+                    session: 7,
+                    nonce: 8
+                })
+                .is_err()
+        );
+        channel.flush().unwrap();
+        let mut buffer = [0; 8192];
+        assert_eq!(
+            stream.read(&mut buffer).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        release.send(()).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut received = Vec::new();
+        loop {
+            channel.flush().unwrap();
+            loop {
+                match stream.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(count) => received.extend_from_slice(&buffer[..count]),
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) => panic!("{error}"),
+                }
+            }
+            if channel.flushed() {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        // Drain bytes accepted by the kernel before the final read.
+        while let Ok(count) = stream.read(&mut buffer) {
+            if count == 0 {
+                break;
+            }
+            received.extend_from_slice(&buffer[..count]);
+        }
+        let mut actual = Vec::new();
+        let mut remaining = received.as_slice();
+        while !remaining.is_empty() {
+            assert_eq!(&remaining[..5], &MAGIC);
+            let size =
+                usize::try_from(u32::from_be_bytes(remaining[5..9].try_into().unwrap())).unwrap();
+            actual.push(postcard::from_bytes::<Message>(&remaining[9..9 + size]).unwrap());
+            remaining = &remaining[9 + size..];
+        }
+        assert_eq!(
+            actual,
+            [
+                Message::Blob(vec![7; BACKGROUND_CODEC_BYTES]),
+                Message::Ack {
+                    session: 1,
+                    nonce: 2
+                },
+                Message::Ack {
+                    session: 3,
+                    nonce: 4
+                },
+                Message::Ack {
+                    session: 5,
+                    nonce: 6
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn completed_decode_wakes_readiness_and_retains_the_result() {
+        let (_stream, mut channel) = pair();
+        let (release, wait) = std::sync::mpsc::channel();
+        let task = nfm_runtime::spawn_blocking(move || {
+            wait.recv().unwrap();
+            Ok(Message::Ack {
+                session: 42,
+                nonce: 43,
+            })
+        })
+        .unwrap();
+        channel.decoding = Some(nfm_io::Completion::new(task));
+        assert_eq!(channel.receive().unwrap(), []);
+        release.send(()).unwrap();
+        nfm_runtime::block_on(async { nfm_io::ready(&mut channel).await }).unwrap();
+        assert_eq!(
+            channel.receive().unwrap(),
+            [Message::Ack {
+                session: 42,
+                nonce: 43
+            }]
+        );
+    }
+    #[test]
+    fn large_decode_precedes_following_control_messages() {
+        let (mut stream, mut channel) = pair();
+        let blob = Message::Blob(vec![5; BACKGROUND_CODEC_BYTES]);
+        let first = Channel::encode(&blob).unwrap();
+        let second = Channel::encode(&Message::Ack {
+            session: 1,
+            nonce: 2,
+        })
+        .unwrap();
+        let writer = std::thread::spawn(move || {
+            stream.write_all(&first).unwrap();
+            stream.write_all(&second).unwrap();
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut messages = Vec::new();
+        while messages.len() < 2 {
+            messages.extend(channel.receive().unwrap());
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        writer.join().unwrap();
+        assert_eq!(
+            messages,
+            [
+                blob,
+                Message::Ack {
+                    session: 1,
+                    nonce: 2
+                }
+            ]
+        );
     }
     #[test]
     fn partial_headers_and_bodies_reassemble_without_blocking() {

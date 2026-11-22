@@ -29,21 +29,34 @@ pub(super) struct Guest {
     pub(super) redirected: bool,
     pub(super) handoff_rejoining: Option<bool>,
 }
+impl Guest {
+    fn queue_asset(&mut self, key: &str, source: &str) -> Result<()> {
+        let asset_key = key.to_owned();
+        let source = source.to_owned();
+        self.channel
+            .queue_sized(source.len(), move || Frame::Asset {
+                key: asset_key,
+                source,
+            })?;
+        self.shared.insert(key.to_owned());
+        self.channel.flush()
+    }
+}
 pub(super) struct Host {
     pub(super) handoff: super::transfer::Handoff,
     pub(super) listener: TcpListener,
     pub(super) bind: Route,
     pub(super) local: Option<u64>,
-    pub transferred_content: Option<(nfm_sim::roster::PlayerCount, Vec<u8>)>,
-    pub start_request: Option<Vec<u8>>,
+    pub transferred_content: Option<(nfm_sim::roster::PlayerCount, crate::SharedContent)>,
+    pub start_request: Option<crate::SharedContent>,
     pub state: Option<(u32, Vec<u8>)>,
     pub view: View,
     pub(super) guests: Vec<Guest>,
     pub reservations: Vec<super::rejoin::Reservation>,
-    pub(super) manifest: Option<Vec<u8>>,
+    pub(super) manifest: Option<crate::SharedContent>,
     pub(super) consumed: bool,
     returning: bool,
-    pub(super) content: Option<(nfm_sim::roster::PlayerCount, Vec<u8>)>,
+    pub(super) content: Option<(nfm_sim::roster::PlayerCount, crate::SharedContent)>,
     pub(super) local_state: Option<Vec<u8>>,
     pub(super) primary: super::recovery::Primary,
     pub(super) secret: String,
@@ -223,7 +236,7 @@ impl Host {
         &mut self,
         target: u64,
         players: nfm_sim::roster::PlayerCount,
-        manifest: Vec<u8>,
+        manifest: crate::SharedContent,
     ) -> Result<()> {
         if self.manifest.is_some() || manifest.len() > crate::protocol::MAX_MANIFEST_BYTES {
             return Err(Error::MatchChanged);
@@ -239,9 +252,10 @@ impl Host {
                 .iter_mut()
                 .find(|g| !g.spectating && g.id == Some(target))
                 .ok_or(Error::MatchChanged)?;
+            let size = manifest.len();
             guest
                 .channel
-                .queue(&Frame::HostContent { players, manifest })?;
+                .queue_sized(size, move || Frame::HostContent { players, manifest })?;
         }
         self.view.owner = target;
         self.changed(false);
@@ -262,7 +276,7 @@ impl Host {
         }
         Ok(())
     }
-    pub fn start(&mut self, manifest: Vec<u8>) -> Result<()> {
+    pub fn start(&mut self, manifest: crate::SharedContent) -> Result<()> {
         if !self.has_quorum() {
             return Err(Error::Setup("waiting for room majority"));
         }
@@ -465,7 +479,7 @@ impl Host {
                 index += 1;
             }
         }
-        self.prepare_replica();
+        self.prepare_replica()?;
         self.commit_replica();
         Ok(())
     }
@@ -511,12 +525,7 @@ impl Host {
                 .iter()
                 .find(|(key, _)| !guest.shared.contains(*key))
         {
-            guest.channel.queue(&Frame::Asset {
-                key: key.clone(),
-                source: source.clone(),
-            })?;
-            guest.shared.insert(key.clone());
-            return guest.channel.flush();
+            return guest.queue_asset(key, source);
         }
         if guest.channel.flushed()
             && guest.id.is_some()
@@ -526,7 +535,8 @@ impl Host {
                 &mut guest.replica_commit,
             )
         {
-            guest.channel.queue(&frame)?;
+            let size = frame.payload_size();
+            guest.channel.queue_sized(size, move || frame)?;
             return guest.channel.flush();
         }
         if matches!(guest.delivery, Delivery::Acknowledged | Delivery::Returning) {
@@ -556,10 +566,12 @@ impl Host {
                     && (self.view.kind != Kind::Casual
                         || self.primary.committed.as_ref().is_some_and(|r| r.frozen))
                 {
-                    guest.channel.queue(&Frame::Start {
-                        view: self.view.clone(),
-                        manifest: manifest.clone(),
-                    })?;
+                    let size = manifest.len();
+                    let view = self.view.clone();
+                    let manifest = manifest.clone();
+                    guest
+                        .channel
+                        .queue_sized(size, move || Frame::Start { view, manifest })?;
                     guest.delivery = Delivery::Sent;
                 }
             } else if guest.dirty {
@@ -647,7 +659,7 @@ impl Host {
         self.changed(self.manifest.is_none());
         Ok(())
     }
-    fn request_start(&mut self, manifest: Vec<u8>) -> Result<()> {
+    fn request_start(&mut self, manifest: crate::SharedContent) -> Result<()> {
         if self.local.is_some() {
             self.start(manifest)
         } else {
@@ -848,7 +860,7 @@ impl Host {
         }
         Ok(())
     }
-    pub fn take_commit(&mut self) -> Option<(View, Vec<u8>)> {
+    pub fn take_commit(&mut self) -> Option<(View, crate::SharedContent)> {
         if self.consumed
             || !self.guests.iter().all(|g| {
                 g.spectating || matches!(g.delivery, Delivery::Acknowledged | Delivery::Returning)
@@ -864,7 +876,8 @@ impl Host {
 
 impl nfm_io::Ready for Host {
     fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
-        let mut ready = self.listener.poll_ready(cx).is_ready();
+        let mut ready =
+            self.listener.poll_ready(cx).is_ready() | self.primary.poll_ready(cx).is_ready();
         for guest in &mut self.guests {
             ready |= guest.channel.poll_ready(cx).is_ready();
         }

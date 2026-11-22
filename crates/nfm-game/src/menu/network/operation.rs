@@ -20,7 +20,7 @@ pub(super) struct Pending {
     view: nfm_net::lobby::View,
     kind: Kind,
     defaults: RaceOptions,
-    task: Option<Task<Result<Vec<u8>, String>>>,
+    task: Option<Task<Result<nfm_net::SharedContent, String>>>,
 }
 
 impl Pending {
@@ -38,7 +38,7 @@ impl NetworkMenu {
         &mut self,
         target: u64,
         defaults: RaceOptions,
-    ) -> futures::channel::oneshot::Sender<Result<Vec<u8>, String>> {
+    ) -> futures::channel::oneshot::Sender<Result<nfm_net::SharedContent, String>> {
         let view = self.lobby.as_ref().unwrap().view().unwrap().clone();
         let (sender, receiver) = futures::channel::oneshot::channel();
         let task = bevy::tasks::AsyncComputeTaskPool::get().spawn(async move {
@@ -172,7 +172,7 @@ impl NetworkMenu {
     fn apply_operation(
         &mut self,
         kind: Kind,
-        bytes: Vec<u8>,
+        bytes: nfm_net::SharedContent,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let lobby = self.lobby.as_mut().ok_or("lobby is not connected")?;
         match kind {

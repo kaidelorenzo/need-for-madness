@@ -27,10 +27,10 @@ pub(crate) struct Replica {
 pub(crate) struct Payload {
     pub players: PlayerCount,
     #[serde(
-        deserialize_with = "super::manifest",
+        deserialize_with = "crate::shared_content::deserialize",
         serialize_with = "crate::protocol::serialize_bytes"
     )]
-    pub bytes: Vec<u8>,
+    pub bytes: crate::SharedContent,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Request {
@@ -61,10 +61,7 @@ impl Replica {
     }
     pub fn digest(&self) -> [u8; 32] {
         // Hash the potentially large asset bundle separately from small roster metadata.
-        let payload = self
-            .payload
-            .as_ref()
-            .map(|p| (p.players, *blake3::hash(&p.bytes).as_bytes()));
+        let payload = self.payload.as_ref().map(|p| (p.players, p.bytes.hash()));
         *blake3::hash(
             &postcard::to_allocvec(&(
                 self.room,

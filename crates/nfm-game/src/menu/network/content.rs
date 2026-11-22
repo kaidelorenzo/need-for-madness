@@ -18,7 +18,11 @@ impl Pending {
         });
         (Self(task), sender)
     }
-    pub(super) fn start(bytes: Vec<u8>, players: PlayerCount, mut library: Library) -> Self {
+    pub(super) fn start(
+        bytes: nfm_net::SharedContent,
+        players: PlayerCount,
+        mut library: Library,
+    ) -> Self {
         Self(AsyncComputeTaskPool::get().spawn(async move {
             let options = nfm_content::manifest::Manifest::decode(&bytes, players)
                 .and_then(|manifest| manifest.local_options())
