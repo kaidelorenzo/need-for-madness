@@ -14,6 +14,8 @@ Neutral flat-ground ten-second landing sweep: 15 Tornado Shark poses at 21 and 1
 
 Real-track follow-up: the Stage 26 opening produced a real Tornado Shark landing with partial wheel contact and rocking on ordinary ground. In an isolated neutral continuation from that exact 120 Hz state, the 21 Hz run and the 120 Hz run with contact history disabled were flat by the first half-second sample; the default 120 Hz run was still rocking at that sample and flat by one second. This is a lead concerning the accumulated contact probes, not a reproduction of indefinite motion or a direct Java comparison. See the ignored `report_real_track_landing_oscillation`.
 
+The ignored `report_persistent_landing_oscillation` searches 12 seeds each on four original tracks, with a Tornado Shark driven by AI for up to 30 seconds. It found no five-second near-ground rocking episode once already-settled cars were excluded; this does not exhaust player-controlled jump and landing states.
+
 Half-pipe investigation: the previous Rust wall fix could catch an inner cap even
 when a wheel was supported by the adjoining continuous surface. The correction
 recognizes the actual shared support geometry; exposed wall faces still collide.

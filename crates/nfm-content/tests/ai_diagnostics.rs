@@ -1051,3 +1051,81 @@ fn report_real_track_landing_oscillation() {
         println!("TRACK_SWEEP stage={stage} airborne_ticks={airborne}");
     }
 }
+
+#[test]
+#[ignore = "search real racing starts for sustained near-ground rocking"]
+fn report_persistent_landing_oscillation() {
+    let mut found = 0;
+    for stage in [1, 7, 17, 26] {
+        for seed in 0..12 {
+            let def = RaceOptions {
+                stage: stage.to_string(),
+                tick_hz: 120,
+                seed,
+                bots: 1,
+                cars: vec!["2000tornados".into(), "2000tornados".into()],
+                ai: vec![Profile::advanced_racer()],
+                ..Default::default()
+            }
+            .load(PlayerCount::new(1).unwrap())
+            .unwrap();
+            let mut sim = Simulation::from_definition(&def);
+            let mut previous = None;
+            let mut near_ground = 0;
+            let mut settled = 0;
+            let mut rotation = 0.0_f32;
+            let mut saw_air = false;
+            for tick in 0..120 * 30 {
+                sim.step([Input::from_bits(Input::UP).unwrap()]);
+                let state = sim.snapshot();
+                let car = &state.cars[1];
+                saw_air |= !car.physics.wtouch;
+                let angle = [car.physics.pxy, car.physics.pzy];
+                settled = if car.physics.mtouch
+                    && car.physics.scy.iter().all(|v| v.abs() < 1.0)
+                    && angle
+                        .iter()
+                        .all(|a| a.rem_euclid(180.0).min((-a).rem_euclid(180.0)) < 1.0)
+                {
+                    settled + 1
+                } else {
+                    0
+                };
+                if settled >= 12 {
+                    near_ground = 0;
+                    rotation = 0.0;
+                }
+                if saw_air
+                    && car.body.y >= 0.0
+                    && car.body.y <= 350.0
+                    && car.progress.eliminated_at.is_none()
+                {
+                    near_ground += 1;
+                    if let Some(old) = previous {
+                        rotation += angle
+                            .into_iter()
+                            .zip(old)
+                            .map(|(a, b): (f32, f32)| {
+                                ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs()
+                            })
+                            .sum::<f32>();
+                    }
+                } else {
+                    near_ground = 0;
+                    rotation = 0.0;
+                }
+                if near_ground >= 600 && rotation > 180.0 {
+                    println!(
+                        "PERSISTENT_LANDING stage={stage} seed={seed} tick={tick} near_ground={near_ground} rotation={rotation:.1} position={:?} angles={angle:?} wheel_y={:?}",
+                        [car.body.x, car.body.y, car.body.z],
+                        car.physics.scy
+                    );
+                    found += 1;
+                    break;
+                }
+                previous = Some(angle);
+            }
+        }
+    }
+    println!("PERSISTENT_LANDING cases={found}");
+}
