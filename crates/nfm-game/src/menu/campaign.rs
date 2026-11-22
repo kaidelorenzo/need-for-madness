@@ -8,7 +8,7 @@ use nfm_content::{
 };
 use std::collections::BTreeMap;
 
-#[derive(Resource)]
+#[derive(Resource, Clone)]
 pub(super) struct Campaigns {
     pub progress: Progress,
     pub error: Option<String>,

@@ -103,7 +103,10 @@ fn update(
             status.as_ref().map_or("Startup failed", |s| s.0.as_str())
         ),
         RacePhase::Loading => "Loading track and cars...".into(),
-        RacePhase::ReceivingSettings => "Receiving race settings and content...".into(),
+        RacePhase::ReceivingSettings => status.as_ref().filter(|s| !s.0.is_empty()).map_or_else(
+            || "Receiving race settings and content...".into(),
+            |s| s.0.clone(),
+        ),
         RacePhase::Menu | RacePhase::Preparing => "Preparing race...".into(),
         RacePhase::Synchronizing => "Synchronizing race...".into(),
         RacePhase::Racing => "Starting race...".into(),

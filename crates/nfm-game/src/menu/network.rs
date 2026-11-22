@@ -1,6 +1,8 @@
 //! Menu intent and lobby coordination; race simulation starts only after commit.
 mod cache;
 mod connection;
+mod content;
+mod operation;
 mod session;
 use super::{Action, Page, PreviewStatus, Selection, preview::Scene};
 use bevy::prelude::*;
@@ -109,13 +111,45 @@ pub(super) struct NetworkMenu {
     pub lobby: Option<Lobby>,
     pub directory: Option<nfm_net::rooms::Client>,
     pub launch: Option<Launch>,
+    pub(super) launch_options: Option<nfm_content::RaceOptions>,
     installed: bool,
     pub(super) content_root: Option<std::path::PathBuf>,
     host_options: Option<nfm_content::RaceOptions>,
-    cached_generation: Option<(u64, u64)>,
+    cached_view: Option<nfm_net::lobby::View>,
+    cached_manifest: Option<Vec<u8>>,
     cache: Option<cache::Pending>,
+    operation: Option<operation::Pending>,
+    received: Option<content::Pending>,
+    receive_failed: bool,
 }
 impl NetworkMenu {
+    #[cfg(test)]
+    pub(in crate::menu) fn hold_received_for_test(
+        &mut self,
+    ) -> futures::channel::oneshot::Sender<content::Prepared> {
+        let (pending, sender) = content::Pending::controlled();
+        self.received = Some(pending);
+        sender
+    }
+    pub(super) fn loading_content(&self) -> bool {
+        self.received.is_some() || self.operation.is_some()
+    }
+    pub(super) fn operation_busy(&self) -> bool {
+        self.operation.is_some()
+    }
+    pub(super) fn cancel_operation(&mut self) {
+        self.operation = None;
+    }
+    pub(super) fn abandon_launch(&mut self) -> bool {
+        if self.launch.is_none() {
+            return false;
+        }
+        if let Some(lobby) = &mut self.lobby {
+            let _ = lobby.leave();
+        }
+        self.clear_lobby();
+        true
+    }
     pub(super) fn rejoining(
         lobby: Lobby,
         target: &super::rejoin::Target,
@@ -197,8 +231,12 @@ impl NetworkMenu {
         }
         self.content_root = Some(library.root.clone());
         self.host_options = None;
-        self.cached_generation = None;
+        self.cached_view = None;
+        self.cached_manifest = None;
         self.cache = None;
+        self.operation = None;
+        self.received = None;
+        self.receive_failed = false;
         self.lobby = Some(lobby);
         self.error = None;
         Ok(())
@@ -286,8 +324,12 @@ impl NetworkMenu {
         }
         self.content_root = Some(library.root.clone());
         self.host_options = None;
-        self.cached_generation = None;
+        self.cached_view = None;
+        self.cached_manifest = None;
         self.cache = None;
+        self.operation = None;
+        self.received = None;
+        self.receive_failed = false;
         self.installed = false;
         self.lobby = Some(lobby);
         self.error = None;
@@ -319,16 +361,13 @@ impl NetworkMenu {
             })
             .is_some_and(|m| m.ready)
     }
-    pub fn options(
-        &self,
+    fn options_for_view(
+        view: &nfm_net::lobby::View,
+        host_options: Option<&nfm_content::RaceOptions>,
+        content_root: Option<&std::path::PathBuf>,
         defaults: &nfm_content::RaceOptions,
     ) -> Result<nfm_content::RaceOptions, Box<dyn std::error::Error>> {
-        let view = self
-            .lobby
-            .as_ref()
-            .and_then(Lobby::view)
-            .ok_or("lobby is still connecting")?;
-        let mut options = self.host_options.as_ref().unwrap_or(defaults).clone();
+        let mut options = host_options.unwrap_or(defaults).clone();
         options.seed = defaults.seed;
         options.stage = view
             .settings
@@ -344,7 +383,7 @@ impl NetworkMenu {
                     .is_some_and(|key| !nfm_sim::catalog::CAR_NAMES.contains(&key.as_str()))
             })
         {
-            options.directory.clone_from(&self.content_root);
+            options.directory = content_root.cloned();
         }
         options.bots = view.settings.bots;
         options.laps = view.settings.laps;
@@ -397,21 +436,7 @@ impl NetworkMenu {
         &mut self,
         defaults: &nfm_content::RaceOptions,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let manifest = self.pack(defaults)?;
-        self.lobby
-            .as_mut()
-            .ok_or("lobby is not connected")?
-            .start(manifest)?;
-        Ok(())
-    }
-    pub fn prepare_succession(
-        &mut self,
-        defaults: &nfm_content::RaceOptions,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.lobby.as_ref().is_some_and(Lobby::is_host) {
-            let bytes = self.pack(defaults)?;
-            self.lobby.as_mut().unwrap().cache_content(bytes)?;
-        }
+        self.request_operation(operation::Kind::Start, defaults)?;
         Ok(())
     }
     pub fn toggle_spectating(
@@ -419,6 +444,7 @@ impl NetworkMenu {
         selection: Selection,
         player: &PlayerSelection,
         library: &super::library::Library,
+        defaults: &nfm_content::RaceOptions,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let spectating = !self
             .lobby
@@ -426,6 +452,17 @@ impl NetworkMenu {
             .ok_or("not connected to room")?
             .is_spectator();
         let (player, source) = library.network_player(selection, player)?;
+        if self.lobby.as_ref().is_some_and(Lobby::is_host) {
+            self.request_operation(
+                operation::Kind::Role {
+                    spectating,
+                    player,
+                    source,
+                },
+                defaults,
+            )?;
+            return Ok(());
+        }
         let lobby = self.lobby.as_mut().unwrap();
         if let Some(source) = source {
             lobby.share_car(source)?;
@@ -441,26 +478,8 @@ impl NetworkMenu {
         if !self.lobby.as_ref().is_some_and(Lobby::is_host) {
             return Err("only the host can transfer lobby ownership".into());
         }
-        let manifest = self.pack(defaults)?;
-        self.lobby
-            .as_mut()
-            .unwrap()
-            .transfer_host(target, manifest)?;
+        self.request_operation(operation::Kind::Transfer(target), defaults)?;
         Ok(())
-    }
-    fn pack(
-        &self,
-        defaults: &nfm_content::RaceOptions,
-    ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-        let options = self.options(defaults)?;
-        let lobby = self.lobby.as_ref().ok_or("lobby is not connected")?;
-        Ok(nfm_content::manifest::Manifest::pack_with_cars(
-            &options,
-            lobby.view().ok_or("missing lobby view")?.players()?,
-            options.directory.as_deref(),
-            &lobby.shared_cars(),
-        )?
-        .encode()?)
     }
     fn receive_host_content(
         &mut self,
@@ -469,23 +488,85 @@ impl NetworkMenu {
         let Some(lobby) = self.lobby.as_mut() else {
             return Ok(());
         };
-        let Some((players, bytes)) = lobby.take_host_content() else {
-            return Ok(());
-        };
-        let options = nfm_content::manifest::Manifest::decode(&bytes, players)?.local_options()?;
-        library.install_received(&options)?;
-        self.content_root.clone_from(&options.directory);
-        self.host_options = Some(options);
+        if let Some((players, bytes)) = lobby.take_host_content() {
+            self.cached_view = None;
+            self.cached_manifest = None;
+            self.cache = None;
+            if let Some(operation) = &mut self.operation {
+                operation.wait_for_content();
+            }
+            self.received = Some(content::Pending::start(bytes, players, library.clone()));
+        }
+        if let Some(result) = self.received.as_mut().and_then(content::Pending::poll) {
+            self.received = None;
+            let (loaded, options) = match result {
+                Ok(loaded) => loaded,
+                Err(error) => {
+                    self.operation = None;
+                    return Err(std::io::Error::other(error).into());
+                }
+            };
+            *library = loaded;
+            self.content_root.clone_from(&options.directory);
+            self.host_options = Some(options);
+        }
         Ok(())
+    }
+    fn install_launch_content(
+        &mut self,
+        selection: &mut Selection,
+        library: &mut super::library::Library,
+    ) -> Result<bool, String> {
+        if self.received.is_none() {
+            let launch = self.launch.as_mut().ok_or("missing committed lobby")?;
+            let players = launch.view.players().map_err(|error| error.to_string())?;
+            self.received = Some(content::Pending::start(
+                std::mem::take(&mut launch.manifest),
+                players,
+                library.clone(),
+            ));
+        }
+        let Some(result) = self.received.as_mut().and_then(content::Pending::poll) else {
+            return Ok(false);
+        };
+        self.received = None;
+        let (loaded, options) = result?;
+        let launch = self.launch.as_ref().ok_or("missing committed lobby")?;
+        let slot = launch
+            .view
+            .members
+            .iter()
+            .position(|member| member.id == launch.local)
+            .or_else(|| launch.is_spectator().then_some(0))
+            .ok_or("missing lobby member")?;
+        let key = options
+            .cars
+            .get(if options.cars.len() == 1 { 0 } else { slot })
+            .ok_or("missing player car")?;
+        selection.car = loaded
+            .cars
+            .iter()
+            .position(|entry| &entry.key == key)
+            .unwrap_or(0);
+        selection.stage = loaded
+            .stages
+            .iter()
+            .position(|entry| entry.key == options.stage)
+            .unwrap_or(0);
+        *library = loaded;
+        self.launch_options = Some(options);
+        Ok(true)
     }
     fn sync_stage(&self, selection: &mut Selection, library: &super::library::Library) {
         if let Some(view) = self.lobby.as_ref().and_then(Lobby::view) {
-            let stage = view
-                .settings
-                .custom_stage
-                .as_ref()
-                .and_then(|key| library.stages.iter().position(|entry| &entry.key == key))
-                .unwrap_or_else(|| usize::from(view.settings.stage - 1));
+            let stage = if let Some(key) = &view.settings.custom_stage {
+                let Some(stage) = library.stages.iter().position(|entry| &entry.key == key) else {
+                    return;
+                };
+                stage
+            } else {
+                usize::from(view.settings.stage - 1)
+            };
             if selection.stage != stage {
                 selection.stage = stage;
             }
@@ -510,7 +591,7 @@ impl NetworkMenu {
         {
             self.content_root = Some(library.root.clone());
             self.host_options = None;
-            self.cached_generation = None;
+            self.cached_view = None;
             self.cache = None;
         }
         Ok(())
@@ -594,49 +675,76 @@ impl NetworkMenu {
             }
         }
     }
-    fn poll_loading_spectator(&mut self, page: &mut Page) {
-        // A watcher may still be loading when the players return to the lobby.
-        // Keep polling the reliable channel throughout that transition.
-        if self.launch.is_some() && self.lobby.as_ref().is_some_and(Lobby::is_spectator) {
+    fn poll_loading_lobby(&mut self, page: &mut Page) {
+        // Keep the reliable control channel alive while any player is loading.
+        // A race can also return to its lobby before a slow client finishes.
+        if self.launch.is_some() && self.lobby.is_some() {
             let result = (|| -> nfm_net::Result<bool> {
                 let lobby = self.lobby.as_mut().ok_or(nfm_net::Error::MatchChanged)?;
                 lobby.poll()?;
-                if lobby.returning() {
-                    lobby.resume()?;
-                    return Ok(true);
-                }
-                Ok(false)
+                Ok(lobby.returning())
             })();
             match result {
                 Ok(true) => {
+                    // The launch owns the UDP handle; drop it before the lobby
+                    // resumes its receiver on the same reserved endpoint.
                     self.launch = None;
+                    self.launch_options = None;
+                    self.received = None;
+                    self.receive_failed = false;
                     self.installed = false;
-                    *page = Page::Lobby;
+                    match self.lobby.as_mut().unwrap().resume() {
+                        Ok(()) => *page = Page::Lobby,
+                        Err(error) => {
+                            self.clear_lobby();
+                            self.error = Some(error.to_string());
+                            *page = Page::Lobby;
+                        }
+                    }
                 }
                 Ok(false) => {}
                 Err(error) => {
+                    self.clear_lobby();
                     self.error = Some(error.to_string());
-                    self.launch = None;
-                    self.lobby = None;
                     *page = Page::Lobby;
                 }
             }
         }
     }
-    pub fn leave(&mut self, defaults: &nfm_content::RaceOptions) {
-        if self.lobby.as_ref().is_some_and(Lobby::is_host)
-            && let Ok(manifest) = self.pack(defaults)
+    pub fn leave(
+        &mut self,
+        defaults: &nfm_content::RaceOptions,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        if self
+            .operation
+            .as_ref()
+            .is_some_and(operation::Pending::leaving)
         {
-            let _ = self.lobby.as_mut().unwrap().cache_content(manifest);
+            return Ok(false);
+        }
+        // Back cancels an uncommitted start or transfer.
+        self.operation = None;
+        if self.lobby.as_ref().is_some_and(Lobby::is_host) {
+            return self.request_operation(operation::Kind::Leave, defaults);
         }
         if let Some(lobby) = &mut self.lobby {
             let _ = lobby.leave();
         }
+        self.clear_lobby();
+        Ok(true)
+    }
+    fn clear_lobby(&mut self) {
         self.lobby = None;
+        self.installed = false;
         self.launch = None;
+        self.launch_options = None;
         self.host_options = None;
-        self.cached_generation = None;
+        self.cached_view = None;
+        self.cached_manifest = None;
         self.cache = None;
+        self.operation = None;
+        self.received = None;
+        self.receive_failed = false;
         self.error = None;
     }
 }
@@ -657,41 +765,18 @@ pub(super) fn poll(
     network.poll_connection(*page, &mut actions);
     network.poll_directory();
     network.poll_invitation(&mut page, *selection, &player.0, &library);
-    network.poll_loading_spectator(&mut page);
+    network.poll_loading_lobby(&mut page);
     if network.launch.is_some() {
         if !network.installed {
-            let result = (|| -> Result<(), Box<dyn std::error::Error>> {
-                let launch = network.launch.as_ref().unwrap();
-                let options = nfm_content::manifest::Manifest::decode(
-                    &launch.manifest,
-                    launch.view.players()?,
-                )?
-                .local_options()?;
-                library.install_received(&options)?;
-                selection.stage = library
-                    .stages
-                    .iter()
-                    .position(|entry| entry.key == options.stage)
-                    .unwrap_or(0);
-                let slot = launch
-                    .view
-                    .members
-                    .iter()
-                    .position(|member| member.id == launch.local)
-                    .or_else(|| launch.is_spectator().then_some(0))
-                    .ok_or("missing lobby member")?;
-                let key = &options.cars[if options.cars.len() == 1 { 0 } else { slot }];
-                selection.car = library
-                    .cars
-                    .iter()
-                    .position(|entry| &entry.key == key)
-                    .unwrap_or(0);
-                Ok(())
-            })();
-            match result {
-                Ok(()) => network.installed = true,
+            if network.receive_failed {
+                return;
+            }
+            match network.install_launch_content(&mut selection, &mut library) {
+                Ok(true) => network.installed = true,
+                Ok(false) => return,
                 Err(error) => {
-                    network.error = Some(error.to_string());
+                    network.error = Some(error);
+                    network.receive_failed = true;
                     return;
                 }
             }
@@ -707,11 +792,13 @@ pub(super) fn poll(
         return;
     }
     let Some(lobby) = network.lobby.as_mut() else {
+        network.received = None;
+        network.operation = None;
         return;
     };
     if let Err(error) = lobby.poll() {
+        network.clear_lobby();
         network.error = Some(error.to_string());
-        network.lobby = None;
         *page = Page::Lobby;
         return;
     }
@@ -725,6 +812,14 @@ pub(super) fn poll(
         network.error = Some(error.to_string());
         return;
     }
+    match network.poll_operation() {
+        Ok(true) => {
+            actions.write(Action::Back);
+            return;
+        }
+        Ok(false) => {}
+        Err(error) => network.error = Some(error.to_string()),
+    }
     if let Err(error) = network.cache_options(&defaults.race) {
         debug!(%error, "waiting for succession content");
     }
@@ -736,21 +831,27 @@ pub(super) fn poll(
     let result = network.lobby.as_mut().unwrap().take_launch();
     match result {
         Ok(Some(launch)) => {
+            network.installed = false;
+            network.operation = None;
+            network.received = None;
+            network.receive_failed = false;
+            network.launch_options = None;
             network.launch = Some(launch);
         }
         Ok(None) => {}
         Err(error) => {
+            network.clear_lobby();
             network.error = Some(error.to_string());
-            network.lobby = None;
             *page = Page::Lobby;
         }
     }
 }
 /// Keep the launch socket out of configuration; only the committed lobby owns it.
 #[derive(Resource)]
-pub(crate) struct PreparedLobby(pub Option<Launch>);
+pub(crate) struct PreparedLobby(pub Option<(Launch, nfm_content::RaceOptions)>);
 pub(super) fn launch(
     launch: Launch,
+    options: nfm_content::RaceOptions,
     commands: &mut Commands,
     plugin: &mut crate::race::RacePlugin,
 ) -> nfm_net::Result<()> {
@@ -761,7 +862,7 @@ pub(super) fn launch(
     } else {
         // A committed lobby is a complete launch source. Keep the explicit-file
         // launch defaults separate; native peers do not need a dummy IP config.
-        commands.insert_resource(PreparedLobby(Some(launch)));
+        commands.insert_resource(PreparedLobby(Some((launch, options))));
     }
     Ok(())
 }

@@ -12,7 +12,7 @@ http = ["dep:axum"]
 [dependencies]
 nfm-io.workspace = true
 futures.workspace = true
-tokio = { version = "=1.53.3", features = ["rt-multi-thread", "net", "time", "signal"] }
+tokio = { version = "=1.53.3", features = ["rt-multi-thread", "net", "time", "signal", "sync"] }
 axum = { optional = true, version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
 
 [dev-dependencies]

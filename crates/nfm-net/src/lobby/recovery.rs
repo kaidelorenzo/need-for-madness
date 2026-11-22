@@ -26,7 +26,10 @@ pub(crate) struct Replica {
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Payload {
     pub players: PlayerCount,
-    #[serde(deserialize_with = "super::manifest")]
+    #[serde(
+        deserialize_with = "super::manifest",
+        serialize_with = "crate::protocol::serialize_bytes"
+    )]
     pub bytes: Vec<u8>,
 }
 #[derive(Clone, Serialize, Deserialize)]

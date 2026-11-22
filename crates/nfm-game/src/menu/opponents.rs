@@ -137,7 +137,7 @@ mod tests {
 }
 
 /// Session-only Freeplay choices, keyed by asset identity rather than menu order.
-#[derive(bevy::prelude::Resource, Default)]
+#[derive(bevy::prelude::Resource, Default, Clone)]
 pub(super) struct Pool {
     excluded: std::collections::BTreeSet<String>,
 }

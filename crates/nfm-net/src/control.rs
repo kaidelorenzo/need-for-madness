@@ -92,17 +92,21 @@ impl<
         }
     }
     pub fn queue(&mut self, message: &M) -> Result<()> {
-        let body = postcard::to_allocvec(message).map_err(|_| Error::InvalidManifest)?;
-        if body.len() > LIMIT || self.outgoing.len() >= 4 {
+        if self.outgoing.len() >= 4 {
             return Err(Error::InvalidManifest);
         }
         let mut frame = Self::MAGIC.to_vec();
-        frame.extend(
-            u32::try_from(body.len())
+        frame.extend([0; 4]);
+        let mut frame = postcard::to_extend(message, frame).map_err(|_| Error::InvalidManifest)?;
+        let body_len = frame.len() - 9;
+        if body_len > LIMIT {
+            return Err(Error::InvalidManifest);
+        }
+        frame[5..9].copy_from_slice(
+            &u32::try_from(body_len)
                 .map_err(|_| Error::InvalidManifest)?
                 .to_be_bytes(),
         );
-        frame.extend(body);
         self.outgoing.push_back(frame);
         self.needs_flush = true;
         Ok(())
@@ -220,12 +224,59 @@ mod tests {
     }
     type Channel = super::Channel<Message, b'T'>;
     const MAGIC: [u8; 5] = [b'N', b'F', b'M', b'T', crate::protocol::VERSION];
+    #[test]
+    #[ignore = "manual diagnostic for large lobby content frame serialization"]
+    fn report_large_lobby_frame_codec_cost() {
+        use nfm_sim::roster::PlayerCount;
+        for size in [1024 * 1024, 8 * 1024 * 1024, 24 * 1024 * 1024] {
+            let message = crate::lobby::Frame::HostContent {
+                players: PlayerCount::new(2).unwrap(),
+                manifest: vec![42; size],
+            };
+            let mut encode = Vec::new();
+            let mut framed_encode = Vec::new();
+            let mut decode = Vec::new();
+            for _ in 0..10 {
+                let start = std::time::Instant::now();
+                let bytes = postcard::to_allocvec(&message).unwrap();
+                encode.push(start.elapsed().as_secs_f64() * 1000.0);
+                let start = std::time::Instant::now();
+                std::hint::black_box(postcard::to_extend(&message, vec![0; 9]).unwrap());
+                framed_encode.push(start.elapsed().as_secs_f64() * 1000.0);
+                let start = std::time::Instant::now();
+                let decoded: crate::lobby::Frame = postcard::from_bytes(&bytes).unwrap();
+                std::hint::black_box(decoded);
+                decode.push(start.elapsed().as_secs_f64() * 1000.0);
+            }
+            encode.sort_by(f64::total_cmp);
+            framed_encode.sort_by(f64::total_cmp);
+            decode.sort_by(f64::total_cmp);
+            println!(
+                "LOBBY_FRAME bytes={size} encode_median_ms={:.3} encode_max_ms={:.3} framed_median_ms={:.3} framed_max_ms={:.3} decode_median_ms={:.3} decode_max_ms={:.3}",
+                encode[5], encode[9], framed_encode[5], framed_encode[9], decode[5], decode[9]
+            );
+        }
+    }
     fn pair() -> (TcpStream, Channel) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         stream.set_nodelay(true).unwrap();
         let (remote, _) = listener.accept().unwrap();
         (stream, Channel::new(nfm_runtime::stream(remote).unwrap()))
+    }
+    #[test]
+    fn queued_frame_uses_the_existing_header_and_payload() {
+        let (_stream, mut channel) = pair();
+        let message = Message::Ack {
+            session: 42,
+            nonce: 43,
+        };
+        channel.queue(&message).unwrap();
+        let frame = channel.outgoing.front().unwrap();
+        assert_eq!(&frame[..5], &MAGIC);
+        let size = usize::try_from(u32::from_be_bytes(frame[5..9].try_into().unwrap())).unwrap();
+        assert_eq!(size, frame.len() - 9);
+        assert_eq!(&frame[9..], postcard::to_allocvec(&message).unwrap());
     }
     #[test]
     fn partial_headers_and_bodies_reassemble_without_blocking() {

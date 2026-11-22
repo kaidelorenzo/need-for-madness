@@ -20,7 +20,10 @@ enum Frame {
     Proof([u8; 32]),
     Data {
         sequence: u64,
-        #[serde(deserialize_with = "super::bytes")]
+        #[serde(
+            deserialize_with = "super::bytes",
+            serialize_with = "crate::protocol::serialize_bytes"
+        )]
         bytes: Vec<u8>,
         mac: [u8; 32],
     },

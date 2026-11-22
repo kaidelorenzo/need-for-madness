@@ -214,6 +214,34 @@ impl Packet {
 // Serde's Vec visitor accepts a length hint from the wire. Bound both that hint
 // and incremental growth instead of trusting an arbitrary declared length.
 pub(crate) struct Bounded<T, const N: usize>(pub Vec<T>);
+
+/// Postcard encodes a byte slice like a `Vec<u8>`, but can copy it in bulk.
+/// Check the borrowed input length before allocating an owned buffer.
+pub(crate) fn bounded_bytes<'de, D: Deserializer<'de>, const N: usize>(
+    deserializer: D,
+) -> Result<Vec<u8>, D::Error> {
+    struct BytesVisitor<const N: usize>;
+    impl<const N: usize> Visitor<'_> for BytesVisitor<N> {
+        type Value = Vec<u8>;
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(formatter, "at most {N} bytes")
+        }
+        fn visit_bytes<E: serde::de::Error>(self, bytes: &[u8]) -> Result<Self::Value, E> {
+            if bytes.len() > N {
+                return Err(E::custom("collection exceeds packet limit"));
+            }
+            Ok(bytes.to_vec())
+        }
+    }
+    deserializer.deserialize_bytes(BytesVisitor::<N>)
+}
+
+pub(crate) fn serialize_bytes<S: serde::Serializer>(
+    bytes: &[u8],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_bytes(bytes)
+}
 impl<'de, T: Deserialize<'de>, const N: usize> Deserialize<'de> for Bounded<T, N> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct BoundedVisitor<T, const N: usize>(std::marker::PhantomData<T>);
@@ -282,6 +310,36 @@ pub(crate) mod socket_address {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bulk_bytes_keep_the_existing_wire_format_and_enforce_the_limit() {
+        #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+        struct Bulk(
+            #[serde(
+                serialize_with = "super::serialize_bytes",
+                deserialize_with = "small_bytes"
+            )]
+            Vec<u8>,
+        );
+        fn small_bytes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+            super::bounded_bytes::<_, 1024>(d)
+        }
+        for bytes in [
+            vec![],
+            vec![0, 1, 128, 255],
+            vec![42; 127],
+            vec![42; 128],
+            vec![42; 1024],
+        ] {
+            let old = postcard::to_allocvec(&bytes).unwrap();
+            let fast = postcard::to_allocvec(&Bulk(bytes.clone())).unwrap();
+            assert_eq!(old, fast);
+            assert_eq!(postcard::from_bytes::<Bulk>(&old).unwrap(), Bulk(bytes));
+        }
+        let oversized = postcard::to_allocvec(&vec![42_u8; 1025]).unwrap();
+        assert!(postcard::from_bytes::<Bulk>(&oversized).is_err());
+        let forged_length = postcard::to_allocvec(&usize::MAX).unwrap();
+        assert!(postcard::from_bytes::<Bulk>(&forged_length).is_err());
+    }
     use super::*;
     use nfm_sim::player::PlayerSelection;
     #[test]
@@ -401,7 +459,7 @@ mod tests {
             }
             .encode()
             .unwrap(),
-            b"NFMR\x93\x0c\x09\x00\x00\x00"
+            b"NFMR\x94\x0c\x09\x00\x00\x00"
         );
     }
     #[test]

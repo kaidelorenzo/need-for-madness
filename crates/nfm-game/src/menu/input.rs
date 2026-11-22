@@ -19,6 +19,7 @@ pub(super) struct Devices<'w> {
     keys: Res<'w, ButtonInput<KeyCode>>,
     controller: Res<'w, crate::input::ControllerInput>,
     time: Res<'w, Time>,
+    preparing: Option<Res<'w, super::offline::Preparing>>,
 }
 #[derive(Default)]
 pub(super) struct SelectionRepeat {
@@ -69,6 +70,14 @@ pub(super) fn read(
         return;
     }
     if page.as_deref() == Some(&Page::Starting) {
+        if devices.preparing.is_some()
+            && (devices.keys.just_pressed(KeyCode::Escape)
+                || devices
+                    .controller
+                    .just_pressed_action(crate::input::PromptAction::Back))
+        {
+            writers.0.write(Action::Back);
+        }
         events.clear();
         return;
     }

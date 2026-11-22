@@ -153,6 +153,77 @@ fn start_race(app: &mut App) {
         assert_eq!(*app.world().resource::<Page>(), Page::Cars);
     }
     action(app, Action::Confirm);
+    if app.world().contains_resource::<offline::Preparing>() {
+        wait(app, |world| {
+            !world.contains_resource::<offline::Preparing>()
+        });
+    }
+}
+
+#[test]
+fn camera_finishes_without_blocking_and_waits_for_the_lineup() {
+    let mut app = app();
+    wait(&mut app, ready);
+    action(&mut app, Action::Confirm);
+    wait(&mut app, ready);
+    let selection = *app.world().resource::<Selection>();
+    let library = app.world().resource::<library::Library>();
+    let options = app
+        .world()
+        .resource::<opponents::Pool>()
+        .options(selection, &app.world().resource::<Defaults>().race, library)
+        .unwrap()
+        .with_players(&[library.player(selection, &app.world().resource::<LocalPlayer>().0)])
+        .unwrap();
+    let plan = LaunchPlan(options, nfm_sim::roster::PlayerCount::new(1).unwrap(), 0);
+    let (pending, release) = offline::Preparing::controlled();
+    app.insert_resource(pending);
+    *app.world_mut().resource_mut::<Page>() = Page::Starting;
+    for _ in 0..100 {
+        app.update();
+    }
+    assert_eq!(*app.world().resource::<Page>(), Page::Starting);
+    assert!(!app.world().contains_resource::<Race>());
+    assert!(!app.world().contains_resource::<LaunchPlan>());
+    release.send(Ok(plan)).ok().unwrap();
+    wait(&mut app, World::contains_resource::<Race>);
+}
+
+#[test]
+fn failed_background_lineup_returns_to_car_selection_with_the_error() {
+    let mut app = app();
+    wait(&mut app, ready);
+    action(&mut app, Action::Confirm);
+    wait(&mut app, ready);
+    let (pending, release) = offline::Preparing::controlled();
+    app.insert_resource(pending);
+    *app.world_mut().resource_mut::<Page>() = Page::Starting;
+    release.send(Err("invalid custom car".into())).ok().unwrap();
+    wait(&mut app, |world| *world.resource::<Page>() == Page::Cars);
+    assert_eq!(
+        app.world()
+            .resource::<network::NetworkMenu>()
+            .error
+            .as_deref(),
+        Some("invalid custom car")
+    );
+    assert!(!app.world().contains_resource::<Race>());
+}
+
+#[test]
+fn escape_cancels_a_pending_offline_lineup() {
+    let mut app = app();
+    wait(&mut app, ready);
+    action(&mut app, Action::Confirm);
+    wait(&mut app, ready);
+    let (pending, release) = offline::Preparing::controlled();
+    app.insert_resource(pending);
+    *app.world_mut().resource_mut::<Page>() = Page::Starting;
+    settings_key(&mut app, KeyCode::Escape);
+    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
+    assert!(!app.world().contains_resource::<offline::Preparing>());
+    assert!(!app.world().contains_resource::<Race>());
+    drop(release);
 }
 fn change_paint(app: &mut App) {
     wait(app, ready);
@@ -384,6 +455,7 @@ fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_des
     );
     assert_eq!(music.stage, "2");
     assert!(!app.world().contains_resource::<Race>());
+    wait(&mut app, |world| world.resource::<preview::Scene>().lineup);
     assert!(app.world().resource::<preview::Scene>().lineup);
     let mut cars = app.world_mut().query::<&crate::presentation::CarVisual>();
     assert_eq!(cars.iter(app.world()).count(), 7);
@@ -1376,7 +1448,11 @@ fn server_menu_browses_creates_and_joins_independent_rooms() {
     );
     assert!(other.world().contains_resource::<Race>());
     action(&mut second, Action::Back);
-    assert_eq!(*second.world().resource::<Page>(), Page::Rooms);
+    server_wait(
+        &mut service,
+        &mut [&mut first, &mut second, &mut other],
+        |apps| *apps[1].world().resource::<Page>() == Page::Rooms,
+    );
     server_wait(
         &mut service,
         &mut [&mut first, &mut second, &mut other],
@@ -3125,6 +3201,128 @@ fn casual_lobby() -> (App, App, std::net::SocketAddr) {
             .all(|a| room_view(a).is_some_and(|v| v.members.len() == 2) && ready(a.world()))
     });
     (host, guest, address)
+}
+
+#[test]
+fn room_operation_discards_a_package_for_an_outdated_roster() {
+    let (mut host, mut guest, _) = casual_lobby();
+    let target = guest
+        .world()
+        .resource::<network::NetworkMenu>()
+        .lobby
+        .as_ref()
+        .unwrap()
+        .local_id();
+    let old_view = room_view(&host).unwrap().clone();
+    let defaults = host.world().resource::<Defaults>().race.clone();
+    let release = host
+        .world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .hold_transfer_for_test(target, defaults);
+    ready_player(&mut guest);
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        apps.iter()
+            .all(|app| room_view(app).is_some_and(|view| view != &old_view))
+    });
+    assert_eq!(room_view(&host).unwrap().generation, old_view.generation);
+    assert!(
+        room_view(&host)
+            .unwrap()
+            .members
+            .iter()
+            .any(|member| member.id == target && member.ready)
+    );
+    // An invalid old package must never reach the lobby after the view changes.
+    release.send(Ok(b"obsolete".to_vec())).ok().unwrap();
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        apps.iter()
+            .all(|app| room_view(app).is_some_and(|view| view.owner == target))
+    });
+    for _ in 0..30 {
+        host.update();
+        guest.update();
+    }
+    assert!(
+        host.world()
+            .resource::<network::NetworkMenu>()
+            .error
+            .is_none()
+    );
+    assert!(
+        guest
+            .world()
+            .resource::<network::NetworkMenu>()
+            .error
+            .is_none()
+    );
+}
+
+#[test]
+fn leaving_cancels_an_uncommitted_host_transfer() {
+    let (mut host, mut guest, _) = casual_lobby();
+    let target = guest
+        .world()
+        .resource::<network::NetworkMenu>()
+        .lobby
+        .as_ref()
+        .unwrap()
+        .local_id();
+    let defaults = host.world().resource::<Defaults>().race.clone();
+    let release = host
+        .world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .hold_transfer_for_test(target, defaults);
+    action(&mut host, Action::Back);
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        *apps[0].world().resource::<Page>() == Page::Connection
+    });
+    let _ = release.send(Ok(b"cancelled transfer".to_vec()));
+    assert!(!host.world().contains_resource::<Race>());
+    assert!(
+        host.world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .is_none()
+    );
+}
+
+#[test]
+fn a_driver_loading_race_content_observes_a_return_to_the_lobby() {
+    let (mut host, mut guest, _) = casual_lobby();
+    ready_player(&mut host);
+    ready_player(&mut guest);
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        apps.iter().all(|app| ready(app.world()))
+            && room_view(apps[0]).is_some_and(nfm_net::lobby::View::can_start)
+    });
+    action(&mut host, Action::Confirm);
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        apps[1]
+            .world()
+            .resource::<network::NetworkMenu>()
+            .launch
+            .is_some()
+    });
+    let release = guest
+        .world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .hold_received_for_test();
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        apps[0].world().contains_resource::<LobbySession>()
+    });
+    host.world_mut()
+        .resource_mut::<LobbySession>()
+        .request_return();
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        *apps[1].world().resource::<Page>() == Page::Lobby
+            && apps[1]
+                .world()
+                .resource::<network::NetworkMenu>()
+                .launch
+                .is_none()
+    });
+    assert!(!guest.world().contains_resource::<Race>());
+    drop(release);
 }
 fn enter_casual(app: &mut App, address: std::net::SocketAddr, choice: network::Choice) {
     activate(app, navigation::Intent::Choose(network::Choice::JoinCasual));

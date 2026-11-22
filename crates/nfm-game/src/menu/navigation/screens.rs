@@ -91,6 +91,16 @@ impl Context<'_> {
     }
     pub(super) fn specs(&self) -> Vec<Spec> {
         let mut specs = self.content_specs();
+        if self
+            .network
+            .as_deref()
+            .is_some_and(NetworkMenu::operation_busy)
+            && matches!(self.view(), Some(View::Screen(_)))
+        {
+            for spec in &mut specs {
+                spec.enabled &= matches!(spec.intent, Intent::Menu(Action::Back));
+            }
+        }
         if !self.discovery.ready && matches!(self.view(), Some(View::Screen(_))) {
             for spec in &mut specs {
                 let available = match spec.intent {

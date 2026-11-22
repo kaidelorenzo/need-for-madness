@@ -49,7 +49,10 @@ pub enum Transfer {
     Offer {
         id: u64,
         room: Room,
-        #[serde(deserialize_with = "bytes")]
+        #[serde(
+            deserialize_with = "bytes",
+            serialize_with = "crate::protocol::serialize_bytes"
+        )]
         state: Vec<u8>,
     },
     Prepared {
@@ -76,7 +79,7 @@ pub enum Transfer {
     },
 }
 fn bytes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
-    crate::protocol::Bounded::<_, MAX_TRANSFER>::deserialize(d).map(|v| v.0)
+    crate::protocol::bounded_bytes::<_, MAX_TRANSFER>(d)
 }
 #[derive(Clone, Serialize, Deserialize)]
 enum Message {

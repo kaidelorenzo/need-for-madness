@@ -196,7 +196,10 @@ pub(crate) enum Frame {
         settings: Settings,
     },
     RequestStart {
-        #[serde(deserialize_with = "manifest")]
+        #[serde(
+            deserialize_with = "manifest",
+            serialize_with = "crate::protocol::serialize_bytes"
+        )]
         manifest: Vec<u8>,
     },
     RequestReturn,
@@ -221,7 +224,10 @@ pub(crate) enum Frame {
     Notice(String),
     CacheContent {
         players: PlayerCount,
-        #[serde(deserialize_with = "manifest")]
+        #[serde(
+            deserialize_with = "manifest",
+            serialize_with = "crate::protocol::serialize_bytes"
+        )]
         manifest: Vec<u8>,
     },
     Nominate {
@@ -233,13 +239,19 @@ pub(crate) enum Frame {
     TransferHost {
         target: u64,
         players: PlayerCount,
-        #[serde(deserialize_with = "manifest")]
+        #[serde(
+            deserialize_with = "manifest",
+            serialize_with = "crate::protocol::serialize_bytes"
+        )]
         manifest: Vec<u8>,
     },
     HostContent {
         // Joins may change the live roster while this bundle is in transit.
         players: PlayerCount,
-        #[serde(deserialize_with = "manifest")]
+        #[serde(
+            deserialize_with = "manifest",
+            serialize_with = "crate::protocol::serialize_bytes"
+        )]
         manifest: Vec<u8>,
     },
     ServerRedirect {
@@ -260,7 +272,10 @@ pub(crate) enum Frame {
         rejoining: bool,
     },
     SpectatorState {
-        #[serde(deserialize_with = "manifest")]
+        #[serde(
+            deserialize_with = "manifest",
+            serialize_with = "crate::protocol::serialize_bytes"
+        )]
         state: Vec<u8>,
     },
     Change {
@@ -271,7 +286,10 @@ pub(crate) enum Frame {
     View(View),
     Start {
         view: View,
-        #[serde(deserialize_with = "manifest")]
+        #[serde(
+            deserialize_with = "manifest",
+            serialize_with = "crate::protocol::serialize_bytes"
+        )]
         manifest: Vec<u8>,
     },
     Asset {
@@ -285,8 +303,7 @@ pub(crate) enum Frame {
     Endpoint(Endpoint),
 }
 fn manifest<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<u8>, D::Error> {
-    crate::protocol::Bounded::<_, { crate::protocol::MAX_MANIFEST_BYTES }>::deserialize(d)
-        .map(|v| v.0)
+    crate::protocol::bounded_bytes::<_, { crate::protocol::MAX_MANIFEST_BYTES }>(d)
 }
 enum Role {
     Host(Box<host::Host>),
@@ -845,6 +862,15 @@ impl Lobby {
         match &mut self.role {
             Role::Host(h) => h.start_request.take(),
             Role::Guest(_) => None,
+        }
+    }
+    /// Report a nonfatal setup failure to the current room owner.
+    /// # Errors
+    /// Reports an unavailable or saturated owner control channel.
+    pub fn notice_owner(&mut self, message: &str) -> Result<()> {
+        match &mut self.role {
+            Role::Host(host) => host.notice_owner(message),
+            Role::Guest(_) => Err(Error::MatchChanged),
         }
     }
     /// # Errors

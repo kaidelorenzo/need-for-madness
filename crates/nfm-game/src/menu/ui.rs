@@ -160,7 +160,12 @@ pub(super) fn update_tips(
     reason = "Keep the menu label presentation in one place"
 )]
 pub(super) fn update(
-    menu: (Res<Page>, Res<Selection>, Res<PreviewStatus>),
+    menu: (
+        Res<Page>,
+        Res<Selection>,
+        Res<PreviewStatus>,
+        Option<Res<super::offline::Preparing>>,
+    ),
     mut texts: Query<(&Label, &mut Text, &mut TextFont)>,
     network: Res<super::network::NetworkMenu>,
     information: Information,
@@ -168,7 +173,7 @@ pub(super) fn update(
     paint: Res<super::paint::Editor>,
     discovery: Res<super::discovery::Discovery>,
 ) {
-    let (page, selection, status) = menu;
+    let (page, selection, status, preparing) = menu;
     let Information {
         campaigns,
         library,
@@ -182,6 +187,10 @@ pub(super) fn update(
     for (label, mut value, mut font) in &mut texts {
         if !discovery.ready && matches!(label, Label::Hint) {
             value.set_if_neq(Text::new("Loading tracks, cars, and campaigns..."));
+            continue;
+        }
+        if network.operation_busy() && matches!(label, Label::Hint) {
+            value.set_if_neq(Text::new("Preparing race content..."));
             continue;
         }
         if *page == Page::OpponentPool {
@@ -258,6 +267,12 @@ pub(super) fn update(
                 *page,
                 network.lobby.as_ref().and_then(|l| l.view()),
             ),
+            Label::Hint if *page == Page::Starting && preparing.is_some() => {
+                format!(
+                    "Preparing race... | {}",
+                    prompts.navigation(false, "cancel")
+                )
+            }
             Label::Hint if *page == Page::Starting => "Heading to the starting grid...".into(),
             Label::Hint if matches!(*status, PreviewStatus::Failed(_)) => {
                 let PreviewStatus::Failed(error) = &*status else {
@@ -595,6 +610,9 @@ fn room_text(
             |_| "Players".into(),
         ),
         Label::Hint => {
+            if network.loading_content() && network.error.is_none() {
+                return "Preparing race content...".into();
+            }
             let address = network
                 .lobby
                 .as_ref()

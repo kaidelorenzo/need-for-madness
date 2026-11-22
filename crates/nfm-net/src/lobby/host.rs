@@ -51,6 +51,16 @@ pub(super) struct Host {
     pub assets: std::collections::BTreeMap<String, String>,
 }
 impl Host {
+    pub(super) fn notice_owner(&mut self, message: &str) -> Result<()> {
+        if let Some(guest) = self
+            .guests
+            .iter_mut()
+            .find(|guest| guest.id == Some(self.view.owner))
+        {
+            guest.channel.queue(&Frame::Notice(message.to_owned()))?;
+        }
+        Ok(())
+    }
     pub fn new(
         bind: Route,
         kind: Kind,

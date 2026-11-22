@@ -5,6 +5,7 @@ mod browse;
 mod camera;
 mod campaign;
 mod discovery;
+mod offline;
 pub(crate) use campaign::{Active as ActiveCampaign, ContinueSingleplayer};
 mod input;
 mod library;
@@ -108,6 +109,7 @@ impl Plugin for MenuPlugin {
                 Update,
                 (
                     network::poll,
+                    offline::poll,
                     preview::preload_cars.run_if(resource_changed::<library::Library>),
                     actions::apply,
                     browse::remember,
@@ -341,6 +343,7 @@ fn cleanup(mut commands: Commands) {
     commands.remove_resource::<PreviewStatus>();
     commands.remove_resource::<camera::Journey>();
     commands.remove_resource::<LaunchPlan>();
+    commands.remove_resource::<offline::Preparing>();
     commands.remove_resource::<preview::PreloadedCars>();
     commands.remove_resource::<preview::Pending>();
     commands.remove_resource::<preview::Building>();

@@ -2,7 +2,6 @@
 use super::{Action, LaunchPlan, Page, PreviewStatus, Selection, network, preview};
 use crate::race::{LocalPlayer, RacePhase, RacePlugin};
 use bevy::{ecs::system::SystemParam, prelude::*};
-use nfm_sim::roster::PlayerCount;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 #[derive(SystemParam)]
 pub(super) struct Control<'w> {
@@ -325,11 +324,27 @@ impl Control<'_> {
     }
     fn change_role(&mut self, selection: Selection) -> Result<()> {
         let defaults = self.race_defaults()?;
-        self.network.prepare_succession(&defaults)?;
         self.network
-            .toggle_spectating(selection, &self.player.0, &self.library)
+            .toggle_spectating(selection, &self.player.0, &self.library, &defaults)
     }
     fn back(&mut self, page: &mut Page, selection: &mut Selection) {
+        if matches!(*page, Page::Lobby | Page::Cars) && self.network.abandon_launch() {
+            *page = Page::Lobby;
+        }
+        if *page == Page::Cars {
+            self.network.cancel_operation();
+        }
+        if *page == Page::Lobby && self.network.lobby.is_some() {
+            let defaults = self.race_defaults().unwrap_or_default();
+            match self.network.leave(&defaults) {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(error) => {
+                    self.network.error = Some(error.to_string());
+                    return;
+                }
+            }
+        }
         *page = match *page {
             Page::Cars => self.car_parent(),
             Page::Paint => Page::Cars,
@@ -359,8 +374,6 @@ impl Control<'_> {
             }
             Page::Lobby => {
                 self.last_lobby.clear();
-                let defaults = self.race_defaults().unwrap_or_default();
-                self.network.leave(&defaults);
                 if let Some(local) = &self.discovery.local {
                     self.library.discard_received(selection, local);
                 }
@@ -492,15 +505,15 @@ impl Control<'_> {
         selection: &Selection,
     ) -> Result<()> {
         let defaults = self.race_defaults()?;
-        let options = if self.network.choice == network::Choice::Freeplay
-            && self.campaigns.preset.is_none()
-        {
-            self.pool.options(*selection, &defaults, &self.library)?
-        } else {
-            self.campaigns
-                .options(self.network.choice, selection, &defaults, &self.library)?
-        }
-        .with_players(&[self.library.player(*selection, &self.player.0)])?;
+        let request = super::offline::Request {
+            choice: self.network.choice,
+            selection: *selection,
+            defaults,
+            library: self.library.clone(),
+            campaigns: self.campaigns.clone(),
+            pool: self.pool.clone(),
+            player: self.player.0.clone(),
+        };
         if let Some(active) = self
             .campaigns
             .active(self.network.choice, *selection, &self.library)
@@ -512,7 +525,12 @@ impl Control<'_> {
         } else {
             commands.remove_resource::<super::campaign::Active>();
         }
-        Self::start_preview(page, commands, LaunchPlan(options, PlayerCount::new(1)?, 0));
+        commands.insert_resource(crate::audio::MenuMusic {
+            stage: self.library.stages[selection.stage].key.clone(),
+            starting: true,
+        });
+        commands.insert_resource(super::offline::Preparing::start(request));
+        *page = Page::Starting;
         Ok(())
     }
     fn open_lobby(&mut self, selection: &Selection) -> Result<()> {
@@ -696,8 +714,11 @@ impl Control<'_> {
             .position(|m| m.id == launch.local)
             .or_else(|| launch.is_spectator().then_some(0))
             .ok_or("missing local player")?;
-        let options =
-            nfm_content::manifest::Manifest::decode(&launch.manifest, humans)?.local_options()?;
+        let options = self
+            .network
+            .launch_options
+            .clone()
+            .ok_or("race content is still loading")?;
         Self::start_preview(page, commands, LaunchPlan(options, humans, local));
         Ok(())
     }
@@ -714,7 +735,7 @@ impl Control<'_> {
         }
         commands.insert_resource(crate::content::SelectionPaths::from_manifest(&options));
         if let Some(launch) = self.network.launch.take() {
-            network::launch(launch, commands, &mut self.launch)?;
+            network::launch(launch, options, commands, &mut self.launch)?;
             self.network
                 .retain_session(commands, &self.library, *selection);
         } else {
@@ -738,6 +759,9 @@ pub(super) fn apply(
     mut control: Control,
 ) {
     for action in actions.read().copied() {
+        if control.network.operation_busy() && action != Action::Back {
+            continue;
+        }
         if !(control.discovery.ready
             || matches!(
                 action,
@@ -748,7 +772,10 @@ pub(super) fn apply(
         {
             continue;
         }
-        if *page == Page::Starting && action != Action::Launch {
+        if *page == Page::Starting
+            && action != Action::Launch
+            && !(action == Action::Back && control.plan.is_none())
+        {
             continue;
         }
         if control.campaigns.reset.is_some() && !matches!(action, Action::Confirm | Action::Back) {
@@ -774,14 +801,23 @@ pub(super) fn apply(
                     selection.set_if_neq(next);
                 }
                 Action::Back => {
+                    if *page == Page::Starting {
+                        commands.remove_resource::<super::offline::Preparing>();
+                        commands.remove_resource::<crate::audio::MenuMusic>();
+                        commands.remove_resource::<crate::audio::StageSong>();
+                        *page = Page::Cars;
+                        return Ok(());
+                    }
                     if control.campaigns.reset.take().is_none() {
-                        if *page == Page::Lobby
+                        let was_lobby = *page == Page::Lobby;
+                        control.back(&mut page, &mut selection);
+                        if was_lobby
+                            && *page != Page::Lobby
                             && let Some(scene) = &scene
                         {
                             commands.entity(scene.root).despawn();
                             commands.remove_resource::<preview::Scene>();
                         }
-                        control.back(&mut page, &mut selection);
                         control.browser.align(*selection);
                     }
                 }

@@ -29,6 +29,33 @@ pub fn spawn<T: Send + 'static>(
     runtime()?.spawn(run);
     Ok(task)
 }
+/// Run blocking file or CPU work outside the asynchronous I/O worker pool.
+/// # Errors
+/// Reports executor initialization failure.
+pub fn spawn_blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> io::Result<Task<io::Result<T>>> {
+    use futures::FutureExt;
+    static SLOTS: OnceLock<std::sync::Arc<tokio::sync::Semaphore>> = OnceLock::new();
+    let slots = SLOTS
+        .get_or_init(|| {
+            let count = std::thread::available_parallelism().map_or(1, usize::from);
+            std::sync::Arc::new(tokio::sync::Semaphore::new(count))
+        })
+        .clone();
+    let (run, task) = async move {
+        let permit = slots.acquire_owned().await.map_err(io::Error::other)?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            work()
+        })
+        .await
+        .map_err(io::Error::other)
+    }
+    .remote_handle();
+    runtime()?.spawn(run);
+    Ok(task)
+}
 /// Run application orchestration on the same executor used by the socket adapters.
 /// # Errors
 /// Reports executor creation failure.

@@ -40,10 +40,15 @@ pub(crate) struct RaceSettings {
 #[derive(Resource)]
 pub(super) enum Startup {
     Receiving(Connection),
+    PreparingContent {
+        connection: Connection,
+        task: Task<PreparedContent>,
+    },
     Loading(PendingSession),
     Building(Task<Result<Built, String>>),
     Complete,
 }
+type PreparedContent = Result<(RaceOptions, PlayerCount, Option<Vec<u8>>), String>;
 pub(super) enum PendingSession {
     Offline,
     Host {
@@ -87,11 +92,9 @@ pub(super) fn begin(
     mut phase: ResMut<NextState<RacePhase>>,
 ) {
     commands.insert_resource(StartupStatus::default());
-    if let Some(lobby) = prepared.as_mut().and_then(|p| p.0.take()) {
+    if let Some((lobby, mut options)) = prepared.as_mut().and_then(|p| p.0.take()) {
         let result = (|| -> Result<(), Box<dyn Error>> {
             let humans = lobby.view.players()?;
-            let mut options = nfm_content::manifest::Manifest::decode(&lobby.manifest, humans)?
-                .local_options()?;
             let paths = SelectionPaths::from_manifest(&options);
             options.directory = None;
             commands.insert_resource(RaceAssets::request(&assets, &paths));
@@ -197,6 +200,32 @@ fn receive(
     commands: &mut Commands,
     phase: &mut NextState<RacePhase>,
 ) -> Result<(), Box<dyn Error>> {
+    if let Startup::PreparingContent { connection, task } = startup {
+        connection.poll()?;
+        let Some(result) = check_ready(task) else {
+            return Ok(());
+        };
+        let (mut options, humans, publication) = result.map_err(std::io::Error::other)?;
+        let paths = SelectionPaths::from_manifest(&options);
+        options.directory = None;
+        commands.insert_resource(RaceSettings { options, humans });
+        commands.insert_resource(RaceAssets::request(assets, &paths));
+        let Startup::PreparingContent { connection, .. } =
+            std::mem::replace(startup, Startup::Complete)
+        else {
+            return Err("invalid content preparation state".into());
+        };
+        let pending = match publication {
+            Some(manifest) => PendingSession::Host {
+                connection,
+                manifest,
+            },
+            None => PendingSession::Join(connection),
+        };
+        *startup = Startup::Loading(pending);
+        phase.set_if_different(RacePhase::Loading);
+        return Ok(());
+    }
     let connection = match startup {
         Startup::Receiving(connection) => connection,
         Startup::Loading(
@@ -208,17 +237,23 @@ fn receive(
         _ => return Ok(()),
     };
     connection.poll()?;
-    let (manifest, humans, publication) = if let Some(players) = connection.selections() {
+    let task = if let Some(players) = connection.selections() {
         let options = launch
             .launch
             .selection()
             .ok_or("only a host collects player selections")?
             .with_players(&players)?;
         let humans = PlayerCount::new(players.len())?;
-        let manifest =
-            nfm_content::manifest::Manifest::pack(&options, humans, launch.assets.as_deref())?;
-        let bytes = manifest.encode()?;
-        (manifest, humans, Some(bytes))
+        let root = launch.assets.clone();
+        AsyncComputeTaskPool::get().spawn(async move {
+            let manifest = nfm_content::manifest::Manifest::pack(&options, humans, root.as_deref())
+                .map_err(|error| error.to_string())?;
+            let bytes = manifest.encode().map_err(|error| error.to_string())?;
+            let options = manifest
+                .local_options()
+                .map_err(|error| error.to_string())?;
+            Ok((options, humans, Some(bytes)))
+        })
     } else {
         let settings = match connection.agreement() {
             Agreement::Connecting => {
@@ -234,35 +269,32 @@ fn receive(
                 return Ok(());
             }
             Agreement::ReceivingSettings => {
+                commands.insert_resource(StartupStatus(
+                    "Receiving race settings and content...".into(),
+                ));
                 phase.set_if_different(RacePhase::ReceivingSettings);
                 return Ok(());
             }
             Agreement::Settings(settings) => settings,
             Agreement::Agreed => return Err("content was acknowledged before asset loading".into()),
         };
-        (
-            nfm_content::manifest::Manifest::decode(settings.manifest, settings.players)?,
-            settings.players,
-            None,
-        )
+        let bytes = settings.manifest.to_vec();
+        let humans = settings.players;
+        AsyncComputeTaskPool::get().spawn(async move {
+            let manifest = nfm_content::manifest::Manifest::decode(&bytes, humans)
+                .map_err(|error| error.to_string())?;
+            let options = manifest
+                .local_options()
+                .map_err(|error| error.to_string())?;
+            Ok((options, humans, None))
+        })
     };
-    let mut options = manifest.local_options()?;
-    let paths = SelectionPaths::from_manifest(&options);
-    options.directory = None;
-    commands.insert_resource(RaceSettings { options, humans });
-    commands.insert_resource(RaceAssets::request(assets, &paths));
     let Startup::Receiving(connection) = std::mem::replace(startup, Startup::Complete) else {
         return Err("invalid receiving state".into());
     };
-    let pending = match publication {
-        Some(manifest) => PendingSession::Host {
-            connection,
-            manifest,
-        },
-        None => PendingSession::Join(connection),
-    };
-    *startup = Startup::Loading(pending);
-    phase.set_if_different(RacePhase::Loading);
+    *startup = Startup::PreparingContent { connection, task };
+    commands.insert_resource(StartupStatus("Preparing race content...".into()));
+    phase.set_if_different(RacePhase::ReceivingSettings);
     Ok(())
 }
 pub(super) fn finish_loading(

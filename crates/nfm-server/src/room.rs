@@ -1,6 +1,7 @@
 //! Each room task owns its lobby and synchronous authority on the shared runtime.
+mod prepare;
 use futures::{FutureExt, Stream, future::select};
-use nfm_content::{RaceOptions, manifest::Manifest};
+use nfm_content::RaceOptions;
 use nfm_io::Ready;
 use nfm_net::{config::MatchConfig, lobby::Lobby, rooms::Room, server::Server};
 use std::{
@@ -13,10 +14,13 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 struct Running {
     server: Server,
     options: RaceOptions,
+    cached: Option<(nfm_sim::definition::RaceDefinition, Vec<u8>)>,
+    publication: Option<prepare::Publication>,
 }
 struct HostedRoom {
     lobby: Lobby,
     running: Option<Running>,
+    starting: Option<prepare::Start>,
     created: Instant,
     occupied: bool,
     last_spectator_update: Option<Instant>,
@@ -55,6 +59,7 @@ impl RoomHandle {
         let room = HostedRoom {
             lobby,
             running: None,
+            starting: None,
             created: Instant::now(),
             occupied: false,
             last_spectator_update: None,
@@ -215,6 +220,12 @@ impl RoomTask {
                 let mut ready = self.room.lobby.poll_ready(cx).is_ready();
                 if let Some(running) = &mut self.room.running {
                     ready |= running.server.poll_ready(cx).is_ready();
+                    if let Some(publication) = &mut running.publication {
+                        ready |= publication.worker.poll_ready(cx).is_ready();
+                    }
+                }
+                if let Some(starting) = &mut self.room.starting {
+                    ready |= starting.worker.poll_ready(cx).is_ready();
                 }
                 if ready {
                     Poll::Ready(true)
@@ -312,7 +323,11 @@ impl RoomTask {
         if !self.room.poll(Instant::now(), self.config)? {
             return Ok(false);
         }
-        if self.draining && self.room.running.is_none() && self.phase == RoomPhase::Serving {
+        if self.draining
+            && self.room.running.is_none()
+            && self.room.starting.is_none()
+            && self.phase == RoomPhase::Serving
+        {
             self.transfers
                 .try_send(self.room.lobby.freeze_for_transfer()?)?;
             self.phase = RoomPhase::Frozen;
@@ -372,22 +387,44 @@ impl HostedRoom {
         {
             return Ok(false);
         }
+        self.poll_start(config)?;
+        self.lobby.accept_dedicated_commit();
+        if self.lobby.returning() {
+            self.running = None;
+            self.lobby.resume()?;
+        }
+        self.poll_running(now)?;
+        Ok(true)
+    }
+    fn poll_start(&mut self, config: nfm_net::config::MatchConfig) -> Result<()> {
         if let Some(bytes) = self.lobby.take_start_request() {
-            let view = self.lobby.view().ok_or("missing room view")?;
-            let humans = view.players()?;
-            let options = Manifest::decode(&bytes, humans)?.local_options()?;
-            if options.tick_hz != view.settings.tick_hz
-                || options.experimental_scaling != view.settings.experimental_scaling
-                || options.contact_history != view.settings.contact_history
-                || options.scheduled_roughness != view.settings.scheduled_roughness
-                || options.ai_planning_interval_ticks != view.settings.ai_planning_interval_ticks
-                || options.java_bug_fixes != view.settings.java_bug_fixes
-                || options.bots != view.settings.bots
-                || options.laps != view.settings.laps
-            {
-                return Err("start does not match room settings".into());
+            if self.starting.is_some() {
+                self.notice_owner("Race content is already being prepared");
+            } else {
+                let view = self.lobby.view().ok_or("missing room view")?.clone();
+                self.starting = Some(prepare::Start::new(view, bytes)?);
             }
-            options.load(humans)?;
+        }
+        if let Some(result) = self.starting.as_mut().and_then(|job| job.worker.take()) {
+            let job = self.starting.take().unwrap();
+            let ready = match result {
+                Ok(Ok(ready)) => ready,
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, "race content preparation failed");
+                    self.notice_owner("Unable to prepare race content; check server logs");
+                    return Ok(());
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "race content worker failed");
+                    self.notice_owner("Unable to prepare race content; check server logs");
+                    return Ok(());
+                }
+            };
+            if self.lobby.view() != Some(&job.view) || !job.view.can_start() {
+                self.notice_owner("Room changed while preparing; please start again");
+                return Ok(());
+            }
+            let humans = job.view.players()?;
             let server = Server::with_socket(
                 self.lobby.take_authority_socket()?,
                 nfm_net::identity::new_nonce()?,
@@ -396,14 +433,17 @@ impl HostedRoom {
                     ..config
                 },
             )?;
-            self.running = Some(Running { server, options });
-            self.lobby.start(bytes)?;
+            self.lobby.start(ready.lobby_manifest)?;
+            self.running = Some(Running {
+                server,
+                options: ready.options,
+                cached: Some((ready.definition, ready.publication)),
+                publication: None,
+            });
         }
-        self.lobby.accept_dedicated_commit();
-        if self.lobby.returning() {
-            self.running = None;
-            self.lobby.resume()?;
-        }
+        Ok(())
+    }
+    fn poll_running(&mut self, now: Instant) -> Result<()> {
         if let Some(running) = &mut self.running {
             running.server.poll(now)?;
             if self
@@ -416,18 +456,40 @@ impl HostedRoom {
                 self.lobby.publish_spectator_state(snapshot.frame, bytes);
                 self.last_spectator_update = Some(now);
             }
-            if let Some(selections) = running.server.selections() {
-                let humans = nfm_sim::roster::PlayerCount::new(selections.len())?;
+            if let Some(result) = running
+                .publication
+                .as_mut()
+                .and_then(|job| job.worker.take())
+            {
+                let job = running.publication.take().unwrap();
+                if running.server.selections().as_ref() == Some(&job.selections) {
+                    let (definition, manifest) = result?.map_err(std::io::Error::other)?;
+                    running.server.publish_content(definition, manifest)?;
+                }
+            }
+            if running.publication.is_none()
+                && let Some(selections) = running.server.selections()
+            {
                 let options = running.options.with_players(&selections)?;
-                let definition = options.load(humans)?;
-                let manifest =
-                    Manifest::pack(&options, humans, options.directory.as_deref())?.encode()?;
-                running
-                    .server
-                    .publish_content((*definition).clone(), manifest)?;
+                if options == running.options
+                    && let Some((definition, manifest)) = running.cached.take()
+                {
+                    running.server.publish_content(definition, manifest)?;
+                } else {
+                    running.cached = None;
+                    running.publication = Some(prepare::Publication::new(
+                        running.options.clone(),
+                        selections,
+                    )?);
+                }
             }
         }
-        Ok(true)
+        Ok(())
+    }
+    fn notice_owner(&mut self, message: &str) {
+        if let Err(error) = self.lobby.notice_owner(message) {
+            tracing::debug!(%error, "unable to deliver room notice");
+        }
     }
 }
 

@@ -9,6 +9,7 @@ pub(super) struct Journey {
     car_angle: f32,
     progress: f32,
     launch: Option<(Transform, f32)>,
+    launch_sent: bool,
 }
 impl Journey {
     fn advance(&mut self, page: Page, dt: f32) {
@@ -100,7 +101,10 @@ pub(super) fn update(
     mut journey: ResMut<Journey>,
     mut actions: MessageWriter<Action>,
     mut cameras: Query<&mut Transform, With<PreviewCamera>>,
-    network: Res<super::network::NetworkMenu>,
+    (network, plan): (
+        Res<super::network::NetworkMenu>,
+        Option<Res<super::LaunchPlan>>,
+    ),
 ) {
     let Some(scene) = scene else {
         return;
@@ -108,7 +112,6 @@ pub(super) fn update(
     for mut camera in &mut cameras {
         if *page == Page::Starting {
             let (from, elapsed) = journey.launch.get_or_insert((*camera, 0.0));
-            let was_finished = *elapsed >= TRANSITION_SECONDS;
             *elapsed += time.delta_secs();
             let progress = (*elapsed / TRANSITION_SECONDS).clamp(0.0, 1.0);
             let weight = progress * progress * (3.0 - 2.0 * progress);
@@ -117,10 +120,13 @@ pub(super) fn update(
             let to = scene.framing.start;
             let to_focus = to.translation + *to.forward() * 8.0;
             *camera = travel(*from, to, from_focus, to_focus, weight);
-            if progress >= 1.0 && !was_finished {
+            if progress >= 1.0 && plan.is_some() && !journey.launch_sent {
                 actions.write(Action::Launch);
+                journey.launch_sent = true;
             }
         } else {
+            journey.launch = None;
+            journey.launch_sent = false;
             let view = if *page == Page::Paint {
                 Page::Cars
             } else if matches!(

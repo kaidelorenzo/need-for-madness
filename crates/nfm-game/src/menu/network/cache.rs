@@ -2,55 +2,81 @@
 use super::NetworkMenu;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 pub(super) struct Pending {
-    key: (u64, u64),
-    task: Task<Result<Vec<u8>, String>>,
+    pub(super) view: nfm_net::lobby::View,
+    pub(super) task: Task<Result<Vec<u8>, String>>,
+}
+pub(super) fn build(
+    view: nfm_net::lobby::View,
+    host_options: Option<nfm_content::RaceOptions>,
+    content_root: Option<std::path::PathBuf>,
+    defaults: nfm_content::RaceOptions,
+    cars: std::collections::BTreeMap<String, String>,
+) -> Task<Result<Vec<u8>, String>> {
+    AsyncComputeTaskPool::get().spawn(async move {
+        let players = view.players().map_err(|error| error.to_string())?;
+        let options = NetworkMenu::options_for_view(
+            &view,
+            host_options.as_ref(),
+            content_root.as_ref(),
+            &defaults,
+        )
+        .map_err(|error| error.to_string())?;
+        nfm_content::manifest::Manifest::pack_with_cars(
+            &options,
+            players,
+            options.directory.as_deref(),
+            &cars,
+        )
+        .and_then(|manifest| manifest.encode())
+        .map_err(|error| error.to_string())
+    })
 }
 impl NetworkMenu {
     pub(super) fn cache_options(
         &mut self,
         defaults: &nfm_content::RaceOptions,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.operation.is_some() || self.received.is_some() {
+            return Ok(());
+        }
         let Some(lobby) = self.lobby.as_ref().filter(|l| l.is_host()) else {
             self.cache = None;
             return Ok(());
         };
-        let Some(view) = lobby.view().filter(|v| !v.members.is_empty()) else {
+        let Some(view) = lobby.view().filter(|v| !v.members.is_empty()).cloned() else {
             return Ok(());
         };
-        let key = (view.owner, view.generation);
+        if self
+            .cache
+            .as_ref()
+            .is_some_and(|pending| pending.view != view)
+        {
+            self.cache = None;
+        }
         if let Some(pending) = &mut self.cache {
             let Some(result) = check_ready(&mut pending.task) else {
                 return Ok(());
             };
-            let completed = pending.key;
+            let completed = pending.view.clone();
             self.cache = None;
-            if key == completed {
-                self.lobby
-                    .as_mut()
-                    .unwrap()
-                    .cache_content(result.map_err(std::io::Error::other)?)?;
-                self.cached_generation = Some(key);
+            if view == completed {
+                let bytes = result.map_err(std::io::Error::other)?;
+                self.lobby.as_mut().unwrap().cache_content(bytes.clone())?;
+                self.cached_view = Some(completed);
+                self.cached_manifest = Some(bytes);
             }
         }
-        if self.cached_generation == Some(key) {
+        if self.cached_view.as_ref() == Some(&view) {
             return Ok(());
         }
-        let options = self.options(defaults)?;
         let lobby = self.lobby.as_ref().unwrap();
-        let players = lobby.view().unwrap().players()?;
         let cars = lobby.shared_cars();
+        let host_options = self.host_options.clone();
+        let content_root = self.content_root.clone();
+        let defaults = defaults.clone();
         self.cache = Some(Pending {
-            key,
-            task: AsyncComputeTaskPool::get().spawn(async move {
-                nfm_content::manifest::Manifest::pack_with_cars(
-                    &options,
-                    players,
-                    options.directory.as_deref(),
-                    &cars,
-                )
-                .and_then(|m| m.encode())
-                .map_err(|error| error.to_string())
-            }),
+            view: view.clone(),
+            task: build(view, host_options, content_root, defaults, cars),
         });
         Ok(())
     }
