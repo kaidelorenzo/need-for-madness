@@ -56,7 +56,11 @@ impl RaceUi {
 }
 
 pub(crate) fn update(
-    (keys, controller): (Res<ButtonInput<KeyCode>>, Res<ControllerInput>),
+    (keys, controller, presentation): (
+        Res<ButtonInput<KeyCode>>,
+        Res<ControllerInput>,
+        Option<Res<crate::presentation::PendingPresentation>>,
+    ),
     race: Option<Res<Race>>,
     mut ui: ResMut<RaceUi>,
     (mut commands, mut phase): (Commands, ResMut<NextState<RacePhase>>),
@@ -71,12 +75,13 @@ pub(crate) fn update(
         return;
     }
     let host = lobby.as_ref().is_some_and(|lobby| lobby.is_host());
+    let starting = race.is_none() || presentation.is_some_and(|presentation| !presentation.ready());
     let back = keys.just_pressed(KeyCode::Escape)
         || keys.just_pressed(KeyCode::Backspace)
-        || ((race.is_none() || ui.is_open())
+        || ((starting || ui.is_open())
             && controller.just_pressed_action(crate::input::PromptAction::Back));
     let toggle = controller.just_pressed_action(crate::input::PromptAction::Pause);
-    let Some(race) = race else {
+    let Some(race) = race.filter(|_| !starting) else {
         if back {
             phase.set(RacePhase::Menu);
         }

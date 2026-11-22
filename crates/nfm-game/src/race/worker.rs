@@ -11,7 +11,10 @@ use nfm_sim::{
 use std::{
     collections::{BTreeMap, BTreeSet},
     panic::AssertUnwindSafe,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
     time::Instant,
 };
 
@@ -59,6 +62,7 @@ pub(crate) struct Worker {
     _task: Option<nfm_runtime::Task<()>>,
     view: Update,
     history: BTreeMap<u32, Arc<Snapshot>>,
+    history_cursor: Arc<AtomicU32>,
     player: Option<usize>,
     disconnected: BTreeSet<u8>,
 }
@@ -161,6 +165,7 @@ impl Backend {
         initial: Snapshot,
         mut confirmed: Option<u32>,
         mut retained: BTreeMap<u32, Arc<Snapshot>>,
+        history_cursor: Arc<AtomicU32>,
         incoming: async_channel::Receiver<Command>,
         output: async_channel::Sender<Result<Update, String>>,
     ) {
@@ -202,7 +207,13 @@ impl Backend {
                 while retained.len() > CAPACITY {
                     retained.pop_first();
                 }
-                view.history = retained.values().cloned().collect();
+                // The latest-value channel may replace an unread update. Keep
+                // sending unacknowledged confirmed snapshots until received.
+                let first = history_cursor.load(Ordering::Relaxed);
+                view.history = retained
+                    .range(first..)
+                    .map(|(_, snapshot)| snapshot.clone())
+                    .collect();
                 if view.snapshot.frame == current.frame {
                     current = view.snapshot.clone();
                 } else {
@@ -250,25 +261,37 @@ impl Worker {
             .map(|snapshot| (snapshot.frame, snapshot))
             .collect();
         let confirmed = view.confirmed;
+        let history_cursor = Arc::new(AtomicU32::new(
+            history
+                .last_key_value()
+                .map_or(0, |(&frame, _)| frame.saturating_add(1)),
+        ));
         let (commands, incoming) = async_channel::bounded(CAPACITY);
         let (output, updates) = async_channel::bounded(1);
         let errors = output.clone();
         let panic_errors = errors.clone();
         let task = nfm_runtime::spawn(
-            AssertUnwindSafe(backend.run(initial, confirmed, history.clone(), incoming, output))
-                .catch_unwind()
-                .map(move |result| {
-                    if let Err(panic) = result {
-                        let detail = panic
-                            .downcast_ref::<String>()
-                            .map(String::as_str)
-                            .or_else(|| panic.downcast_ref::<&str>().copied())
-                            .unwrap_or("unknown panic");
-                        let _ = panic_errors
-                            .force_send(Err(format!("Simulation worker panicked: {detail}")));
-                    }
-                })
-                .with_current_subscriber(),
+            AssertUnwindSafe(backend.run(
+                initial,
+                confirmed,
+                history.clone(),
+                history_cursor.clone(),
+                incoming,
+                output,
+            ))
+            .catch_unwind()
+            .map(move |result| {
+                if let Err(panic) = result {
+                    let detail = panic
+                        .downcast_ref::<String>()
+                        .map(String::as_str)
+                        .or_else(|| panic.downcast_ref::<&str>().copied())
+                        .unwrap_or("unknown panic");
+                    let _ = panic_errors
+                        .force_send(Err(format!("Simulation worker panicked: {detail}")));
+                }
+            })
+            .with_current_subscriber(),
         );
         let task = match task {
             Ok(task) => Some(task),
@@ -284,6 +307,7 @@ impl Worker {
             _task: task,
             view,
             history,
+            history_cursor,
             player,
             disconnected: BTreeSet::new(),
         }
@@ -346,8 +370,17 @@ impl Worker {
             if view.snapshot.frame == self.view.snapshot.frame {
                 view.published = self.view.published;
             }
-            for snapshot in view.history.drain(..) {
+            let first = self.history_cursor.load(Ordering::Relaxed);
+            for snapshot in view
+                .history
+                .drain(..)
+                .filter(|snapshot| snapshot.frame >= first)
+            {
                 self.history.insert(snapshot.frame, snapshot);
+            }
+            if let Some((&frame, _)) = self.history.last_key_value() {
+                self.history_cursor
+                    .store(frame.saturating_add(1), Ordering::Relaxed);
             }
             while self.history.len() > CAPACITY {
                 self.history.pop_first();

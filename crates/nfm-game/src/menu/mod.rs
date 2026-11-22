@@ -100,7 +100,7 @@ impl Plugin for MenuPlugin {
                 (
                     (discovery::start, enter).chain().in_set(MenuSetup::Prepare),
                     network::cleanup.in_set(MenuSetup::Cleanup),
-                    (network::resume_session, ui::spawn, preview::preload_cars)
+                    (network::resume_session, ui::spawn)
                         .chain()
                         .in_set(MenuSetup::Spawn),
                 ),
@@ -110,14 +110,16 @@ impl Plugin for MenuPlugin {
                 (
                     network::poll,
                     offline::poll,
-                    preview::preload_cars.run_if(resource_changed::<library::Library>),
                     actions::apply,
+                    preview::preload_cars,
+                    offline::preload_race,
                     browse::remember,
                     music.in_set(MusicCue),
                     preview::request,
                     preview::load,
                     preview::roster::update,
                     preview::spawn_lineup,
+                    preview::animate_arrival,
                     camera::update,
                     camera::atmosphere,
                     ui::update,
@@ -335,7 +337,10 @@ impl Action {
     }
 }
 
-fn cleanup(mut commands: Commands) {
+fn cleanup(mut commands: Commands, preview: Option<Res<preview::Scene>>) {
+    if let Some(preview) = preview {
+        commands.entity(preview.root).insert(Visibility::Hidden);
+    }
     commands.remove_resource::<crate::audio::MenuTheme>();
     commands.remove_resource::<Selection>();
     commands.remove_resource::<network::NetworkMenu>();

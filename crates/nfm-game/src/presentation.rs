@@ -44,6 +44,7 @@ mod startup;
 pub(super) use navigation::NavigationSettings;
 #[cfg(test)]
 pub(crate) use startup::StartupOverlay;
+pub(super) use startup::{PendingPresentation, WaitForRenderer};
 mod effects;
 mod network;
 mod repair;
@@ -60,6 +61,7 @@ use nfm_sim::{
     definition::CarPaint,
     race::{PlayerId, Track},
 };
+use std::sync::Arc;
 
 const LEGACY_SCALE: f32 = 0.01;
 /// Includes the source backdrop expanded into real world coordinates.
@@ -153,7 +155,7 @@ impl Plugin for PresentationPlugin {
                     wheels::animate,
                 )
                     .chain(),
-                (effects::emit, effects::animate).chain(),
+                (effects::emit, effects::animate.after(camera::update)).chain(),
                 animate_finish_overlays,
                 result::animate,
                 (camera::controls, camera::update).chain().after(present),
@@ -244,7 +246,7 @@ pub(super) fn setup(
     mut arrows: ResMut<Assets<navigation::ArrowMaterial>>,
     race: Res<Race>,
     camera: Single<Entity, With<RaceCamera>>,
-    mut prepared: Option<ResMut<crate::race::startup::PreparedTrack>>,
+    mut prepared: Option<ResMut<PreparedRace>>,
 ) {
     spawn_world_with_geometry(
         &mut commands,
@@ -254,7 +256,7 @@ pub(super) fn setup(
         &mut stage_materials,
         &mut backdrop_materials,
         &track,
-        prepared.as_mut().and_then(|prepared| prepared.0.take()),
+        prepared.as_mut().and_then(|prepared| prepared.track.take()),
     );
     configure_camera(&mut commands, *camera, &track);
     commands
@@ -555,7 +557,11 @@ pub(super) fn sync_cars(
         ResMut<Assets<StandardMaterial>>,
         ResMut<Assets<CarMaterial>>,
     ),
+    mut prepared: Option<ResMut<PreparedRace>>,
 ) {
+    if let Some(prepared) = &mut prepared {
+        car_assets.install_wheels(&mut meshes, std::mem::take(&mut prepared.wheels));
+    }
     let mut present = vec![false; race.current.cars.len()];
     for (entity, car) in &known {
         if let Some(found) = present.get_mut(usize::from(car.0.0)) {
@@ -566,7 +572,7 @@ pub(super) fn sync_cars(
     }
     for car in &race.current.cars {
         if !present[usize::from(car.id.0)] {
-            spawn_car(
+            spawn_prepared_car(
                 &mut commands,
                 &mut meshes,
                 (&mut materials.0, &mut materials.1),
@@ -574,10 +580,66 @@ pub(super) fn sync_cars(
                 &race.definition.cars()[usize::from(car.id.0)],
                 race.definition.paint(car.id),
                 &mut car_assets,
+                prepared.as_mut().and_then(|prepared| {
+                    prepared
+                        .cars
+                        .get_mut(usize::from(car.id.0))
+                        .and_then(Option::take)
+                }),
             );
         }
     }
+    if prepared.is_some() {
+        commands.remove_resource::<PreparedRace>();
+    }
 }
+
+/// Geometry generated alongside the simulation on the existing loading worker.
+#[derive(Resource)]
+pub(super) struct PreparedRace {
+    track: Option<TrackGeometry>,
+    cars: Vec<Option<PreparedCar>>,
+    wheels: car_assets::PreparedWheels,
+}
+
+impl PreparedRace {
+    pub(super) fn new(track: TrackGeometry, race: &Race) -> Self {
+        let mut wheels = car_assets::PreparedWheels::default();
+        let cars = race
+            .current
+            .cars
+            .iter()
+            .map(|car| {
+                let slot = usize::from(car.id.0);
+                let rims = race.definition.cars()[slot].model().rim_style();
+                for wheel in car.wheels.iter() {
+                    wheels.add(wheel, rims);
+                }
+                Some(PreparedCar {
+                    polygons: car.body.polygons.clone(),
+                    wear: car.physics.face_wear.clone(),
+                    surfaces: build_car_surfaces(
+                        &car.body.polygons,
+                        Some(race.definition.paint(car.id)),
+                        &car.physics.face_wear,
+                    ),
+                })
+            })
+            .collect();
+        Self {
+            track: Some(track),
+            cars,
+            wheels,
+        }
+    }
+}
+
+struct PreparedCar {
+    polygons: Arc<[nfm_sim::model::Polygon]>,
+    wear: Arc<Vec<nfm_sim::legacy_physics::FaceWear>>,
+    surfaces: [Option<Mesh>; ModelSurface::COUNT],
+}
+
 pub(super) fn spawn_car(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -587,6 +649,25 @@ pub(super) fn spawn_car(
     paint: CarPaint,
     assets: &mut CarRenderAssets,
 ) -> Entity {
+    spawn_prepared_car(
+        commands, meshes, materials, snapshot, definition, paint, assets, None,
+    )
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "car scene installation uses shared asset collections"
+)]
+fn spawn_prepared_car(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: (&mut Assets<StandardMaterial>, &mut Assets<CarMaterial>),
+    snapshot: &nfm_sim::race::CarSnapshot,
+    definition: &nfm_sim::car::CarDefinition,
+    paint: CarPaint,
+    assets: &mut CarRenderAssets,
+    prepared: Option<PreparedCar>,
+) -> Entity {
     let rims = definition.model().rim_style();
     let semantics = definition.model().semantics();
     let car_assets::CarMaterials {
@@ -595,8 +676,16 @@ pub(super) fn spawn_car(
         rim,
     } = assets.materials(materials, rims);
     let polygons = snapshot.body.polygons.clone();
-    let surface_meshes =
-        car_surface_meshes(meshes, &polygons, Some(paint), &snapshot.physics.face_wear);
+    let surfaces = prepared
+        .filter(|prepared| {
+            Arc::ptr_eq(&prepared.polygons, &polygons)
+                && Arc::ptr_eq(&prepared.wear, &snapshot.physics.face_wear)
+        })
+        .map_or_else(
+            || build_car_surfaces(&polygons, Some(paint), &snapshot.physics.face_wear),
+            |prepared| prepared.surfaces,
+        );
+    let surface_meshes = surfaces.map(|mesh| mesh.map(|mesh| meshes.add(mesh)));
     commands
         .spawn((
             CarVisual(snapshot.id),
@@ -678,14 +767,13 @@ fn spawn_car_surfaces(
     }
 }
 
-fn car_surface_meshes(
-    meshes: &mut Assets<Mesh>,
+fn build_car_surfaces(
     polygons: &[nfm_sim::model::Polygon],
     paint: Option<CarPaint>,
     wear: &[nfm_sim::legacy_physics::FaceWear],
-) -> [Option<Handle<Mesh>>; ModelSurface::COUNT] {
+) -> [Option<Mesh>; ModelSurface::COUNT] {
     ModelSurface::ALL.map(|surface| {
-        has_surface(polygons, surface).then(|| meshes.add(car_mesh(polygons, paint, surface, wear)))
+        has_surface(polygons, surface).then(|| car_mesh(polygons, paint, surface, wear))
     })
 }
 

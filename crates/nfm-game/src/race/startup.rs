@@ -88,7 +88,11 @@ pub(super) fn begin(
     paths: Option<Res<SelectionPaths>>,
     launch: Res<RacePlugin>,
     player: Res<LocalPlayer>,
-    mut prepared: Option<ResMut<crate::menu::PreparedLobby>>,
+    (mut prepared, mut offline, campaign): (
+        Option<ResMut<crate::menu::PreparedLobby>>,
+        Option<ResMut<OfflinePreload>>,
+        Option<Res<crate::menu::ActiveCampaign>>,
+    ),
     mut phase: ResMut<NextState<RacePhase>>,
 ) {
     commands.insert_resource(StartupStatus::default());
@@ -109,6 +113,32 @@ pub(super) fn begin(
         }
         return;
     }
+    if matches!(launch.launch, LaunchMode::Offline { .. })
+        && let Some(offline) = offline.as_mut().and_then(|offline| offline.0.take())
+    {
+        commands.remove_resource::<OfflinePreload>();
+        let startup = match offline.work {
+            PreloadWork::Loading => Startup::Loading(PendingSession::Offline),
+            PreloadWork::Building(task, song) => {
+                commands.insert_resource(crate::audio::StageSong(
+                    campaign
+                        .as_ref()
+                        .and_then(|campaign| campaign.music())
+                        .unwrap_or(song),
+                ));
+                Startup::Building(task)
+            }
+            PreloadWork::Failed(error) => {
+                fail(&mut commands, &mut phase, &error);
+                return;
+            }
+        };
+        commands.insert_resource(offline.assets);
+        commands.insert_resource(offline.settings);
+        commands.insert_resource(startup);
+        phase.set_if_different(RacePhase::Loading);
+        return;
+    }
     if let Err(error) = prepare(
         &launch,
         &player.0,
@@ -118,6 +148,60 @@ pub(super) fn begin(
         &mut phase,
     ) {
         fail(&mut commands, &mut phase, &*error);
+    }
+}
+
+/// Own race preparation during the camera descent without publishing a live race.
+#[derive(Resource)]
+pub(crate) struct OfflinePreload(Option<OfflineLoad>);
+
+struct OfflineLoad {
+    assets: RaceAssets,
+    settings: RaceSettings,
+    work: PreloadWork,
+}
+
+enum PreloadWork {
+    Loading,
+    Building(Task<Result<Built, String>>, crate::content::StageMusic),
+    Failed(String),
+}
+
+impl OfflinePreload {
+    pub(crate) fn request(
+        server: &AssetServer,
+        mut options: RaceOptions,
+        humans: PlayerCount,
+    ) -> Self {
+        let assets = RaceAssets::request(server, &SelectionPaths::from_manifest(&options));
+        options.directory = None;
+        Self(Some(OfflineLoad {
+            assets,
+            settings: RaceSettings { options, humans },
+            work: PreloadWork::Loading,
+        }))
+    }
+
+    pub(crate) fn poll(
+        &mut self,
+        server: &AssetServer,
+        stages: &Assets<StageAsset>,
+        cars: &Assets<CarAsset>,
+    ) {
+        let Some(load) = self.0.as_mut() else {
+            return;
+        };
+        if !matches!(load.work, PreloadWork::Loading) {
+            return;
+        }
+        load.work = match loaded(server, &load.assets, stages, cars) {
+            Ok(Some((track, cars))) => PreloadWork::Building(
+                build_on_worker(&load.settings, PendingSession::Offline, track, cars),
+                stage_song(&load.assets, stages),
+            ),
+            Ok(None) => PreloadWork::Loading,
+            Err(error) => PreloadWork::Failed(error.to_string()),
+        };
     }
 }
 fn prepare(
@@ -305,6 +389,7 @@ pub(super) fn finish_loading(
     (settings, campaign): (Res<RaceSettings>, Option<Res<crate::menu::ActiveCampaign>>),
     mut startup: ResMut<Startup>,
     mut phase: ResMut<NextState<RacePhase>>,
+    renderer: Option<Res<crate::presentation::WaitForRenderer>>,
 ) {
     if let Startup::Building(task) = &mut *startup {
         let Some(result) = check_ready(task) else {
@@ -312,17 +397,24 @@ pub(super) fn finish_loading(
         };
         *startup = Startup::Complete;
         match result {
-            Ok((race, geometry)) => {
+            Ok((mut race, prepared)) => {
                 info!(humans = race.definition.humans().get(), bots = race.definition.bot_count(), stage = %race.definition.track().name, contact_history = ?race.definition.contact_history(), "race content ready");
-                phase.set_if_different(if race.mode.ready() {
-                    RacePhase::Racing
+                if renderer.is_some() {
+                    if matches!(race.mode, Mode::Offline(_)) {
+                        race.start = StartSequence::Waiting;
+                    }
+                    commands.insert_resource(crate::presentation::PendingPresentation::default());
                 } else {
-                    RacePhase::Synchronizing
-                });
+                    phase.set_if_different(if race.mode.ready() {
+                        RacePhase::Racing
+                    } else {
+                        RacePhase::Synchronizing
+                    });
+                }
                 commands.insert_resource(race.definition.track().clone());
                 commands
                     .insert_resource(Time::<Fixed>::from_hz(f64::from(race.definition.tick_hz())));
-                commands.insert_resource(PreparedTrack(Some(geometry)));
+                commands.insert_resource(prepared);
                 commands.insert_resource(race);
                 commands.remove_resource::<Startup>();
             }
@@ -332,14 +424,7 @@ pub(super) fn finish_loading(
     }
     match loaded(&server, &loading, &assets.0, &assets.1) {
         Ok(Some((track, cars))) => {
-            let song = loading
-                .stage
-                .as_ref()
-                .and_then(|handle| assets.0.get(handle))
-                .map_or_else(
-                    || crate::content::StageMusic::Bundled(1),
-                    |stage| stage.music.clone(),
-                );
+            let song = stage_song(&loading, &assets.0);
             commands.insert_resource(crate::audio::StageSong(
                 campaign.as_ref().and_then(|c| c.music()).unwrap_or(song),
             ));
@@ -348,24 +433,26 @@ pub(super) fn finish_loading(
                 fail(&mut commands, &mut phase, &"invalid loading state");
                 return;
             };
-            let settings = RaceSettings {
-                options: settings.options.clone(),
-                humans: settings.humans,
-            };
-            *startup = Startup::Building(AsyncComputeTaskPool::get().spawn(async move {
-                build(&settings, pending, track, cars).map_err(|error| error.to_string())
-            }));
+            *startup = Startup::Building(build_on_worker(&settings, pending, track, cars));
         }
         Ok(None) => {}
         Err(error) => fail(&mut commands, &mut phase, &*error),
     }
 }
 
-/// CPU mesh work is complete before the render world installs its asset handles.
-#[derive(Resource)]
-pub(crate) struct PreparedTrack(pub Option<crate::presentation::TrackGeometry>);
-
 type Loaded = (Track, Vec<Arc<nfm_sim::car::CarDefinition>>);
+
+fn stage_song(loading: &RaceAssets, stages: &Assets<StageAsset>) -> crate::content::StageMusic {
+    loading
+        .stage
+        .as_ref()
+        .and_then(|handle| stages.get(handle))
+        .map_or_else(
+            || crate::content::StageMusic::Bundled(1),
+            |stage| stage.music.clone(),
+        )
+}
+
 fn loaded(
     server: &AssetServer,
     loading: &RaceAssets,
@@ -405,7 +492,22 @@ fn loaded(
         .collect::<Option<Vec<_>>>();
     Ok(track.zip(cars))
 }
-type Built = (Race, crate::presentation::TrackGeometry);
+type Built = (Race, crate::presentation::PreparedRace);
+
+fn build_on_worker(
+    settings: &RaceSettings,
+    pending: PendingSession,
+    track: Track,
+    cars: Vec<Arc<nfm_sim::car::CarDefinition>>,
+) -> Task<Result<Built, String>> {
+    let settings = RaceSettings {
+        options: settings.options.clone(),
+        humans: settings.humans,
+    };
+    AsyncComputeTaskPool::get().spawn(async move {
+        build(&settings, pending, track, cars).map_err(|error| error.to_string())
+    })
+}
 
 fn build(
     settings: &RaceSettings,
@@ -420,17 +522,16 @@ fn build(
         .snapshot()
         .unwrap_or_else(|| Simulation::from_definition(&definition).snapshot());
     let start = StartSequence::new(matches!(mode, Mode::Network(_)), definition.tick_hz());
-    Ok((
-        Race {
-            mode,
-            previous: initial.clone(),
-            current: initial,
-            error: None,
-            definition,
-            start,
-        },
-        geometry,
-    ))
+    let race = Race {
+        mode,
+        previous: initial.clone(),
+        current: initial,
+        error: None,
+        definition,
+        start,
+    };
+    let prepared = crate::presentation::PreparedRace::new(geometry, &race);
+    Ok((race, prepared))
 }
 fn fail(commands: &mut Commands, phase: &mut NextState<RacePhase>, error: &dyn std::fmt::Display) {
     error!(%error, "race startup failed");

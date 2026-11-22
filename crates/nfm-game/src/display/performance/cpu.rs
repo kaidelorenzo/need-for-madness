@@ -1,11 +1,20 @@
 //! Opt-in wall-clock measurements of main and render-world frame regions.
 use bevy::{
     app::MainScheduleOrder,
+    diagnostic::FrameCount,
     ecs::schedule::ScheduleLabel,
     prelude::*,
-    render::{Render, RenderApp, RenderSystems, view::window::prepare_windows},
+    render::{
+        Render, RenderApp, RenderSystems, render_resource::PipelineCache,
+        view::window::prepare_windows,
+    },
+    window::{Monitor, OnMonitor, PrimaryWindow},
 };
-use std::time::{Duration, Instant};
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Phase {
@@ -16,10 +25,11 @@ enum Phase {
     PostUpdate,
     Render,
     Surface,
+    Submit,
 }
 
 impl Phase {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::FrameInterval,
         Self::Main,
         Self::FixedLoop,
@@ -27,6 +37,7 @@ impl Phase {
         Self::PostUpdate,
         Self::Render,
         Self::Surface,
+        Self::Submit,
     ];
 
     const fn label(self) -> &'static str {
@@ -38,6 +49,7 @@ impl Phase {
             Self::PostUpdate => "post_update",
             Self::Render => "render_schedule",
             Self::Surface => "surface_prepare",
+            Self::Submit => "render_submit",
         }
     }
 }
@@ -51,8 +63,22 @@ enum Boundary {
 #[derive(Default)]
 struct Samples {
     begin: Option<Instant>,
+    last_ms: f64,
     values: Vec<f64>,
 }
+
+#[derive(Clone, Copy, Debug)]
+struct RenderFrame {
+    frame: u32,
+    finished: Instant,
+    render_ms: f64,
+    surface_ms: f64,
+    render_submit_ms: f64,
+    pending_pipelines: usize,
+}
+
+#[derive(Resource, Clone, Default)]
+struct RenderHistory(Arc<Mutex<VecDeque<RenderFrame>>>);
 
 #[derive(Resource)]
 struct Timings {
@@ -74,21 +100,19 @@ impl Default for Timings {
 impl Timings {
     fn begin(&mut self, phase: Phase) {
         let now = Instant::now();
-        if phase == Phase::Main
-            && let Some(previous) = self.previous_frame.replace(now)
-        {
-            self.samples[Phase::FrameInterval as usize]
-                .values
-                .push((now - previous).as_secs_f64() * 1000.0);
-        }
         self.samples[phase as usize].begin = Some(now);
     }
 
     fn end(&mut self, phase: Phase) {
         let sample = &mut self.samples[phase as usize];
         if let Some(begin) = sample.begin.take() {
-            sample.values.push(begin.elapsed().as_secs_f64() * 1000.0);
+            sample.last_ms = begin.elapsed().as_secs_f64() * 1000.0;
+            sample.values.push(sample.last_ms);
         }
+    }
+
+    fn latest(&self, phase: Phase) -> f64 {
+        self.samples[phase as usize].last_ms
     }
 
     #[allow(clippy::cast_precision_loss)]
@@ -121,17 +145,22 @@ impl Timings {
 }
 
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<Timings>();
+    let render_history = RenderHistory::default();
+    app.init_resource::<Timings>()
+        .insert_resource(render_history.clone())
+        .add_systems(Boundary::Begin(Phase::Main), begin_main);
     for phase in [
         Phase::Main,
         Phase::FixedLoop,
         Phase::Update,
         Phase::PostUpdate,
     ] {
-        app.add_systems(
-            Boundary::Begin(phase),
-            move |mut timings: ResMut<Timings>| timings.begin(phase),
-        );
+        if phase != Phase::Main {
+            app.add_systems(
+                Boundary::Begin(phase),
+                move |mut timings: ResMut<Timings>| timings.begin(phase),
+            );
+        }
         app.add_systems(Boundary::End(phase), move |mut timings: ResMut<Timings>| {
             timings.end(phase);
             if phase == Phase::Main {
@@ -149,27 +178,110 @@ pub(super) fn install(app: &mut App) {
     order.insert_before(PostUpdate, Boundary::Begin(Phase::PostUpdate));
     order.insert_after(PostUpdate, Boundary::End(Phase::PostUpdate));
     if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
-        render_app.init_resource::<Timings>().add_systems(
-            Render,
-            (
-                begin_render.before(RenderSystems::ExtractCommands),
-                end_render.after(RenderSystems::PostCleanup),
-                begin_surface
-                    .before(prepare_windows)
-                    .in_set(RenderSystems::PrepareViews),
-                end_surface
-                    .after(prepare_windows)
-                    .in_set(RenderSystems::PrepareViews),
-            ),
-        );
+        render_app
+            .init_resource::<Timings>()
+            .insert_resource(render_history)
+            .add_systems(
+                Render,
+                (
+                    begin_render.before(RenderSystems::ExtractCommands),
+                    end_render.after(RenderSystems::PostCleanup),
+                    begin_surface
+                        .before(prepare_windows)
+                        .in_set(RenderSystems::PrepareViews),
+                    end_surface
+                        .after(prepare_windows)
+                        .in_set(RenderSystems::PrepareViews),
+                    (|mut timings: ResMut<Timings>| timings.begin(Phase::Submit))
+                        .after(RenderSystems::Prepare)
+                        .before(RenderSystems::Render),
+                    (|mut timings: ResMut<Timings>| timings.end(Phase::Submit))
+                        .after(RenderSystems::Render)
+                        .before(RenderSystems::Cleanup),
+                ),
+            );
     }
+}
+
+fn begin_main(
+    mut timings: ResMut<Timings>,
+    history: Res<RenderHistory>,
+    frame: Option<Res<FrameCount>>,
+    scene: Option<Res<State<crate::race::RacePhase>>>,
+    windows: Query<(&Window, Option<&OnMonitor>), With<PrimaryWindow>>,
+    monitors: Query<&Monitor>,
+) {
+    let now = Instant::now();
+    if let Some(previous) = timings.previous_frame.replace(now) {
+        let frame_ms = (now - previous).as_secs_f64() * 1000.0;
+        timings.samples[Phase::FrameInterval as usize]
+            .values
+            .push(frame_ms);
+        if let Ok((window, monitor)) = windows.single() {
+            let monitor = monitor.and_then(|monitor| monitors.get(monitor.0).ok());
+            let budget_ms = super::frame_budget_ms(monitor);
+            if frame_ms > 1.5 * budget_ms {
+                // The render thread can finish the previous submission while
+                // the main world prepares this frame. Keep both identities.
+                let render = history
+                    .0
+                    .lock()
+                    .expect("render trace")
+                    .iter()
+                    .filter(|sample| sample.finished >= previous && sample.finished <= now)
+                    .max_by(|a, b| a.render_ms.total_cmp(&b.render_ms))
+                    .copied();
+                debug!(
+                    frame = frame.map(|frame| frame.0),
+                    scene = ?scene.as_deref().map(State::get),
+                    focused = window.focused,
+                    monitor_millihertz = monitor.and_then(|monitor| monitor.refresh_rate_millihertz),
+                    frame_ms,
+                    budget_ms,
+                    main_ms = timings.latest(Phase::Main),
+                    fixed_ms = timings.latest(Phase::FixedLoop),
+                    update_ms = timings.latest(Phase::Update),
+                    post_update_ms = timings.latest(Phase::PostUpdate),
+                    render_frame = render.map(|sample| sample.frame),
+                    render_ms = render.map(|sample| sample.render_ms),
+                    surface_ms = render.map(|sample| sample.surface_ms),
+                    render_submit_ms = render.map(|sample| sample.render_submit_ms),
+                    pending_pipelines = render.map(|sample| sample.pending_pipelines),
+                    "slow frame"
+                );
+            }
+        }
+    }
+    timings.samples[Phase::Main as usize].begin = Some(now);
 }
 
 fn begin_render(mut timings: ResMut<Timings>) {
     timings.begin(Phase::Render);
 }
-fn end_render(mut timings: ResMut<Timings>) {
+fn end_render(
+    mut timings: ResMut<Timings>,
+    history: Res<RenderHistory>,
+    frame: Option<Res<FrameCount>>,
+    pipelines: Option<Res<PipelineCache>>,
+) {
     timings.end(Phase::Render);
+    if let Some(frame) = frame {
+        let mut history = history.0.lock().expect("render trace");
+        // Keep enough history to cover both sides of the pipelined handoff.
+        if history.len() == 4 {
+            history.pop_front();
+        }
+        history.push_back(RenderFrame {
+            frame: frame.0,
+            finished: Instant::now(),
+            render_ms: timings.latest(Phase::Render),
+            surface_ms: timings.latest(Phase::Surface),
+            render_submit_ms: timings.latest(Phase::Submit),
+            pending_pipelines: pipelines
+                .as_ref()
+                .map_or(0, |cache| cache.waiting_pipelines().count()),
+        });
+    }
     timings.report();
 }
 fn begin_surface(mut timings: ResMut<Timings>) {

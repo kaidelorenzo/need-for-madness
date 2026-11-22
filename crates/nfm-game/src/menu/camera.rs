@@ -101,9 +101,10 @@ pub(super) fn update(
     mut journey: ResMut<Journey>,
     mut actions: MessageWriter<Action>,
     mut cameras: Query<&mut Transform, With<PreviewCamera>>,
-    (network, plan): (
+    (network, plan, arriving): (
         Res<super::network::NetworkMenu>,
         Option<Res<super::LaunchPlan>>,
+        Query<(), With<super::preview::GridArrival>>,
     ),
 ) {
     let Some(scene) = scene else {
@@ -120,7 +121,13 @@ pub(super) fn update(
             let to = scene.framing.start;
             let to_focus = to.translation + *to.forward() * 8.0;
             *camera = travel(*from, to, from_focus, to_focus, weight);
-            if progress >= 1.0 && plan.is_some() && !journey.launch_sent {
+            let lineup_ready = scene.lineup || network.launch.is_some();
+            if progress >= 1.0
+                && plan.is_some()
+                && lineup_ready
+                && arriving.is_empty()
+                && !journey.launch_sent
+            {
                 actions.write(Action::Launch);
                 journey.launch_sent = true;
             }

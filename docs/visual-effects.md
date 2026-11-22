@@ -1,11 +1,9 @@
-# Visual effects baseline
+# Visual effects
 
-The race has simple modern equivalents of the original Java effects. The goal is
-recognizable feedback and coverage, not matching its painter renderer or exact
-random animation. Particle shapes are deliberately basic; visual playtesting and
-art polish remain separate work.
+The race uses short procedural effects to show loss of grip, contact, damage,
+destruction and repair.
 
-| Java reference | Current baseline |
+| Java reference | Race effect |
 | --- | --- |
 | [`ContO.dust` / `pdust`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L1908) | Wheel-positioned dust on loose surfaces/skids and hard landings; pale tire smoke for paved skids. Dust takes its color from stage ground. Surface classification uses snapshot skid metadata, not exact per-wheel contact events. |
 | [`ContO.sprk` / `dsprk`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L2103) | Impact spark bursts, repeated sparks when an overturned moving car scrapes the ground, and wall-scraping sparks from the existing contact observation even without new damage. |
@@ -14,7 +12,7 @@ art polish remain separate work.
 | [`ContO.fixit`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L1578) | A brief translucent cyan flash and outward repair pulse; repaired geometry/paint returns from the new race snapshot. |
 | [`ContO.electrify`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L1764) | Rotating emissive repair rings and changing lightning arcs at the original reference rotation speed. |
 | [`Medium.newstars` / `drawstars`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Medium.java#L1542) | Forty simple twinkling stars on stages declaring `lightson()`. |
-| [`Medium.d` sky brightness](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Medium.java#L1734) | An asymmetric sky-brightness pulse on original stage 26, including its stage color snap. Custom stage text can opt in with `lightning()`. This is sky illumination, not a lightning-bolt mesh. |
+| [`Medium.d` sky brightness](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Medium.java#L1734) | Original stage 26 brightens in steps of seven toward a random high threshold, then dims in steps of three toward a random low threshold. The visual clock advances at 21 Hz and applies the stage color snap. Custom stage text can opt in with `lightning()`. |
 | Original atmosphere, shadows and race cues | Authored fog, clouds, mountains and ground colors/textures; modern shadows; emissive light polygons; animated finish overlays; impact camera shake; power/reserve HUD, checkpoint guidance, countdown and race-result overlays. These are functional counterparts, not exact copies of Java's HUD transitions. |
 
 `GameSparker` enables the stage-26 sky effect independently of the stage text;
@@ -36,9 +34,12 @@ Continuous dust, scraping and wreck fire use render time, independent of physics
 Hz. Fire/smoke continues over the end screen; driving dust stops when the
 race ends. Smoke rises instead of sharing the sparks' falling acceleration.
 
-Tiny particles and stars use shared low-resolution icospheres rather than dense
-UV spheres. No custom particle shader or extra rendering pass is needed.
-Particles share geometry/materials, expire by elapsed render time, and are capped
+Dust, smoke, fire and flashes use a shared camera-facing mesh. Its vertex alpha
+feathers the edges, and seeded variation changes how each puff expands and rises.
+Dust and tyre smoke inherit part of the car's horizontal velocity. Sparks and
+repair streaks align to their flight paths. Fragments use a flat chip mesh.
+These effects use standard materials and procedural geometry.
+Particles expire by elapsed render time and are capped
 at 2048 live entities across the race. Restart removes the previous round's
 particles. Tests initialize real Bevy presentation systems without a renderer to
 verify event coverage, one-shot suppression, continuous wreck fire, expiration,
@@ -70,6 +71,5 @@ follow actual polygon changes rather than unrelated health increments.
 
 Impact sparks and fragments originate at the displacement-weighted center of
 newly changed vertices, with the existing chassis-center fallback for damage
-without deformation. Smoke, fire and destruction remain the inexpensive baseline
-effects above. Unit tests check source color thresholds, untouched/gray faces,
+without deformation. Unit tests check source color thresholds, untouched/gray faces,
 repair restoration, impact location and the existing effect lifecycle.

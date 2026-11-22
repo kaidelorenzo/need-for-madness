@@ -332,15 +332,29 @@ fn receive_updates(race: &mut Race) {
 }
 
 fn update_phase(
-    race: Res<Race>,
+    mut race: ResMut<Race>,
     phase: Res<State<RacePhase>>,
     mut next: ResMut<NextState<RacePhase>>,
+    presentation: Option<Res<crate::presentation::PendingPresentation>>,
+    mut commands: Commands,
 ) {
     if matches!(*next, NextState::Pending(RacePhase::Menu)) {
         return;
     }
+    if let Some(presentation) = &presentation
+        && let Some(error) = presentation.error()
+        && race.error.is_none()
+    {
+        error!(%error, "race presentation failed");
+        race.error = Some(error);
+    }
     let target = if race.error.is_some() {
         RacePhase::Failed
+    } else if presentation
+        .as_ref()
+        .is_some_and(|presentation| !presentation.ready())
+    {
+        RacePhase::Loading
     } else if race.mode.ready() {
         RacePhase::Racing
     } else {
@@ -349,6 +363,11 @@ fn update_phase(
     if *phase.get() != target {
         next.set_if_different(target);
     }
+    if *phase.get() != RacePhase::Loading
+        && presentation.is_some_and(|presentation| presentation.ready())
+    {
+        commands.remove_resource::<crate::presentation::PendingPresentation>();
+    }
 }
 fn tick(
     local: Res<LocalInput>,
@@ -356,12 +375,15 @@ fn tick(
     ui: Res<RaceUi>,
     mut race: ResMut<Race>,
     session: Option<Res<crate::menu::LobbySession>>,
+    presentation: Option<Res<crate::presentation::PendingPresentation>>,
 ) {
     receive_updates(&mut race);
     if session.as_ref().is_some_and(|s| s.recovering())
         || race.error.is_some()
         || ui.pauses(&race)
         || race.is_spectator()
+        || (matches!(race.mode, Mode::Offline(_))
+            && presentation.is_some_and(|presentation| !presentation.ready()))
     {
         return;
     }
@@ -402,7 +424,9 @@ fn cleanup(mut commands: Commands, mut time: ResMut<Time<Virtual>>) {
     commands.remove_resource::<Race>();
     commands.remove_resource::<RaceSettings>();
     commands.remove_resource::<startup::Startup>();
-    commands.remove_resource::<startup::PreparedTrack>();
+    commands.remove_resource::<startup::OfflinePreload>();
+    commands.remove_resource::<crate::presentation::PreparedRace>();
+    commands.remove_resource::<crate::presentation::PendingPresentation>();
     commands.remove_resource::<StartupStatus>();
     commands.remove_resource::<RaceAssets>();
     commands.remove_resource::<nfm_sim::race::Track>();

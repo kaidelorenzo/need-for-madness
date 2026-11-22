@@ -6,6 +6,13 @@ use bevy::{
     prelude::*,
 };
 
+fn frame_budget_ms(monitor: Option<&bevy::window::Monitor>) -> f64 {
+    let refresh = monitor
+        .and_then(|monitor| monitor.refresh_rate_millihertz)
+        .unwrap_or(60_000);
+    1_000_000.0 / f64::from(refresh.max(1))
+}
+
 #[derive(Resource, Default)]
 pub(super) struct FramePacing {
     previous_tick: Option<u32>,
@@ -37,11 +44,7 @@ pub(super) fn pacing(
     if !window.focused || now < 2.0 {
         return;
     }
-    let refresh = monitor
-        .and_then(|m| monitors.get(m.0).ok())
-        .and_then(|m| m.refresh_rate_millihertz)
-        .unwrap_or(60_000);
-    let budget_ms = 1_000_000.0 / f64::from(refresh.max(1));
+    let budget_ms = frame_budget_ms(monitor.and_then(|m| monitors.get(m.0).ok()));
     let frame_ms = time.delta_secs_f64() * 1000.0;
     pacing.frames += 1;
     pacing.total_ms += frame_ms;

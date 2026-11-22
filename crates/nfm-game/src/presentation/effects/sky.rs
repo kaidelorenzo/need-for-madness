@@ -3,7 +3,7 @@
 //! Java references: [Medium.newstars](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Medium.java#L1542),
 //! [Medium.d lightning](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Medium.java#L1734).
 use bevy::{color::LinearRgba, light::NotShadowCaster, prelude::*};
-use nfm_sim::race::Track;
+use nfm_sim::race::{LEGACY_UPDATES_PER_SECOND, Track};
 
 // Keep stars behind the newly expanded cloud/mountain geometry while preserving
 // their previous angular size. They share the existing camera and depth buffer.
@@ -13,6 +13,41 @@ const STAR_DISTANCE: f32 = super::super::SCENERY_FAR_PLANE * 0.75;
 pub(crate) struct Star {
     phase: f32,
     size: f32,
+}
+
+pub(crate) struct Storm {
+    brightness: u8,
+    target: u8,
+    updates: f64,
+    random: fastrand::Rng,
+}
+
+impl Default for Storm {
+    fn default() -> Self {
+        Self {
+            brightness: 217,
+            target: 217,
+            updates: 0.0,
+            random: fastrand::Rng::new(),
+        }
+    }
+}
+
+impl Storm {
+    fn advance(&mut self, seconds: f64) {
+        self.updates += seconds * f64::from(LEGACY_UPDATES_PER_SECOND);
+        while self.updates >= 1.0 {
+            self.updates -= 1.0;
+            // The original picks a threshold on the opposite side only after
+            // reaching or crossing the last one. The steps can overshoot it.
+            match self.target {
+                217..=232 if self.brightness > self.target => self.brightness -= 3,
+                217..=232 => self.target = self.random.u8(233..=248),
+                _ if self.brightness < self.target => self.brightness += 7,
+                _ => self.target = self.random.u8(217..=232),
+            }
+        }
+    }
 }
 pub(crate) fn spawn(
     commands: &mut ChildSpawnerCommands,
@@ -70,26 +105,23 @@ pub(crate) fn animate(
     track: Res<Track>,
     mut sky: ResMut<ClearColor>,
     mut stars: Query<(&Star, &mut Transform)>,
+    mut storm: Local<Storm>,
 ) {
     let seconds = time.elapsed_secs_wrapped();
     for (star, mut transform) in &mut stars {
         transform.scale = Vec3::splat(star.size * (0.8 + 0.2 * (seconds * 2.0 + star.phase).sin()));
     }
     if track.atmosphere.sky_flash {
-        // A fast brightening and slower fall approximate Medium's asymmetric
-        // brightness ramps, without a simulation-rate clock or random draws.
-        let phase = seconds.rem_euclid(2.4);
-        let pulse = if phase < 0.3 {
-            phase / 0.3
-        } else {
-            1.0 - (phase - 0.3) / 2.1
-        };
-        let base = 217.0 + pulse * 32.0;
-        let snap = track.scenery.color_snap;
-        let channel = |index: usize| {
-            ((base * (1.0 + f32::from(snap[index]) / 100.0)) / 255.0).clamp(0.0, 1.0)
-        };
-        sky.0 = Color::srgb(channel(0), channel(1), channel(2));
+        if track.is_changed() {
+            *storm = Storm::default();
+        }
+        storm.advance(time.delta_secs_f64());
+        let [r, g, b] =
+            nfm_sim::scenery::snapped_color([storm.brightness; 3], track.scenery.color_snap);
+        let color = Color::srgb_u8(r, g, b);
+        if sky.0 != color {
+            sky.0 = color;
+        }
     }
 }
 
@@ -97,6 +129,31 @@ pub(crate) fn animate(
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn storm_alternates_random_thresholds_and_uses_the_source_steps() {
+        let mut storm = Storm {
+            random: fastrand::Rng::with_seed(19),
+            ..default()
+        };
+        let mut targets = std::collections::BTreeSet::new();
+        let step_seconds = (1.0 / f64::from(LEGACY_UPDATES_PER_SECOND)).next_up();
+        for _ in 0..210 {
+            let (target, before) = (storm.target, storm.brightness);
+            storm.advance(step_seconds);
+            if storm.target == target {
+                assert_eq!(
+                    storm.brightness,
+                    if target < 233 { before - 3 } else { before + 7 }
+                );
+            } else {
+                assert_eq!(storm.brightness, before);
+                assert_ne!(target < 233, storm.target < 233);
+                targets.insert(storm.target);
+            }
+        }
+        assert!(targets.len() > 4);
+    }
     #[test]
     fn night_stars_twinkle_and_storm_sky_changes_without_simulation_ticks() {
         let mut track = Track::default();

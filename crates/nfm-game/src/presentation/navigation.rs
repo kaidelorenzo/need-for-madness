@@ -237,7 +237,7 @@ pub(super) fn update(
             )
         };
         let direction = if angle.is_some_and(|angle| angle.cos() < 0.0) {
-            " · Behind"
+            " | Behind"
         } else {
             ""
         };
@@ -337,7 +337,13 @@ mod tests {
             let target = Vec3::from_array(race.current.cars[1].continuous_world_position());
             let behind =
                 bearing(world.get::<Transform>(camera).unwrap(), target - origin).cos() < 0.0;
-            assert_eq!(world.get::<Text>(label).unwrap().contains("Behind"), behind);
+            let text = world.get::<Text>(label).unwrap();
+            let expected = if behind {
+                "Tornado Shark | Tab | Behind"
+            } else {
+                "Tornado Shark | Tab"
+            };
+            assert_eq!(text.as_str(), expected);
         }
         assert!(
             !world

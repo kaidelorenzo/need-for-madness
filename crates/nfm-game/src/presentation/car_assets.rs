@@ -26,6 +26,54 @@ struct WheelKey {
     rim_radius: i32,
     rim_depth: i32,
 }
+impl WheelKey {
+    fn new(wheel: &Wheel, rims: RimStyle) -> Self {
+        // Position, steering and rim color leave the local geometry unchanged.
+        Self {
+            height: wheel.height,
+            width: wheel.width.abs(),
+            rim_radius: rims.radius,
+            rim_depth: rims.depth,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct PreparedWheels(HashMap<WheelKey, WheelGeometry>);
+
+impl PreparedWheels {
+    pub(super) fn add(&mut self, wheel: &Wheel, rims: RimStyle) {
+        self.0
+            .entry(WheelKey::new(wheel, rims))
+            .or_insert_with(|| WheelGeometry::new(wheel, rims));
+    }
+}
+
+struct WheelGeometry {
+    tire: Mesh,
+    rim: Mesh,
+    radius: f32,
+}
+
+impl WheelGeometry {
+    fn new(wheel: &Wheel, rims: RimStyle) -> Self {
+        let shape = WheelShape::new(wheel, rims);
+        Self {
+            tire: Mesh::from(Cylinder::new(shape.radius, shape.width)),
+            rim: shape.rim_mesh(),
+            radius: shape.radius,
+        }
+    }
+
+    fn install(self, meshes: &mut Assets<Mesh>) -> WheelMeshes {
+        WheelMeshes {
+            tire: meshes.add(self.tire),
+            rim: meshes.add(self.rim),
+            radius: self.radius,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct WheelMeshes {
     pub tire: Handle<Mesh>,
@@ -34,6 +82,14 @@ pub(super) struct WheelMeshes {
 }
 
 impl CarRenderAssets {
+    pub(super) fn install_wheels(&mut self, meshes: &mut Assets<Mesh>, prepared: PreparedWheels) {
+        for (key, geometry) in prepared.0 {
+            self.wheels
+                .entry(key)
+                .or_insert_with(|| geometry.install(meshes));
+        }
+    }
+
     pub(super) fn surface_materials(
         &mut self,
         materials: &mut Assets<CarMaterial>,
@@ -120,23 +176,9 @@ impl CarRenderAssets {
         wheel: &Wheel,
         rims: RimStyle,
     ) -> WheelMeshes {
-        // Position, steering and rim color do not change the local geometry.
-        let key = WheelKey {
-            height: wheel.height,
-            width: wheel.width.abs(),
-            rim_radius: rims.radius,
-            rim_depth: rims.depth,
-        };
         self.wheels
-            .entry(key)
-            .or_insert_with(|| {
-                let shape = WheelShape::new(wheel, rims);
-                WheelMeshes {
-                    tire: meshes.add(Cylinder::new(shape.radius, shape.width)),
-                    rim: meshes.add(shape.rim_mesh()),
-                    radius: shape.radius,
-                }
-            })
+            .entry(WheelKey::new(wheel, rims))
+            .or_insert_with(|| WheelGeometry::new(wheel, rims).install(meshes))
             .clone()
     }
 }

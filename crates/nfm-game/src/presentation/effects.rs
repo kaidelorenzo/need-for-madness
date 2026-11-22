@@ -1,4 +1,4 @@
-//! Disposable Java-inspired baseline effects, derived from snapshots and render time.
+//! Procedural race effects derived from snapshots and render time.
 //!
 //! References: [dust/sparks](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L1908),
 //! [fragments/destruction](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Plane.java#L283),
@@ -134,6 +134,9 @@ fn impact_origin(
     previous: &nfm_sim::race::CarSnapshot,
     current: &nfm_sim::race::CarSnapshot,
 ) -> Option<Vec3> {
+    if std::sync::Arc::ptr_eq(&previous.body.polygons, &current.body.polygons) {
+        return None;
+    }
     let mut sum = Vec3::ZERO;
     let mut weight = 0.0;
     for (before, after) in previous
@@ -165,14 +168,18 @@ fn wheel_burst(
     kind: Kind,
 ) {
     let geometry = car.body.geometry;
+    let position = super::position(car);
+    let rotation = super::rotation(car);
+    let [x, _, z] = car.physics.motion_velocity();
+    let drift = Vec3::new(x, 0.0, -z) * (nfm_sim::race::LEGACY_UPDATES_PER_SECOND / 100.0 * 0.12);
     for (index, (&x, &z)) in geometry.keyx.iter().zip(&geometry.keyz).enumerate() {
-        let point = super::position(car)
-            + super::rotation(car) * super::model_position([x, geometry.grat, z]);
-        emitter.burst(
+        let point = position + rotation * super::model_position([x, geometry.grat, z]);
+        emitter.burst_moving(
             point + Vec3::Y * 0.08,
             seed.wrapping_add(u32::try_from(index).expect("four wheels") * 101),
             1,
             kind,
+            drift,
         );
     }
 }

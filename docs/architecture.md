@@ -103,9 +103,13 @@ readers rooted at their selected parent directories.
 Without a config, `MenuPlugin` starts in `RacePhase::Menu` and owns local track
 and human-car choices, plus normal/casual host and join intent. Configured launches begin at `Preparing` and bypass it. Offline startup moves
 straight to `Loading`; `Connecting` is reserved for actual network setup.
-Menu-launched offline races keep their final grid preview visible during local
-preparation/loading, without a full-screen startup panel. Errors still show an
-actionable overlay; direct launches retain loading feedback when no preview exists.
+Committed race launches hide the menu preview and use a simple opaque loading
+panel. The loading worker prepares the track, painted car bodies, and shared
+wheel meshes. The game installs the full scene together behind the panel. The
+render world acknowledges the first race view after its queued pipelines
+settle, then the game reveals the track, cars, and HUD together. The offline
+countdown starts at this handoff. Online simulation keeps the room's timing
+while graphics finish locally. Loading failures offer a return to the menu.
 Native Bevy buttons, directional navigation, text editors and controller/keyboard
 prompts feed shared menu actions. `menu::navigation::screens` owns screen contents
 and active-layer selection; `menu::navigation` owns widget construction, focus,
@@ -124,20 +128,23 @@ our high overview deliberately omits them.
 Menu camera travel and orbit use presentation time. Selection uses a fixed grid
 anchor and orbit distance for every car. Travel interpolates the focus and polar
 camera offset rather than moving through the track along a straight chord. The
-stage fog returns during descent before the preview/race camera handoff. All
-built-in car assets are prefetched while browsing. For single player, six opponents are sampled
+stage fog returns during descent before the preview/race camera handoff. Car
+catalogue preloading starts with track, car, or lobby browsing. Boot still
+loads the selected preview. For single player, six opponents are sampled
 without replacement when descent begins, excluding the player's model, using a
-presentation-only RNG. The finalized roster's initial snapshot replaces the
-single-car preview immediately, uses authored paint, and is retained as ordinary
-race data. Lobby hosts likewise finalize their bot cars once before publishing
-the manifest. No random draws enter physics while browsing.
+presentation-only RNG. The finalized preview lineup is installed together.
+Opponents settle onto their grid positions over 450 ms while the player car
+anchors the view. Launch waits for the descent and any active grid animation.
+Lobby hosts finalize their bot cars once before publishing the manifest.
 
 Race entities and preview cars share `CarSnapshot::on_grid` initialization.
 The installed preview retains its stage asset; switching a loaded car or paint
 spawns the new visual directly in the input frame, without track assembly or a
 background worker. Track changes retain the asynchronous geometry path.
-Preview and finalized-grid snapshots are constructed without advancing them.
-There is no `Race` resource, driving input or physics while browsing or descending.
+The preview builds grid poses directly. Once the offline launch plan is ready,
+its asset load and race preparation run during the descent. The in-flight job
+passes to the normal race loader on launch. Only that loader publishes the
+active race to the app and starts accepting driving input.
 Multiplayer menus poll a separate reliable lobby connection, with host-owned
 settings and player-owned selections; no networking runs for single-player browsing.
 Menu input, navigation/launch actions, lobby coordination and preview rendering live
@@ -551,7 +558,7 @@ fire over terminal results. Particles share assets, expire by render time and ha
 a global 2048-entity budget; restart clears them. The visual seed derives from
 frame, player ID and presentation time; it never advances `PhysicsRandom`. Night
 stars and the stage-26 sky pulse are separate presentation systems. See the
-[visual-effects baseline](visual-effects.md) for Java references and coverage.
+[visual effects](visual-effects.md) for Java references and coverage.
 
 Finish, elimination, destruction, opponent victory, and draw states use a
 dedicated in-race overlay instead of being appended to the telemetry HUD. The

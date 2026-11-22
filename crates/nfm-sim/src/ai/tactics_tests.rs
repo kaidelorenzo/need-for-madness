@@ -619,6 +619,65 @@ fn route_ambush_approaches_a_computed_spot_then_intercepts() {
 }
 
 #[test]
+fn leading_masheen_pulls_over_ahead_and_waits_on_an_unannotated_track() {
+    let profile = Profile::advanced_ambusher();
+    let masheen = CarDefinition::from_rad(
+        include_str!("../../../../assets/models/masheen.rad"),
+        crate::car_stats::BUILTIN_SPECS[13],
+    )
+    .unwrap();
+    for hz in [21, 120] {
+        let track = definition(profile.clone(), 1, hz).track().clone();
+        let definition = RaceDefinition::new(
+            track,
+            vec![
+                CarDefinition::tornado(),
+                std::sync::Arc::new(masheen.clone()),
+            ],
+            0,
+        )
+        .unwrap()
+        .with_bots(1)
+        .unwrap()
+        .with_ai_profiles(std::slice::from_ref(&profile))
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        let mut state = sim.snapshot();
+        place(&mut state, 0, 0., 0., 100.);
+        place(&mut state, 1, 500., 8500., 0.);
+        sim.restore(&state);
+        let mut replay = replay(&sim, &definition);
+        let mut waited = 0;
+        let mut approached = false;
+        let mut attacked = false;
+        for tick in 0..hz * 7 {
+            let input = [if tick < hz * 2 {
+                Input::NEUTRAL
+            } else {
+                Input::from_bits(Input::UP).unwrap()
+            }];
+            sim.step(input);
+            replay.step(input).unwrap();
+            let state = sim.snapshot();
+            assert_eq!(state, replay.snapshot());
+            let bot = &state.cars[1];
+            if goal(&sim) == Some(GoalKind::Ambush(PlayerId(0))) {
+                assert!(bot.body.z >= 8500.0, "ambush must not turn back");
+                approached |= bot.body.z > 8700.0;
+                waited += u32::from(bot.body.z > 9100.0 && bot.physics.speed.abs() < 4.0);
+            }
+            attacked |= goal(&sim) == Some(GoalKind::Combat(PlayerId(0)));
+        }
+        assert!(
+            approached && waited > 0 && attacked,
+            "{hz} Hz: {approached}, {waited}, {attacked}"
+        );
+    }
+}
+
+#[test]
 fn authored_ambushes_reject_unsupported_levels_and_obstructed_approaches() {
     for blocked in [false, true] {
         let mut config = ambush_config(4000);

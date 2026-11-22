@@ -186,7 +186,37 @@ fn camera_finishes_without_blocking_and_waits_for_the_lineup() {
     assert!(!app.world().contains_resource::<Race>());
     assert!(!app.world().contains_resource::<LaunchPlan>());
     release.send(Ok(plan)).ok().unwrap();
+    wait(&mut app, |world| world.resource::<preview::Scene>().lineup);
+    assert!(
+        app.world()
+            .contains_resource::<crate::race::startup::OfflinePreload>()
+    );
+    assert!(!app.world().contains_resource::<Race>());
+    let opponents = app
+        .world_mut()
+        .query_filtered::<Entity, With<preview::GridArrival>>()
+        .iter(app.world())
+        .collect::<Vec<_>>();
+    assert_eq!(opponents.len(), 6);
+    let first_heights = opponents
+        .iter()
+        .map(|&entity| {
+            assert!(app.world().get::<preview::GridArrival>(entity).is_some());
+            app.world().get::<Transform>(entity).unwrap().translation.y
+        })
+        .collect::<Vec<_>>();
+    for _ in 0..15 {
+        app.update();
+    }
+    for (&entity, height) in opponents.iter().zip(first_heights) {
+        assert!(app.world().get::<Transform>(entity).unwrap().translation.y < height);
+    }
+    assert!(!app.world().contains_resource::<Race>());
     wait(&mut app, World::contains_resource::<Race>);
+    assert!(
+        !app.world()
+            .contains_resource::<crate::race::startup::OfflinePreload>()
+    );
 }
 
 #[test]
@@ -4555,11 +4585,11 @@ fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
                 ),
                 "offline startup entered {phase:?}"
             );
-            if from_menu {
+            if from_menu && *phase != RacePhase::Menu && !app.world().contains_resource::<Race>() {
                 assert_eq!(
                     app.world().get::<Visibility>(overlay),
-                    Some(&Visibility::Hidden),
-                    "the visible track preview must not be covered during {phase:?}"
+                    Some(&Visibility::Inherited),
+                    "loading screen must cover the scene during {phase:?}"
                 );
             }
             if app.world().contains_resource::<Race>() {
@@ -4570,6 +4600,12 @@ fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
                     app.world().get_entity(root).is_ok(),
                     "keep the preview until its race replacement is ready"
                 );
+                if *phase != RacePhase::Menu {
+                    assert_eq!(
+                        app.world().get::<Visibility>(root),
+                        Some(&Visibility::Hidden)
+                    );
+                }
             }
             app.update();
             assert!(Instant::now() < deadline);
@@ -4585,6 +4621,70 @@ fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
         ));
         if let Some(root) = preview {
             assert!(app.world().get_entity(root).is_err());
+        }
+    }
+}
+
+#[test]
+fn race_loading_holds_the_reveal_and_countdown_until_the_renderer_is_ready() {
+    use crate::presentation::{PendingPresentation, WaitForRenderer};
+    for failure in [false, true] {
+        let mut app = launch_app(false);
+        app.insert_resource(WaitForRenderer);
+        wait(&mut app, World::contains_resource::<Race>);
+        for _ in 0..4 {
+            app.update();
+        }
+        let overlay = app
+            .world_mut()
+            .query_filtered::<Entity, With<crate::presentation::StartupOverlay>>()
+            .single(app.world())
+            .unwrap();
+        assert_eq!(
+            app.world().get::<Visibility>(overlay),
+            Some(&Visibility::Inherited)
+        );
+        assert_eq!(
+            *app.world().resource::<State<RacePhase>>().get(),
+            RacePhase::Loading
+        );
+        assert_eq!(app.world().resource::<Race>().start_label(), None);
+        assert_eq!(app.world().resource::<Race>().current.frame, 0);
+
+        app.world()
+            .resource::<PendingPresentation>()
+            .complete_for_test(if failure {
+                Err("Graphics could not initialize".into())
+            } else {
+                Ok(())
+            });
+        let expected = if failure {
+            RacePhase::Failed
+        } else {
+            RacePhase::Racing
+        };
+        wait(&mut app, |world| {
+            *world.resource::<State<RacePhase>>().get() == expected
+        });
+        assert_eq!(
+            app.world().get::<Visibility>(overlay),
+            Some(&if failure {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            })
+        );
+        if failure {
+            assert_eq!(
+                app.world().resource::<Race>().error.as_deref(),
+                Some("Graphics could not initialize"),
+            );
+        } else {
+            app.world_mut().run_schedule(FixedUpdate);
+            assert_eq!(
+                app.world().resource::<Race>().start_label().as_deref(),
+                Some("3")
+            );
         }
     }
 }

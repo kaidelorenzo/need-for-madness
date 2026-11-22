@@ -444,10 +444,14 @@ interception, commitment, progress timeout and cooldown use the same modules.
 It requires a reachable setup opportunity before taking priority over racing.
 
 The default site is `{ kind = "track" }`: select a feasible track-authored ambush
-spot, considering the chosen victim's approach. An unannotated track uses
-`{ kind = "route_ahead", distance = 6000, offset = 500 }`: look ahead along the
-victim's checkpoint-bounded route and offset to its right in canonical centimetres. `{ kind = "position", position = [x, y, z] }` selects
-an authored spot instead. Support queries resolve the local road height;
+spot, considering the chosen victim's approach. On an unannotated track, start
+with a point 60 metres ahead of the victim and 5 metres to the right. If that
+point would leave the ambusher less than its estimated braking distance plus
+10 metres, look ahead from the ambusher's route position to leave room to pull
+over. Both lookaheads respect the respective car's next checkpoint.
+`{ kind = "route_ahead", distance = 6000, offset = 500 }` uses a fixed lookahead
+from the victim in canonical centimetres. `{ kind = "position", position = [x, y, z] }`
+selects a fixed world position. Support queries resolve the local road height;
 spots behind a direct wall or on a substantially different level are rejected.
 Route projections retain their segment index, so other-car lookahead needs no
 invented progress state and cannot skip a required gate.

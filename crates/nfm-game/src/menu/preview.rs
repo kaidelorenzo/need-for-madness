@@ -18,7 +18,7 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
 };
 use nfm_sim::{
-    race::{CarSnapshot, PlayerId, Simulation, Track},
+    race::{CarSnapshot, PlayerId, Track},
     roster::PlayerCount,
 };
 
@@ -29,7 +29,21 @@ pub(super) fn preload_cars(
     mut commands: Commands,
     server: Res<AssetServer>,
     library: Res<super::library::Library>,
+    page: Res<super::Page>,
+    preloaded: Option<Res<PreloadedCars>>,
 ) {
+    if (preloaded.is_some() && !library.is_changed())
+        || (preloaded.is_none()
+            && !matches!(
+                *page,
+                super::Page::Tracks
+                    | super::Page::Cars
+                    | super::Page::Lobby
+                    | super::Page::Starting
+            ))
+    {
+        return;
+    }
     commands.insert_resource(PreloadedCars(
         (0..library.cars.len())
             .map(|index| server.load(library.car_path(index)))
@@ -416,6 +430,7 @@ pub(super) fn spawn_lineup(
     page: Res<super::Page>,
     mut work: LineupWork,
     cars: Res<Assets<CarAsset>>,
+    server: Res<AssetServer>,
     mut commands: Commands,
     mut render: LineupRender,
 ) {
@@ -430,7 +445,7 @@ pub(super) fn spawn_lineup(
     if *page != super::Page::Starting || scene.lineup {
         return;
     }
-    let definitions = plan
+    let handles = plan
         .0
         .cars
         .iter()
@@ -441,41 +456,90 @@ pub(super) fn spawn_lineup(
                 .iter()
                 .position(|entry| &entry.key == key)
                 .and_then(|index| preloaded.0.get(index))
-                .and_then(|handle| cars.get(handle))
-                .map(|car| car.0.clone())
         })
         .collect::<Option<Vec<_>>>();
-    let Some(definitions) = definitions else {
+    let Some(handles) = handles else {
+        // The race loader owns errors and works with content outside the menu
+        // index. Skip the preview lineup if it cannot represent that roster.
+        scene.lineup = true;
         return;
     };
-    let definition = plan
-        .0
-        .assemble(track.clone(), definitions, plan.1)
-        .expect("validated menu launch plan");
-    let snapshot = Simulation::from_definition(&definition).snapshot();
+    if handles.iter().any(|handle| {
+        matches!(
+            server.get_load_state(handle.id()),
+            Some(LoadState::Failed(_))
+        )
+    }) {
+        scene.lineup = true;
+        return;
+    }
+    let Some(definitions) = handles
+        .iter()
+        .map(|handle| cars.get(*handle).map(|car| car.0.clone()))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return;
+    };
+    let Ok(definition) = plan.0.assemble(track.clone(), definitions, plan.1) else {
+        scene.lineup = true;
+        return;
+    };
+    let animate = scene.roster.is_none();
     commands.entity(scene.car).despawn();
     for entity in scene.other_cars.drain(..) {
         commands.entity(entity).despawn();
     }
-    for car in &snapshot.cars {
+    for (slot, model) in definition.cars().iter().enumerate() {
+        let id = PlayerId(u8::try_from(slot).expect("validated roster"));
+        let car = CarSnapshot::on_grid(definition.track(), model, id, definition.players());
         let entity = presentation::spawn_car(
             &mut commands,
             &mut render.meshes,
             (&mut render.materials, &mut render.car_materials),
-            car,
-            &definition.cars()[usize::from(car.id.0)],
-            definition.paint(car.id),
+            &car,
+            model,
+            definition.paint(id),
             &mut render.car_assets,
         );
         commands.entity(entity).insert(ChildOf(scene.root));
-        if usize::from(car.id.0) == plan.2 {
-            scene.framing = framing(track, car);
+        if slot == plan.2 {
+            scene.framing = framing(track, &car);
             scene.car = entity;
         } else {
+            if animate {
+                commands.entity(entity).insert(GridArrival::default());
+            }
             scene.other_cars.push(entity);
         }
     }
     scene.lineup = true;
+}
+
+/// Presentation-only settle onto the grid while the menu camera descends.
+#[derive(Component, Default)]
+pub(super) struct GridArrival {
+    rest_height: Option<f32>,
+    elapsed: f32,
+}
+
+pub(super) fn animate_arrival(
+    time: Res<Time>,
+    mut cars: Query<(Entity, &mut Transform, &mut GridArrival)>,
+    mut commands: Commands,
+) {
+    const SECONDS: f32 = 0.45;
+    const HEIGHT: f32 = 1.15;
+    for (entity, mut transform, mut arrival) in &mut cars {
+        let base = *arrival.rest_height.get_or_insert(transform.translation.y);
+        // First rendered pose starts at the top even if model loading was late.
+        let progress = (arrival.elapsed / SECONDS).min(1.0);
+        let smooth = progress * progress * (3.0 - 2.0 * progress);
+        transform.translation.y = base + HEIGHT * (1.0 - smooth);
+        arrival.elapsed += time.delta_secs();
+        if progress >= 1.0 {
+            commands.entity(entity).remove::<GridArrival>();
+        }
+    }
 }
 fn framing(track: &Track, car: &nfm_sim::race::CarSnapshot) -> Framing {
     let points = track.route.iter().map(|point| {
@@ -509,8 +573,8 @@ fn framing(track: &Track, car: &nfm_sim::race::CarSnapshot) -> Framing {
     }
 }
 
-/// Hold the final grid view during loading, then retire preview geometry.
-/// The application camera survives and continues directly into the race.
+/// Retire the hidden preview when its race replacement is installed.
+/// The application camera survives the transition.
 pub(super) fn retire(mut commands: Commands, scene: Option<Res<Scene>>) {
     if let Some(scene) = scene {
         commands.entity(scene.root).despawn();

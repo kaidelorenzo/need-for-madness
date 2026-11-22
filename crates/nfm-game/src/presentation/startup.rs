@@ -6,8 +6,106 @@ use crate::{
 };
 use bevy::{
     prelude::*,
+    render::{
+        Extract, ExtractSchedule, Render, RenderApp, RenderSystems,
+        render_resource::{CachedPipelineState, PipelineCache},
+    },
     ui_widgets::{Activate, Button},
 };
+use std::{
+    sync::{Arc, OnceLock},
+    time::{Duration, Instant},
+};
+
+#[derive(Resource)]
+pub(crate) struct WaitForRenderer;
+
+/// One startup attempt owns one acknowledgement, including across cancellation.
+#[derive(Resource, Clone)]
+pub(crate) struct PendingPresentation {
+    result: Arc<OnceLock<Result<(), String>>>,
+    since: Instant,
+}
+
+impl Default for PendingPresentation {
+    fn default() -> Self {
+        Self {
+            result: Arc::default(),
+            since: Instant::now(),
+        }
+    }
+}
+
+impl PendingPresentation {
+    pub(crate) fn ready(&self) -> bool {
+        self.result.get().is_some_and(Result::is_ok)
+    }
+
+    pub(crate) fn error(&self) -> Option<String> {
+        match self.result.get() {
+            Some(result) => result.as_ref().err().cloned(),
+            None if self.since.elapsed() >= Duration::from_secs(30) => {
+                Some("Timed out preparing race graphics".into())
+            }
+            None => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn complete_for_test(&self, result: Result<(), String>) {
+        self.result.set(result).unwrap();
+    }
+}
+
+#[derive(Resource)]
+struct RenderPreparation {
+    pending: PendingPresentation,
+    first_pipeline: usize,
+}
+
+fn extract_preparation(
+    mut commands: Commands,
+    pending: Extract<Option<Res<PendingPresentation>>>,
+    previous: Option<Res<RenderPreparation>>,
+    cache: Option<Res<PipelineCache>>,
+) {
+    match pending.as_ref() {
+        Some(pending)
+            if previous
+                .as_ref()
+                .is_none_or(|previous| !Arc::ptr_eq(&previous.pending.result, &pending.result)) =>
+        {
+            commands.insert_resource(RenderPreparation {
+                pending: (**pending).clone(),
+                first_pipeline: cache.as_ref().map_or(0, |cache| cache.pipelines().count()),
+            });
+        }
+        None if previous.is_some() => commands.remove_resource::<RenderPreparation>(),
+        _ => {}
+    }
+}
+
+fn finish_preparation(cache: Res<PipelineCache>, preparation: Res<RenderPreparation>) {
+    if preparation.pending.result.get().is_some() || cache.waiting_pipelines().next().is_some() {
+        return;
+    }
+    let failure = cache
+        .pipelines()
+        .skip(preparation.first_pipeline)
+        .find_map(|pipeline| match &pipeline.state {
+            CachedPipelineState::Err(error) => {
+                Some(format!("Could not prepare race graphics: {error}"))
+            }
+            _ => None,
+        });
+    if failure.is_none() {
+        debug!(
+            load_ms = preparation.pending.since.elapsed().as_secs_f64() * 1000.0,
+            "race graphics ready"
+        );
+    }
+    let _ = preparation.pending.result.set(failure.map_or(Ok(()), Err));
+}
 
 #[derive(Component)]
 pub(crate) struct StartupOverlay;
@@ -15,8 +113,23 @@ pub(crate) struct StartupOverlay;
 struct Status;
 
 pub(super) fn install(app: &mut App) {
-    app.add_systems(Startup, spawn)
-        .add_systems(Update, update.run_if(resource_exists::<RacePlugin>));
+    if let Some(render) = app.get_sub_app_mut(RenderApp) {
+        render
+            .add_systems(ExtractSchedule, extract_preparation)
+            .add_systems(
+                Render,
+                finish_preparation
+                    .after(RenderSystems::Render)
+                    .run_if(resource_exists::<RenderPreparation>),
+            );
+        app.insert_resource(WaitForRenderer);
+    }
+    app.add_systems(Startup, spawn).add_systems(
+        Update,
+        update
+            .after(crate::race::RaceSystems::Load)
+            .run_if(resource_exists::<RacePlugin>),
+    );
 }
 fn spawn(mut commands: Commands) {
     commands
@@ -33,7 +146,7 @@ fn spawn(mut commands: Commands) {
                 justify_content: JustifyContent::Center,
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.01, 0.015, 0.025, 0.9)),
+            BackgroundColor(Color::srgb(0.01, 0.015, 0.025)),
         ))
         .with_children(|root| {
             root.spawn(Node {
@@ -69,24 +182,22 @@ fn spawn(mut commands: Commands) {
         });
 }
 fn update(
-    progress: (Res<State<RacePhase>>, Option<Res<StartupStatus>>),
+    progress: (
+        Res<State<RacePhase>>,
+        Option<Res<StartupStatus>>,
+        Option<Res<PendingPresentation>>,
+    ),
     race: Option<Res<Race>>,
     launch: Res<RacePlugin>,
     prompts: Res<Prompts>,
-    stage: Query<&Visibility, (With<super::StageVisual>, Without<StartupOverlay>)>,
     mut roots: Query<&mut Visibility, With<StartupOverlay>>,
     mut labels: Query<&mut Text, With<Status>>,
 ) {
-    let (phase, status) = progress;
-    // The menu keeps its final grid view until race presentation replaces it.
-    // Local asset loading should leave that view unobstructed; errors still get
-    // the actionable overlay, as do launches without an existing track view.
-    let local_preview = matches!(launch.launch, nfm_config::LaunchMode::Offline { .. })
-        && matches!(phase.get(), RacePhase::Preparing | RacePhase::Loading)
-        && stage
-            .iter()
-            .any(|visibility| *visibility != Visibility::Hidden);
-    let visible = race.is_none() && *phase.get() != RacePhase::Menu && !local_preview;
+    let (phase, status, presentation) = progress;
+    let preparing_graphics = presentation
+        .as_ref()
+        .is_some_and(|presentation| !presentation.ready() || *phase.get() == RacePhase::Loading);
+    let visible = *phase.get() != RacePhase::Menu && (race.is_none() || preparing_graphics);
     for mut root in &mut roots {
         *root = if visible {
             Visibility::Inherited
@@ -100,8 +211,15 @@ fn update(
     let message = match phase.get() {
         RacePhase::Failed => format!(
             "Unable to start race\n{}",
-            status.as_ref().map_or("Startup failed", |s| s.0.as_str())
+            race.as_ref()
+                .and_then(|race| race.error.as_deref())
+                .or_else(|| status
+                    .as_ref()
+                    .map(|status| status.0.as_str())
+                    .filter(|text| !text.is_empty()))
+                .unwrap_or("Startup failed")
         ),
+        RacePhase::Loading if preparing_graphics => "Preparing race graphics...".into(),
         RacePhase::Loading => "Loading track and cars...".into(),
         RacePhase::ReceivingSettings => status.as_ref().filter(|s| !s.0.is_empty()).map_or_else(
             || "Receiving race settings and content...".into(),

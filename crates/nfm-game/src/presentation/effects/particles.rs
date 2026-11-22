@@ -1,11 +1,18 @@
 //! Shared particle assets and render-time integration; no physics or rollback state.
-use bevy::{color::LinearRgba, light::NotShadowCaster, prelude::*};
+use bevy::{
+    asset::RenderAssetUsages,
+    color::LinearRgba,
+    light::NotShadowCaster,
+    mesh::{Indices, PrimitiveTopology},
+    prelude::*,
+};
 use nfm_sim::{definition::RaceDefinition, race::PlayerId};
 
 pub(super) const LIMIT: usize = 2048;
 #[derive(Resource)]
 pub(crate) struct EffectAssets {
-    mesh: Handle<Mesh>,
+    puff: Handle<Mesh>,
+    streak: Handle<Mesh>,
     chip: Handle<Mesh>,
     spark: Handle<StandardMaterial>,
     dust: Handle<StandardMaterial>,
@@ -29,6 +36,19 @@ pub(super) enum Kind {
     RepairFlash,
     Fragment(usize),
 }
+impl Kind {
+    fn billboard(self) -> bool {
+        matches!(
+            self,
+            Self::Dust
+                | Self::TireSmoke
+                | Self::Smoke
+                | Self::Fire
+                | Self::Flash
+                | Self::RepairFlash
+        )
+    }
+}
 #[derive(Component)]
 pub(crate) struct RaceParticle {
     pub(super) kind: Kind,
@@ -39,6 +59,8 @@ pub(crate) struct RaceParticle {
     lifetime: f32,
     growth: f32,
     initial_scale: f32,
+    aspect: f32,
+    angle: f32,
 }
 pub(crate) fn prepare(
     commands: &mut Commands,
@@ -47,7 +69,7 @@ pub(crate) fn prepare(
     definition: &RaceDefinition,
 ) {
     let emissive = |color: LinearRgba| StandardMaterial {
-        base_color: Color::WHITE,
+        base_color: Color::linear_rgb(color.red, color.green, color.blue),
         emissive: color,
         unlit: true,
         ..default()
@@ -55,6 +77,7 @@ pub(crate) fn prepare(
     let translucent = |color: Color| StandardMaterial {
         base_color: color,
         alpha_mode: AlphaMode::Blend,
+        cull_mode: None,
         unlit: true,
         ..default()
     };
@@ -78,31 +101,62 @@ pub(crate) fn prepare(
         })
         .collect();
     commands.insert_resource(EffectAssets {
-        mesh: meshes.add(
-            Sphere::new(0.08)
-                .mesh()
-                .ico(1)
-                .expect("one subdivision is valid"),
-        ),
+        puff: meshes.add(puff_mesh()),
+        streak: meshes.add(Cuboid::new(0.024, 0.16, 0.024)),
         chip: meshes.add(Cuboid::new(0.18, 0.025, 0.25)),
         spark: materials.add(emissive(LinearRgba::rgb(8.0, 2.2, 0.1))),
         dust: materials.add(translucent(Color::srgba_u8(
-            ground[0], ground[1], ground[2], 100,
+            ground[0].saturating_add(32),
+            ground[1].saturating_add(26),
+            ground[2].saturating_add(16),
+            160,
         ))),
-        tire_smoke: materials.add(translucent(Color::srgba(0.7, 0.7, 0.7, 0.35))),
-        smoke: materials.add(translucent(Color::srgba(0.08, 0.08, 0.08, 0.55))),
-        fire: materials.add(emissive(LinearRgba::rgb(7.0, 0.7, 0.05))),
+        tire_smoke: materials.add(translucent(Color::srgba(0.82, 0.84, 0.86, 0.55))),
+        smoke: materials.add(translucent(Color::srgba(0.16, 0.14, 0.13, 0.75))),
+        fire: materials.add(translucent(Color::linear_rgba(3.0, 0.42, 0.03, 0.83))),
         repair: materials.add(emissive(LinearRgba::rgb(0.1, 4.0, 5.0))),
-        flash: materials.add(StandardMaterial {
-            emissive: LinearRgba::rgb(8.0, 3.0, 0.5),
-            ..translucent(Color::srgba(1.0, 0.6, 0.2, 0.25))
-        }),
-        repair_flash: materials.add(StandardMaterial {
-            emissive: LinearRgba::rgb(0.1, 2.0, 3.0),
-            ..translucent(Color::srgba(0.2, 0.8, 1.0, 0.15))
-        }),
+        flash: materials.add(translucent(Color::linear_rgba(4.0, 1.2, 0.16, 0.50))),
+        repair_flash: materials.add(translucent(Color::linear_rgba(0.1, 1.2, 1.7, 0.34))),
         fragments,
     });
+}
+
+/// A feathered, slightly irregular disc. Vertex alpha gives each puff a soft
+/// edge on both HDR and LDR targets, and all billboard effects share the mesh.
+fn puff_mesh() -> Mesh {
+    const SIDES: u32 = 12;
+    let mut positions = vec![[0.0; 3]];
+    let mut colors = vec![[1.0; 4]];
+    let mut indices = Vec::new();
+    for (radius, alpha) in [(0.038, 0.64), (0.062, 0.24), (0.08, 0.0)] {
+        for i in 0..SIDES {
+            let angle = std::f32::consts::TAU * f32::from(u16::try_from(i).unwrap()) / 12.0;
+            let (sin, cos) = angle.sin_cos();
+            let radius = radius * (1.0 + 0.12 * (angle * 3.0 + 0.6).sin());
+            positions.push([cos * radius, sin * radius, 0.0]);
+            colors.push([1.0, 1.0, 1.0, alpha]);
+        }
+    }
+    for i in 0..SIDES {
+        let next = (i + 1) % SIDES;
+        indices.extend([0, 1 + i, 1 + next]);
+        for start in [1, 1 + SIDES] {
+            let a = start + i;
+            let b = start + next;
+            indices.extend([a, a + SIDES, b + SIDES, a, b + SIDES, b]);
+        }
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(
+        Mesh::ATTRIBUTE_NORMAL,
+        vec![[0.0, 0.0, 1.0]; positions.len()],
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+    .with_inserted_indices(Indices::U32(indices))
 }
 pub(super) struct Emitter<'a, 'w, 's> {
     pub commands: &'a mut Commands<'w, 's>,
@@ -111,47 +165,52 @@ pub(super) struct Emitter<'a, 'w, 's> {
 }
 impl Emitter<'_, '_, '_> {
     pub fn burst(&mut self, center: Vec3, seed: u32, count: usize, kind: Kind) {
+        self.burst_moving(center, seed, count, kind, Vec3::ZERO);
+    }
+
+    pub fn burst_moving(&mut self, center: Vec3, seed: u32, count: usize, kind: Kind, drift: Vec3) {
         let count = count.min(self.remaining);
         self.remaining -= count;
         for index in 0..count {
             let direction = direction(seed, u32::try_from(index).expect("bounded particles"));
+            let variation = 0.75 + direction.y * 0.6;
             let (material, velocity, lifetime, growth, scale, gravity) = match kind {
-                Kind::Spark => (&self.assets.spark, direction * 4.5, 0.45, -0.7, 0.65, 7.0),
+                Kind::Spark => (&self.assets.spark, direction * 6.0, 0.34, -0.7, 1.4, 11.0),
                 Kind::Dust => (
                     &self.assets.dust,
                     direction * 0.35 + Vec3::Y * 0.35,
                     0.9,
-                    1.5,
-                    1.8,
-                    0.1,
+                    2.1,
+                    3.1,
+                    0.0,
                 ),
                 Kind::TireSmoke => (
                     &self.assets.tire_smoke,
                     direction * 0.3 + Vec3::Y * 0.4,
                     1.0,
-                    1.5,
-                    1.7,
+                    1.9,
+                    2.5,
                     0.0,
                 ),
                 Kind::Smoke => (
                     &self.assets.smoke,
                     direction * 0.15 + Vec3::Y * 0.7,
                     1.6,
-                    1.8,
-                    2.5,
+                    1.1,
+                    4.2,
                     -0.2,
                 ),
                 Kind::Fire => (
                     &self.assets.fire,
                     direction * 0.25 + Vec3::Y * 0.9,
                     0.55,
-                    -0.2,
-                    1.2,
+                    1.1,
+                    2.8,
                     -0.1,
                 ),
-                Kind::Repair => (&self.assets.repair, direction * 2.5, 0.8, -0.3, 1.0, 0.0),
-                Kind::Flash => (&self.assets.flash, Vec3::ZERO, 0.25, 2.0, 12.0, 0.0),
-                Kind::RepairFlash => (&self.assets.repair_flash, Vec3::ZERO, 0.5, 0.6, 18.0, 0.0),
+                Kind::Repair => (&self.assets.repair, direction * 3.5, 0.8, -0.3, 0.8, -1.8),
+                Kind::Flash => (&self.assets.flash, Vec3::ZERO, 0.22, 5.0, 19.0, 0.0),
+                Kind::RepairFlash => (&self.assets.repair_flash, Vec3::ZERO, 0.5, 1.4, 16.0, 0.0),
                 Kind::Fragment(id) => (
                     &self.assets.fragments[id],
                     direction * 3.0,
@@ -160,6 +219,24 @@ impl Emitter<'_, '_, '_> {
                     1.0,
                     9.8,
                 ),
+            };
+            let velocity = velocity * variation + drift;
+            let billboard = kind.billboard();
+            let aspect = match kind {
+                Kind::Fire => 0.52 + direction.y * 0.22,
+                _ if billboard => 0.85 + direction.y * 0.55,
+                _ => 1.0,
+            };
+            let origin = if matches!(kind, Kind::Smoke | Kind::Fire) {
+                center + direction * 0.30
+            } else {
+                center
+            };
+            let scale = scale * variation;
+            let rotation = if matches!(kind, Kind::Spark | Kind::Repair) {
+                Quat::from_rotation_arc(Vec3::Y, velocity.normalize_or(Vec3::Y))
+            } else {
+                Quat::IDENTITY
             };
             self.commands.spawn((
                 super::super::RacePresentation,
@@ -174,18 +251,22 @@ impl Emitter<'_, '_, '_> {
                         },
                     gravity,
                     age: 0.0,
-                    lifetime,
+                    lifetime: lifetime * variation,
                     growth,
                     initial_scale: scale,
+                    aspect,
+                    angle: direction.z.atan2(direction.x),
                 },
-                Mesh3d(if matches!(kind, Kind::Fragment(_)) {
-                    self.assets.chip.clone()
-                } else {
-                    self.assets.mesh.clone()
+                Mesh3d(match kind {
+                    Kind::Fragment(_) => self.assets.chip.clone(),
+                    Kind::Spark | Kind::Repair => self.assets.streak.clone(),
+                    _ => self.assets.puff.clone(),
                 }),
                 MeshMaterial3d(material.clone()),
                 NotShadowCaster,
-                Transform::from_translation(center).with_scale(Vec3::splat(scale)),
+                Transform::from_translation(origin)
+                    .with_rotation(rotation)
+                    .with_scale(Vec3::new(scale * aspect, scale, scale)),
             ));
         }
     }
@@ -203,10 +284,12 @@ fn direction(seed: u32, index: u32) -> Vec3 {
 pub(crate) fn animate(
     commands: bevy::ecs::system::ParallelCommands,
     time: Res<Time>,
+    camera: Query<&Transform, (With<super::super::RaceCamera>, Without<RaceParticle>)>,
     mut particles: Query<(Entity, &mut RaceParticle, &mut Transform)>,
 ) {
     bevy::tasks::ComputeTaskPool::get_or_init(bevy::tasks::TaskPool::new);
     let elapsed = time.delta_secs();
+    let view = camera.single().map_or(Quat::IDENTITY, |pose| pose.rotation);
     particles
         .par_iter_mut()
         .for_each(|(entity, mut particle, mut transform)| {
@@ -221,13 +304,21 @@ pub(crate) fn animate(
             transform.translation +=
                 particle.velocity * dt - Vec3::Y * (0.5 * particle.gravity * dt * dt);
             particle.velocity.y -= particle.gravity * dt;
-            if matches!(particle.kind, Kind::Fragment(_)) {
-                transform.rotate(Quat::from_scaled_axis(particle.spin * dt));
+            match particle.kind {
+                Kind::Fragment(_) => transform.rotate(Quat::from_scaled_axis(particle.spin * dt)),
+                Kind::Spark | Kind::Repair => {
+                    transform.rotation =
+                        Quat::from_rotation_arc(Vec3::Y, particle.velocity.normalize_or(Vec3::Y));
+                }
+                _ => {
+                    transform.rotation =
+                        view * Quat::from_rotation_z(particle.angle + particle.age * 0.5);
+                }
             }
             let fade = (1.0 - particle.age / particle.lifetime).sqrt();
-            transform.scale = Vec3::splat(
-                particle.initial_scale * (1.0 + particle.growth * particle.age).max(0.05) * fade,
-            );
+            let scale =
+                particle.initial_scale * (1.0 + particle.growth * particle.age).max(0.05) * fade;
+            transform.scale = Vec3::new(scale * particle.aspect, scale, scale);
         });
 }
 #[cfg(test)]

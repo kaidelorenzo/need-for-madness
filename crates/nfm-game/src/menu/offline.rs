@@ -2,6 +2,10 @@
 use super::{
     LaunchPlan, Page, Selection, campaign::Campaigns, library::Library, network, opponents::Pool,
 };
+use crate::{
+    content::{CarAsset, StageAsset},
+    race::{RacePhase, startup::OfflinePreload},
+};
 use bevy::{
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
@@ -91,5 +95,31 @@ pub(super) fn poll(
             commands.remove_resource::<crate::audio::StageSong>();
         }
         Ok(_) | Err(_) => {}
+    }
+}
+
+pub(super) fn preload_race(
+    mut commands: Commands,
+    page: Res<Page>,
+    plan: Option<Res<LaunchPlan>>,
+    network: Res<network::NetworkMenu>,
+    server: Res<AssetServer>,
+    (stages, cars): (Res<Assets<StageAsset>>, Res<Assets<CarAsset>>),
+    preload: Option<ResMut<OfflinePreload>>,
+    next: Res<NextState<RacePhase>>,
+) {
+    // Launch consumes the lobby agreement in this same menu update. Keep the
+    // existing local job for handoff without starting a new job at that point.
+    if matches!(*next, NextState::Pending(RacePhase::Preparing)) {
+        return;
+    }
+    if let Some(plan) = plan.filter(|_| *page == Page::Starting && network.launch.is_none()) {
+        if let Some(mut preload) = preload {
+            preload.poll(&server, &stages, &cars);
+        } else {
+            commands.insert_resource(OfflinePreload::request(&server, plan.0.clone(), plan.1));
+        }
+    } else if preload.is_some() {
+        commands.remove_resource::<OfflinePreload>();
     }
 }

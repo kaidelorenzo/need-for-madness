@@ -7,7 +7,9 @@ use super::{
     Context, DriveGoal, GoalKind, Observation,
     combat::CombatMemory,
     config::{Ambush, AmbushSite},
-    distance, heading_error, prediction, targeting, ticks,
+    distance, heading_error,
+    perception::RoutePosition,
+    prediction, targeting, ticks,
 };
 use crate::{
     digest::Digest,
@@ -147,25 +149,37 @@ fn site(ctx: &Context<'_>, config: &Ambush, target: &Observation) -> Option<[i32
                     .total_cmp(&distance(ctx.me.position, [b[0] as f32, b[2] as f32]))
             }),
         AmbushSite::Track => {
-            let position = route_site(ctx, target, 6000, 500)?;
+            let target_route = target.route?;
+            // Give the bot room to pull over ahead of its own position.
+            // Anchor the site to its stopping distance when the target's
+            // ordinary lookahead would place it too close or behind.
+            let speed = f32::max(ctx.me.speed, 0.0);
+            let pull_over = (speed * speed / (2.0 * ctx.me.braking().max(1.0)) + 1000.0)
+                .min(f32::from(config.attack.max_distance));
+            let (route, distance) = ctx
+                .me
+                .route
+                .filter(|here| here.distance - target_route.distance + pull_over > 6000.0)
+                .map_or((target_route, 6000.0), |here| (here, pull_over));
+            let position = route_site(ctx, route, distance, 500)?;
             resolve_site(ctx, config, target, position, false)
         }
         AmbushSite::Position { position } => {
             resolve_site(ctx, config, target, position.map(|v| v as f32), true)
         }
         AmbushSite::RouteAhead { distance, offset } => {
-            let position = route_site(ctx, target, distance, offset)?;
+            let position = route_site(ctx, target.route?, f32::from(distance), offset)?;
             resolve_site(ctx, config, target, position, false)
         }
     }
 }
 fn route_site(
     ctx: &Context<'_>,
-    target: &Observation,
-    distance: u16,
+    route: RoutePosition,
+    distance: f32,
     offset: i16,
 ) -> Option<[f32; 3]> {
-    let ahead = ctx.geometry().ahead(target.route?, f32::from(distance))?;
+    let ahead = ctx.geometry().ahead(route, distance)?;
     Some([
         ahead.position[0] - ahead.tangent[2] * f32::from(offset),
         ahead.position[1],

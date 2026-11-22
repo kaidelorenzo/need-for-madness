@@ -5,6 +5,8 @@
 - [x] Investigate the center collision in the paired half-pipe, including AI obstacle perception and Java behavior; test the supported join and exposed walls.
 - [x] Label single-player restart directly and verify multiplayer wording.
 - [x] Enlarge the navigation arrow and distinguish forward from backward bearings; verify its rendered silhouette.
+- [x] Replace the missing middle-dot glyph before the navigation arrow's Behind hint.
+- [x] Use Java's randomized brightness thresholds and asymmetric steps for the stage 26 storm sky.
 - [x] Apply the original stage color snap to ordinary track faces, including Dr Monsta’s ramps.
 - [x] Track source damage-paint phases and compare them against Java-generated damage fixtures.
 
@@ -3220,3 +3222,115 @@ packs despite improvement in some 240 Hz resource/survival metrics. The paired
 192-race suite is retained and no coefficients were changed to fit its results.
 Investigate the low-rate trace, repair approaches, rough support, and pack damage
 before recommending the option. See the [stretch-response report](stretch-response.md).
+
+## Ambush, chase camera and 120 Hz laptop follow-up
+
+Campaign stages 21 and 22 assign Masheen the ambusher profile. On tracks
+without authored spots, computed siting now gives a leading bot braking room
+ahead of its own route position. A Masheen regression at 21 and 120 Hz covers
+pulling over, waiting and attacking with exact rollback replay. In
+straight-throttle six-bot campaign samples, Stage 22 seed 0 got farther into
+setup with the new site, but full stops remained uncommon.
+
+The chase camera keeps its Java-style movement-heading response and framing.
+The reported flat-ground episode still needs a driving reproduction. The race effects use
+procedural soft puffs, velocity-aligned streaks and tumbling fragments. The
+worker now sends only confirmed snapshots the presentation thread has yet to
+receive, while retaining a bounded window for skipped publications.
+
+On the Radeon 780M laptop at 2880×1920 and 120 Hz, the Stage 26 release run with
+six bots and a parked player averaged about 119–120 FPS in warmed five-second
+windows with HDR and 2× MSAA. Slow frames still reached 40–49 ms in sampled
+windows. With MSAA off the warmed windows averaged about 119–120 FPS, with
+fewer slow frames in the observed run and one reaching 41 ms. Baseline phase
+traces put the largest delays in swapchain image acquisition. These samples
+establish typical throughput and show that intermittent frame misses remain.
+The release samples preceded the final small flame-shape and plume-spacing
+adjustments.
+
+### Startup and individual slow frames
+
+The previous warmup was an analysis cutoff for the first five seconds of
+playback. The opt-in CPU trace now includes startup and pairs long frame
+intervals with main and render schedule timings. Both schedules can overlap.
+
+Release traces used Stage 26 with six bots and a parked player at 2880×1920
+on the Radeon 780M laptop. With a fresh shader cache, one loading frame took
+81 ms and ended with 40 render pipelines pending. Reusing the cache still
+produced a 74 ms loading frame with 36 pending. A separate cold loading frame
+spent 26 ms on the main schedule as the race scene became available. The
+startup path still has scene setup and GPU pipeline preparation to reduce.
+
+A 40 ms frame during the stable 120 Hz run lined up with 35 ms in swapchain
+acquisition, 4.7 ms on the main schedule, and zero pending pipelines. The
+lighter LDR and MSAA-off combination sometimes ran near 60 FPS even while
+the compositor reported a 120 Hz panel mode. During that behavior it often
+alternated a long acquisition with a short frame. Testing each toggle
+separately kept the average near 120 FPS. HDR with MSAA off still recorded a
+30 ms frame, and LDR with 2× MSAA recorded a 37 ms frame. The underlying
+cause of the acquisition delays is open.
+
+### Race reveal and Wayland presentation follow-up
+
+Race startup hides the preview and holds the first scene behind an opaque
+loading panel. Car body and wheel geometry now joins the track geometry on
+the loading worker. The game installs the scene together, and the render
+thread acknowledges the first scene after its queued pipelines settle. The
+offline countdown waits for that handoff. A release run on the laptop reported
+graphics ready 618 ms after content preparation with a fresh cache, and
+386 ms on a subsequent launch with the same cache and protocol logging enabled.
+Scene installation still took 27 ms on the main thread in the fresh run.
+
+In the plain fullscreen release run, a focused 120 Hz race frame took 40 ms,
+including 34 ms in surface preparation with zero pipelines pending. A separate
+Wayland trace caught 50 ms and 46 ms frames, with 46 ms and 41 ms in surface
+preparation. The application received no intervening presentation feedback in
+those intervals. The feedback resumed within 1 ms of the corresponding frame
+interval closing. Mesa was using explicit sync release points. The
+[Mesa acquisition code](https://chromium.googlesource.com/external/gitlab.freedesktop.org/mesa/mesa/%2B/f037abac8a39fc91c77024682b48f79ac0f4547c/src/vulkan/wsi/wsi_common_wayland.c#2848)
+shows that the explicit Wayland path waits for image release through DRM.
+The trace records feedback delivery and reported presentation timestamps,
+alongside the application wait. It leaves open which part of the release
+path delayed progress.
+
+Fullscreen feedback mostly set the zero-copy bit. In a windowed run with
+that bit clear, a frame still took 34 ms with 29 ms in surface preparation.
+This reproduces the symptom on both presentation paths. The FIFO/Mailbox
+comparison lost window focus, so the brief traces did not establish a mode
+effect. The game continues to use FIFO.
+
+### Nimi's Stage 26 opening
+
+The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
+Nimi, Formula 7, El King, Radical One, and Dr Monstaa in that order. The
+launch file omitted explicit AI profiles and used the basic profile.
+
+Nimi slowed to about 2.3 m/s from roughly 2.25 through 4.5 simulation seconds
+on the approach to the first small ramp. It still had wheel support, took
+zero damage, and alternated braking and throttle under the driving controller.
+The same opening occurred with a parked player, full player throttle, and
+the player's grid position moved off course.
+
+Removing only Nimi's obstacle policy in a diagnostic run let it pass the ramp
+with zero damage and reach 37 m/s at three seconds. Removing its traffic
+policy also shortened the slowdown by changing its approach. Removing corner
+braking reproduced the original trace. The advanced racer reached the ramp
+sooner but took damage later in the opening pack. The reproducible case is
+for testing a qualified ramp approach that retains obstacle and traffic
+protection.
+
+### Menu boot and grid arrival
+
+The opening menu requests its selected car and track preview. Browsing
+tracks, cars, or the lobby triggers the first full car-catalog request.
+Starting an offline race hands the frozen lineup to the background loader
+during the menu camera descent. The preview brings in the opponents as a
+group and eases them onto the grid over 450 ms. The race screen still waits
+for the complete scene and render readiness before the countdown.
+
+Two fresh-shader-cache release launches per build on the Radeon 780M laptop
+reached the first Wayland presentation in 397–398 ms before the change and
+444–604 ms after it. The launches varied, and deferring the catalogue showed
+no boot-time gain in this sample. The first long render schedule took
+94–205 ms across the four launches and ended with 36–37 pipelines pending.
+The next boot investigation is the work on that first render schedule.

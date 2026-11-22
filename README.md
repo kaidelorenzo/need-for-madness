@@ -611,6 +611,20 @@ The frame time reported at resize is the
 previous frame's interval, not a measurement of GPU presentation or compositor
 animation. Visual confirmation on the affected desktop is still needed.
 
+Enable the CPU timing target to log individual slow frames from startup.
+
+```sh
+RUST_LOG=warn,nfm_game::display::performance::cpu=debug cargo run --release -p nfm-game -- examples/races/offline.toml
+```
+
+Each slow-frame record includes the scene, window focus, reported monitor
+refresh rate, display budget, main schedule
+timings, and the longest render schedule that completed during that interval.
+The render data includes swapchain acquisition, the render submission schedule,
+and the count of pending render pipelines. Main and render schedules can
+overlap. Enable `nfm_game::display::performance::gpu=debug` for separate
+GPU pass summaries.
+
 The 3D view fills the window and follows the operating system's scaling setting,
 with a softer response than the UI. Effective optical zoom is
 **√system scale**: at 200% scaling, the camera makes
@@ -651,6 +665,10 @@ The implementation takes functional guidance from Java
 and [`Medium` camera methods](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Medium.java#L270).
 It uses continuous smoothing and a bounded orbit height instead of Java's frame
 counters, and a fixed trackside height instead of random camera placement.
+
+Dust, tyre smoke, wreck smoke and flashes use shared procedural meshes with
+soft edges. Wheel effects carry some of the car's momentum, sparks stretch
+along their flight paths, and body fragments tumble away from the impact.
 
 ## Audio
 
