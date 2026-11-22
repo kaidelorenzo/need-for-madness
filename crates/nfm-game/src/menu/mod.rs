@@ -4,6 +4,7 @@ mod actions;
 mod browse;
 mod camera;
 mod campaign;
+mod discovery;
 pub(crate) use campaign::{Active as ActiveCampaign, ContinueSingleplayer};
 mod input;
 mod library;
@@ -71,7 +72,10 @@ impl Plugin for MenuPlugin {
         settings::install(app);
         navigation::install(app);
         nearby::install(app);
-        app.insert_resource(library::Library::new(defaults.assets.as_deref()));
+        app.insert_resource(library::Library::initial(defaults.assets.as_deref()));
+        app.insert_resource(campaign::Campaigns::loading());
+        app.init_resource::<discovery::Discovery>();
+        app.add_systems(Update, discovery::poll.before(actions::apply));
         campaign::install(app);
         app.init_resource::<opponents::Pool>()
             .init_resource::<browse::Browser>()
@@ -93,7 +97,7 @@ impl Plugin for MenuPlugin {
             .add_systems(
                 OnEnter(RacePhase::Menu),
                 (
-                    enter.in_set(MenuSetup::Prepare),
+                    (discovery::start, enter).chain().in_set(MenuSetup::Prepare),
                     network::cleanup.in_set(MenuSetup::Cleanup),
                     (network::resume_session, ui::spawn, preview::preload_cars)
                         .chain()
@@ -398,14 +402,22 @@ fn enter(
         ResMut<browse::Browser>,
         ResMut<campaign::Campaigns>,
     ),
-    mut server: ResMut<InitialServer>,
+    (mut server, discovery): (ResMut<InitialServer>, Res<discovery::Discovery>),
     continuation: campaign::Continuation,
 ) {
-    *library = library::Library::new(defaults.assets.as_deref());
-    campaigns.discover(&mut library);
+    if let Some(local) = &discovery.local {
+        library.clone_from(local);
+    }
     let options = settings
         .as_ref()
         .map_or(&defaults.race, |settings| &settings.options);
+    if !discovery.ready {
+        commands.insert_resource(discovery::DeferredSelection {
+            stage: options.stage.clone(),
+            car: player.0.car.clone(),
+            restore_browser: settings.is_none(),
+        });
+    }
     let mut selection = Selection {
         stage: library
             .stages

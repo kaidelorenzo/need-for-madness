@@ -82,6 +82,9 @@ fn app_with_preferences(
     app.cleanup();
     if initially_open {
         app.update();
+        wait(&mut app, |world| {
+            world.resource::<discovery::Discovery>().ready
+        });
     }
     app
 }
@@ -833,6 +836,32 @@ fn open_mode(app: &mut App) {
     while app.world().resource::<Page>().is_navigation() {
         action(app, Action::Confirm);
     }
+}
+
+#[test]
+fn menu_stays_responsive_while_content_discovery_is_pending() {
+    let mut app = home_app();
+    app.world_mut().resource_mut::<discovery::Discovery>().ready = false;
+    app.update();
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Singleplayer);
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Singleplayer);
+    let loading = app
+        .world_mut()
+        .query::<(&ui::Label, &Text)>()
+        .iter(app.world())
+        .any(|(label, text)| matches!(label, ui::Label::Hint) && text.0.contains("Loading tracks"));
+    assert!(loading);
+    action(&mut app, Action::Back);
+    assert_eq!(*app.world().resource::<Page>(), Page::Home);
+    action(&mut app, Action::Controls);
+    assert_eq!(*app.world().resource::<Page>(), Page::Controls);
+    action(&mut app, Action::Back);
+    app.world_mut().resource_mut::<discovery::Discovery>().ready = true;
+    action(&mut app, Action::Confirm);
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
 }
 
 #[test]
@@ -3942,6 +3971,7 @@ fn downloaded_models_are_scoped_to_the_room_unless_locally_installed() {
     }
     let mut library = library::Library::new(Some(local.path()));
     assert_eq!(library.cars.len(), 17);
+    let local_library = library.clone();
     let options = nfm_content::RaceOptions {
         cars: vec!["cars/shared.rad".into()],
         directory: Some(cache.path().to_owned()),
@@ -3953,7 +3983,7 @@ fn downloaded_models_are_scoped_to_the_room_unless_locally_installed() {
         car: 17,
         ..Default::default()
     };
-    library.discard_received(&mut selection);
+    library.discard_received(&mut selection, &local_library);
     assert_eq!(library.cars.len(), 17);
     assert_eq!(selection.car, 0);
     assert!(cache.path().join("cars/shared.rad").exists());
@@ -3963,6 +3993,48 @@ fn downloaded_models_are_scoped_to_the_room_unless_locally_installed() {
     )
     .unwrap();
     assert_eq!(library::Library::new(Some(local.path())).cars.len(), 18);
+}
+
+#[test]
+fn indexed_custom_car_can_be_selected_and_shared_without_rereading_disk() {
+    let root = tempfile::tempdir().unwrap();
+    let row = include_str!("../../../nfm-sim/tests/fixtures/custom_car.csv")
+        .lines()
+        .next()
+        .unwrap()
+        .split(',')
+        .collect::<Vec<_>>();
+    let source = format!(
+        "{}\nstat({})\nphysics({})",
+        include_str!("../../../../assets/models/2000tornados.rad"),
+        row[..5].join(","),
+        row[5..21].join(",")
+    );
+    std::fs::create_dir_all(root.path().join("cars")).unwrap();
+    let path = root.path().join("cars/test.rad");
+    std::fs::write(&path, &source).unwrap();
+    let mut library = library::Library::initial(Some(root.path()));
+    assert_eq!(
+        library.cars.len(),
+        16,
+        "initial menu index must not scan custom files"
+    );
+    library.finish_index(true);
+    assert_eq!(library.cars.len(), 17);
+    let shared = nfm_net::lobby::shared_car_key(&source).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(library.local_car_index(&shared), Some(16));
+    let (player, content) = library
+        .network_player(
+            Selection {
+                car: 16,
+                ..default()
+            },
+            &nfm_sim::player::PlayerSelection::default(),
+        )
+        .unwrap();
+    assert_eq!(player.car.as_deref(), Some(shared.as_str()));
+    assert_eq!(content.as_deref(), Some(source.as_str()));
 }
 
 #[test]

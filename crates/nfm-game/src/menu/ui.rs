@@ -155,6 +155,10 @@ pub(super) fn update_tips(
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "Keep the menu label presentation in one place"
+)]
 pub(super) fn update(
     menu: (Res<Page>, Res<Selection>, Res<PreviewStatus>),
     mut texts: Query<(&Label, &mut Text, &mut TextFont)>,
@@ -162,6 +166,7 @@ pub(super) fn update(
     information: Information,
     nearby: Res<super::nearby::Nearby>,
     paint: Res<super::paint::Editor>,
+    discovery: Res<super::discovery::Discovery>,
 ) {
     let (page, selection, status) = menu;
     let Information {
@@ -175,6 +180,10 @@ pub(super) fn update(
     let lock_reason = campaigns.lock_reason(network.choice, *selection, &library);
     let menu_error = network.error.as_ref().or(nearby.error.as_ref());
     for (label, mut value, mut font) in &mut texts {
+        if !discovery.ready && matches!(label, Label::Hint) {
+            value.set_if_neq(Text::new("Loading tracks, cars, and campaigns..."));
+            continue;
+        }
         if *page == Page::OpponentPool {
             value.set_if_neq(Text::new(pool_text(label, &pool, &library, *prompts)));
             continue;

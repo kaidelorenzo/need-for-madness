@@ -96,6 +96,19 @@ pub(crate) struct Active {
     recorded: bool,
 }
 impl Campaigns {
+    /// Placeholder until progress and custom campaigns are loaded off-thread.
+    pub(super) fn loading() -> Self {
+        Self {
+            progress: Progress::default(),
+            error: None,
+            reset: None,
+            custom: Vec::new(),
+            preset: None,
+            path: None,
+            writable: false,
+            resume: BTreeMap::new(),
+        }
+    }
     pub fn selected(&self, choice: Choice) -> Option<&Campaign> {
         match choice {
             Choice::CustomCampaign(index) => {
@@ -337,11 +350,6 @@ pub(super) fn active(edition: Edition, stage: usize) -> Active {
     }
 }
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<Campaigns>();
-    app.world_mut()
-        .resource_scope(|world, mut campaigns: Mut<Campaigns>| {
-            campaigns.discover(&mut world.resource_mut::<super::library::Library>());
-        });
     app.add_systems(Update, record.run_if(resource_exists::<Race>));
 }
 fn record(race: Res<Race>, mut active: Option<ResMut<Active>>, mut campaigns: ResMut<Campaigns>) {

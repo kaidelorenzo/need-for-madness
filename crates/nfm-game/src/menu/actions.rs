@@ -20,6 +20,7 @@ pub(super) struct Control<'w> {
     nearby: ResMut<'w, super::nearby::Nearby>,
     campaigns: ResMut<'w, super::campaign::Campaigns>,
     library: ResMut<'w, super::library::Library>,
+    discovery: Res<'w, super::discovery::Discovery>,
     paint: ResMut<'w, super::paint::Editor>,
     pool: ResMut<'w, super::opponents::Pool>,
     browser: ResMut<'w, super::browse::Browser>,
@@ -360,7 +361,9 @@ impl Control<'_> {
                 self.last_lobby.clear();
                 let defaults = self.race_defaults().unwrap_or_default();
                 self.network.leave(&defaults);
-                self.library.discard_received(selection);
+                if let Some(local) = &self.discovery.local {
+                    self.library.discard_received(selection, local);
+                }
                 if self.network.choice == network::Choice::Server {
                     Page::Rooms
                 } else {
@@ -735,6 +738,16 @@ pub(super) fn apply(
     mut control: Control,
 ) {
     for action in actions.read().copied() {
+        if !(control.discovery.ready
+            || matches!(
+                action,
+                Action::Back | Action::Controls | Action::Nickname | Action::EditTiming(_)
+            )
+            || action == Action::Confirm
+                && matches!(*page, Page::Home | Page::Nickname | Page::Timing(_)))
+        {
+            continue;
+        }
         if *page == Page::Starting && action != Action::Launch {
             continue;
         }

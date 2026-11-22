@@ -78,6 +78,7 @@ pub(super) struct Context<'w> {
     paint: Res<'w, crate::menu::paint::Editor>,
     pool: Res<'w, crate::menu::opponents::Pool>,
     scene: Option<Res<'w, crate::menu::preview::Scene>>,
+    discovery: Res<'w, crate::menu::discovery::Discovery>,
 }
 impl Context<'_> {
     pub(super) fn view(&self) -> Option<View> {
@@ -89,6 +90,25 @@ impl Context<'_> {
         )
     }
     pub(super) fn specs(&self) -> Vec<Spec> {
+        let mut specs = self.content_specs();
+        if !self.discovery.ready && matches!(self.view(), Some(View::Screen(_))) {
+            for spec in &mut specs {
+                let available = match spec.intent {
+                    Intent::Choose(_) => self.page.as_deref() == Some(&Page::Home),
+                    Intent::Settings
+                    | Intent::CloseSettings
+                    | Intent::Setting(_, _)
+                    | Intent::Menu(
+                        Action::Back | Action::Controls | Action::Nickname | Action::EditTiming(_),
+                    ) => true,
+                    _ => false,
+                };
+                spec.enabled &= available;
+            }
+        }
+        specs
+    }
+    fn content_specs(&self) -> Vec<Spec> {
         let Some(view) = self.view() else {
             return Vec::new();
         };

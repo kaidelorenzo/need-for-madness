@@ -2,7 +2,11 @@
 use super::Selection;
 use bevy::{asset::AssetPath, prelude::*};
 use nfm_sim::{catalog::CAR_NAMES, legacy_physics::CarSpec, player::PlayerSelection};
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 #[derive(Clone)]
 pub(super) struct Entry {
     pub key: String,
@@ -15,6 +19,8 @@ pub(super) struct Library {
     pub stages: Vec<Entry>,
     pub cars: Vec<Entry>,
     pub root: PathBuf,
+    car_sources: BTreeMap<String, Arc<str>>,
+    car_shared_keys: BTreeMap<String, String>,
 }
 impl Default for Library {
     fn default() -> Self {
@@ -27,6 +33,29 @@ impl Library {
             nfm_content::Catalog::embedded,
             nfm_content::Catalog::directory,
         );
+        let mut result = Self::from_catalog(root, &catalog);
+        result.discover_custom();
+        result
+    }
+    /// An immediately available built-in index; no user files are accessed.
+    pub(super) fn initial(root: Option<&Path>) -> Self {
+        Self::from_catalog(root, &nfm_content::Catalog::embedded())
+    }
+    /// Complete the in-memory index on a worker, reading user-owned content.
+    pub(super) fn finish_index(&mut self, explicit_root: bool) {
+        if explicit_root {
+            let catalog = nfm_content::Catalog::directory(&self.root);
+            for entry in self.stages.iter_mut().take(32) {
+                entry.label = catalog
+                    .stage_title(&entry.key)
+                    .ok()
+                    .flatten()
+                    .unwrap_or_else(|| format!("Track {}", entry.key));
+            }
+        }
+        self.discover_custom();
+    }
+    fn from_catalog(root: Option<&Path>, catalog: &nfm_content::Catalog) -> Self {
         let root = root.map_or_else(
             || {
                 nfm_content::user_data::data_dir()
@@ -35,7 +64,7 @@ impl Library {
             },
             Path::to_owned,
         );
-        let mut result = Self {
+        Self {
             stages: (1..=32)
                 .map(|stage| Entry {
                     key: stage.to_string(),
@@ -59,9 +88,9 @@ impl Library {
                 })
                 .collect(),
             root,
-        };
-        result.discover_custom();
-        result
+            car_sources: BTreeMap::new(),
+            car_shared_keys: BTreeMap::new(),
+        }
     }
     fn discover_custom(&mut self) {
         for (folder, extension) in [("tracks", "txt"), ("cars", "rad")] {
@@ -85,9 +114,17 @@ impl Library {
                     match std::fs::read_to_string(&path)
                         .map_err(|e| e.to_string())
                         .and_then(|text| {
-                            nfm_sim::car::CarDefinition::custom(&text).map_err(|e| e.to_string())
+                            let car = nfm_sim::car::CarDefinition::custom(&text)
+                                .map_err(|e| e.to_string())?;
+                            Ok((text, car))
                         }) {
-                        Ok(car) => Some(car.spec()),
+                        Ok((source, car)) => {
+                            if let Ok(shared) = nfm_net::lobby::shared_car_key(&source) {
+                                self.car_shared_keys.insert(key.clone(), shared);
+                            }
+                            self.car_sources.insert(key.clone(), Arc::from(source));
+                            Some(car.spec())
+                        }
                         Err(error) => {
                             warn!(%error, file=%path.display(), "custom car skipped");
                             continue;
@@ -137,6 +174,7 @@ impl Library {
         let catalog = nfm_content::Catalog::directory(&self.root);
         let mut stages = Vec::new();
         let mut cars = Vec::new();
+        let mut sources = Vec::new();
         for stage in &campaign.stages {
             if let Some(nfm_content::stage_metadata::Music::File(key)) = &stage.music {
                 nfm_content::stage_metadata::check_audio_file(&self.root.join(key))
@@ -176,6 +214,11 @@ impl Library {
         for key in keys {
             if !self.cars.iter().chain(&cars).any(|e| &e.key == key) {
                 let car = catalog.car(key).map_err(|e| e.to_string())?;
+                if !CAR_NAMES.contains(&key.as_str()) {
+                    let source =
+                        std::fs::read_to_string(self.root.join(key)).map_err(|e| e.to_string())?;
+                    sources.push((key.clone(), source));
+                }
                 cars.push(Entry {
                     key: key.clone(),
                     label: crate::content::car_label(key).into(),
@@ -186,6 +229,12 @@ impl Library {
         }
         self.stages.extend(stages);
         self.cars.extend(cars);
+        for (key, source) in sources {
+            if let Ok(shared) = nfm_net::lobby::shared_car_key(&source) {
+                self.car_shared_keys.insert(key.clone(), shared);
+            }
+            self.car_sources.insert(key, Arc::from(source));
+        }
         Ok(())
     }
     pub fn stage_label(&self, index: usize) -> &str {
@@ -210,9 +259,7 @@ impl Library {
                     .enumerate()
                     .skip(16)
                     .find_map(|(slot, entry)| {
-                        let source = std::fs::read_to_string(self.root.join(&entry.key)).ok()?;
-                        (nfm_net::lobby::shared_car_key(&source).ok()?.as_str() == key)
-                            .then_some(slot)
+                        (self.car_shared_keys.get(&entry.key)?.as_str() == key).then_some(slot)
                     })
             })
     }
@@ -252,18 +299,18 @@ impl Library {
     ) -> Result<(PlayerSelection, Option<String>), Box<dyn std::error::Error>> {
         let mut player = self.player(selection, defaults);
         let source = if selection.car >= 16 {
-            let entry = &self.cars[selection.car];
-            let path =
-                if let Some(path) = entry.path.as_ref().filter(|path| {
-                    path.source() == &bevy::asset::io::AssetSourceId::from("received")
-                }) {
-                    nfm_content::user_data::cache_dir()?.join(path.path())
-                } else {
-                    self.root.join(&entry.key)
-                };
-            let source = std::fs::read_to_string(path)?;
-            player.car = Some(nfm_net::lobby::shared_car_key(&source)?);
-            Some(source)
+            let key = &self.cars[selection.car].key;
+            let source = self
+                .car_sources
+                .get(key)
+                .ok_or("custom car content is not loaded")?;
+            player.car = Some(
+                self.car_shared_keys
+                    .get(key)
+                    .ok_or("custom car exceeds the multiplayer content limit")?
+                    .clone(),
+            );
+            Some(source.to_string())
         } else {
             None
         };
@@ -271,13 +318,12 @@ impl Library {
     }
     /// Return to the user's own catalog when leaving a room. Downloaded assets
     /// remain cached on disk, but do not become local browsing choices.
-    pub fn discard_received(&mut self, selection: &mut Selection) {
+    pub fn discard_received(&mut self, selection: &mut Selection, local: &Self) {
         let stage = self
             .stages
             .get(selection.stage)
             .map(|entry| entry.key.clone());
         let car = self.cars.get(selection.car).map(|entry| entry.key.clone());
-        let local = Self::new(Some(&self.root));
         selection.stage = local
             .stages
             .iter()
@@ -288,7 +334,7 @@ impl Library {
             .iter()
             .position(|entry| Some(&entry.key) == car.as_ref())
             .unwrap_or(0);
-        *self = local;
+        self.clone_from(local);
     }
     pub fn install_received(
         &mut self,
@@ -324,12 +370,22 @@ impl Library {
             if !CAR_NAMES.contains(&key.as_str())
                 && !self.cars.iter().any(|entry| &entry.key == key)
             {
+                let spec = catalog.car(key)?.spec();
+                let root = options
+                    .directory
+                    .as_ref()
+                    .ok_or("missing shared content directory")?;
+                let source = std::fs::read_to_string(root.join(key))?;
                 self.cars.push(Entry {
                     key: key.clone(),
                     label: "Shared car".into(),
-                    spec: Some(catalog.car(key)?.spec()),
+                    spec: Some(spec),
                     path: paths.cars.get(slot).cloned(),
                 });
+                if let Ok(shared) = nfm_net::lobby::shared_car_key(&source) {
+                    self.car_shared_keys.insert(key.clone(), shared);
+                }
+                self.car_sources.insert(key.clone(), Arc::from(source));
             }
         }
         Ok(())
