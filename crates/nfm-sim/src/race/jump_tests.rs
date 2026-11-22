@@ -192,3 +192,110 @@ mod missing_contact;
 mod touchdown;
 
 mod landing_compression;
+
+#[test]
+#[ignore = "survey real ramp landings while trick rotation remains active"]
+#[allow(clippy::too_many_lines, reason = "Keep the input sweep and its observation together")]
+fn report_spinning_touchdown() {
+    let definition = RaceDefinition::new(stage_26(), vec![CarDefinition::tornado()], 0)
+        .unwrap()
+        .with_tick_hz(120)
+        .unwrap();
+    let initial = launch(&definition);
+    let mut landings = 0;
+    let mut rotating_landings = 0;
+    let mut actively_rotating = 0;
+    let mut destroyed = 0;
+    let mut finished = 0;
+    let mut largest_rotation = 0.0_f32;
+    for direction in [
+        Input::LEFT,
+        Input::RIGHT,
+        Input::UP,
+        Input::DOWN,
+        Input::LEFT | Input::UP,
+        Input::LEFT | Input::DOWN,
+        Input::RIGHT | Input::UP,
+        Input::RIGHT | Input::DOWN,
+    ] {
+        for duration in [30_u32, 60, 120, 240, 480] {
+            for hold_on_landing in [false, true] {
+                let mut sim = Simulation::from_definition(&definition);
+                sim.restore(&initial);
+                let mut touched = false;
+                let mut contact = None;
+                let mut rotation = 0.0_f32;
+                let mut previous = None;
+                let mut moving_wheels = 0;
+                let mut partial = 0;
+                let mut flight_rotation = 0.0_f32;
+                let mut flight_previous = None;
+                let mut last_spin = 0.0_f32;
+                for tick in 0..1200 {
+                    let trick = tick < duration && (hold_on_landing || !touched);
+                    let bits = if trick {
+                        Input::HANDBRAKE | direction
+                    } else {
+                        0
+                    };
+                    sim.step([Input::from_bits(bits).unwrap()]);
+                    let state = sim.snapshot();
+                    let car = &state.cars[0];
+                    if !touched {
+                        let angles = [car.physics.pxy, car.physics.pzy, car.body.xz];
+                        if let Some(old) = flight_previous {
+                            last_spin = angles
+                                .into_iter()
+                                .zip(old)
+                                .map(|(a, b): (f32, f32)| {
+                                    ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs()
+                                })
+                                .sum::<f32>();
+                            flight_rotation += last_spin;
+                        }
+                        flight_previous = Some(angles);
+                    }
+                    if car.physics.wtouch && !touched {
+                        landings += 1;
+                        rotating_landings += u32::from(flight_rotation >= 180.0);
+                        actively_rotating += u32::from(last_spin > 0.5);
+                        largest_rotation = largest_rotation.max(flight_rotation);
+                        touched = true;
+                        contact = Some(tick);
+                    }
+                    if tick < 960 {
+                        continue;
+                    }
+                    let angles = [car.physics.pxy, car.physics.pzy, car.body.xz];
+                    if let Some(old) = previous {
+                        rotation += angles
+                            .into_iter()
+                            .zip(old)
+                            .map(|(a, b): (f32, f32)| {
+                                ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs()
+                            })
+                            .sum::<f32>();
+                    }
+                    previous = Some(angles);
+                    moving_wheels += u32::from(car.physics.scy.iter().any(|v| v.abs() > 3.0));
+                    partial += u32::from(!car.physics.mtouch);
+                }
+                destroyed += u32::from(sim.snapshot().cars[0].physics.is_destroyed());
+                finished += u32::from(sim.is_finished());
+                if rotation > 60.0 && moving_wheels > 120 {
+                    let state = sim.snapshot();
+                    let car = &state.cars[0];
+                    println!(
+                        "SPIN_LANDING dir={direction} duration={duration} hold={hold_on_landing} contact={contact:?} rotation={rotation:.1} moving={moving_wheels} partial={partial} pos={:?} angles={:?} wheels={:?}",
+                        [car.body.x, car.body.y, car.body.z],
+                        [car.physics.pxy, car.physics.pzy, car.body.xz],
+                        car.physics.scy
+                    );
+                }
+            }
+        }
+    }
+    println!(
+        "SPIN_SUMMARY landings={landings} rotated_180={rotating_landings} active_at_touch={actively_rotating} max_degrees={largest_rotation:.1} destroyed={destroyed} finished={finished}"
+    );
+}

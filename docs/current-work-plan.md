@@ -18,6 +18,8 @@ The ignored `report_persistent_landing_oscillation` searches 12 seeds each on fo
 
 The player has also observed AI cars stuck oscillating on Four Dimensional Vertigo. A 32-seed, six-bot pack survey included Mighty Eight and checked three-second near-ground rotation; the closest candidate moved in a broad circle on all four wheels. This did not reproduce the reported stuck bounce, and occasional contact or yaw changes must not be treated as proof of it.
 
+Spinning-touchdown follow-up: 80 real Stage 26 ramp launches varied roll, pitch, combined trick inputs, duration, and releasing versus holding through contact. All reached contact with rotation underway; none remained in sustained wheel motion and rotation during the last two seconds of the ten-second observation. None were destroyed or race-finished. This narrows the search but does not rule out other jump trajectories or contact states; run `report_spinning_touchdown` for the survey.
+
 Damage appearance: source-based wear phases and the settled wreck palette are covered, but Java also flashes, jitters, and breaks up planes during destruction. Our transition goes directly to a settled palette, and the overall look has not been qualified by side-by-side rendering.
 
 Half-pipe investigation: the previous Rust wall fix could catch an inner cap even
