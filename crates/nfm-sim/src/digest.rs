@@ -130,6 +130,11 @@ pub(crate) fn digest_dynamics(d: &mut Digest, m: &crate::legacy_physics::Vehicle
     for &flag in m.dominate.iter().chain(&m.caught) {
         d.flag(flag);
     }
+    d.u64(u64::try_from(m.face_wear.len()).unwrap_or(u64::MAX));
+    for wear in m.face_wear.iter() {
+        d.i32(wear.accumulated);
+        d.i32(wear.displayed);
+    }
 }
 
 fn digest_progress(d: &mut Digest, progress: &crate::race::Progress) {

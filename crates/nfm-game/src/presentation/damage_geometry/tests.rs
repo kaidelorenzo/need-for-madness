@@ -98,8 +98,9 @@ fn wasting_without_deformation_updates_colors_and_repair_discards_stale_wreck_wo
     let stale = Prepared {
         wreck: true,
         polygons: polygons.clone(),
+        wear: Arc::default(),
         meshes: ModelSurface::ALL.map(|surface| {
-            super::super::model_mesh::car_mesh_with_wreck(&polygons, None, surface, &polygons, true)
+            super::super::model_mesh::car_mesh_with_wreck(&polygons, None, surface, &[], true)
         }),
     };
     world
@@ -116,6 +117,34 @@ fn wasting_without_deformation_updates_colors_and_repair_discards_stale_wreck_wo
         original,
         "repair restores paint despite pending wreck work"
     );
+}
+
+#[test]
+fn impact_wear_updates_paint_without_requiring_vertex_movement() {
+    let mut world = fixture();
+    let original = colors(&mut world);
+    let count = world.resource::<crate::race::Race>().current.cars[0]
+        .body
+        .polygons
+        .len();
+    {
+        let mut race = world.resource_mut::<crate::race::Race>();
+        race.current.cars[0].physics.face_wear = vec![
+            nfm_sim::legacy_physics::FaceWear {
+                accumulated: 90,
+                displayed: 80,
+            };
+            count
+        ]
+        .into();
+    }
+    settle(&mut world, false);
+    assert_ne!(colors(&mut world), original);
+    world.resource_mut::<crate::race::Race>().current.cars[0]
+        .physics
+        .face_wear = Arc::default();
+    settle(&mut world, false);
+    assert_eq!(colors(&mut world), original);
 }
 
 #[test]

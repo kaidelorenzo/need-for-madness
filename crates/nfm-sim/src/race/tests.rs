@@ -202,6 +202,14 @@ fn repair_restores_geometry_and_damage_preserving_power_and_respecting_limits() 
     car(&mut simulation, 0, |body, dynamics, progress| {
         Arc::make_mut(&mut body.polygons)[0].vertices[0][0] += 50;
         dynamics.hitmag = 1000;
+        dynamics.face_wear = vec![
+            crate::legacy_physics::FaceWear {
+                accumulated: 45,
+                displayed: 31,
+            };
+            body.polygons.len()
+        ]
+        .into();
         progress.last_collision = Some(CollisionCredit {
             player: PlayerId(0),
             frame: 0,
@@ -215,6 +223,7 @@ fn repair_restores_geometry_and_damage_preserving_power_and_respecting_limits() 
     let snapshot = simulation.snapshot();
     let driver = &snapshot.cars[0];
     assert_eq!(driver.physics.hitmag, 0);
+    assert!(driver.physics.face_wear.is_empty());
     assert!(driver.progress.last_collision.is_none());
     assert!(driver.progress.wasted_by.is_none());
     assert_eq!(driver.physics.squash, 0);

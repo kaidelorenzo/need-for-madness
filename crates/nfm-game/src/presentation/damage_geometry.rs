@@ -10,6 +10,7 @@ use std::sync::Arc;
 pub(super) struct Prepared {
     wreck: bool,
     polygons: Arc<[Polygon]>,
+    wear: Arc<Vec<nfm_sim::legacy_physics::FaceWear>>,
     meshes: [Mesh; ModelSurface::COUNT],
 }
 
@@ -38,7 +39,10 @@ pub(super) fn update(
             &car.body.polygons,
             definition.cars()[usize::from(car.id.0)].model().polygons(),
         );
-        if prepared.wreck == wreck && (!repaired || prepared.polygons == car.body.polygons) {
+        if prepared.wreck == wreck
+            && (!repaired
+                || prepared.polygons == car.body.polygons && prepared.wear == car.physics.face_wear)
+        {
             let handles = cache.surface_materials(materials, wreck);
             for (surface, replacement) in ModelSurface::ALL.into_iter().zip(prepared.meshes) {
                 let Some(handle) = &model.meshes[surface as usize] else {
@@ -62,36 +66,37 @@ pub(super) fn update(
                 }
             }
             model.polygons = prepared.polygons;
+            model.wear = prepared.wear;
             model.wreck = prepared.wreck;
         }
     }
     if model.pending.is_some()
-        || (model.wreck == wreck && Arc::ptr_eq(&model.polygons, &car.body.polygons))
+        || (model.wreck == wreck
+            && model.wear == car.physics.face_wear
+            && Arc::ptr_eq(&model.polygons, &car.body.polygons))
     {
         return;
     }
-    if model.wreck == wreck && model.polygons == car.body.polygons {
+    if model.wreck == wreck
+        && model.wear == car.physics.face_wear
+        && model.polygons == car.body.polygons
+    {
         model.polygons = car.body.polygons.clone();
         return;
     }
     let polygons = car.body.polygons.clone();
-    let original = definition.cars()[usize::from(car.id.0)].clone();
+    let wear = car.physics.face_wear.clone();
     let paint = definition.paint(car.id);
     // At most one job per visual car. Further damage coalesces to the newest
     // geometry after this job finishes; no simulation input is ever coalesced.
     model.pending = Some(AsyncComputeTaskPool::get().spawn(async move {
         let meshes = ModelSurface::ALL.map(|surface| {
-            super::model_mesh::car_mesh_with_wreck(
-                &polygons,
-                Some(paint),
-                surface,
-                original.model().polygons(),
-                wreck,
-            )
+            super::model_mesh::car_mesh_with_wreck(&polygons, Some(paint), surface, &wear, wreck)
         });
         Prepared {
             wreck,
             polygons,
+            wear,
             meshes,
         }
     }));

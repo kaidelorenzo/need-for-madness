@@ -1,24 +1,28 @@
 # Current playtest follow-up
 
-- [ ] Investigate AI slowing at the start of 4 Dimensional Vertigo; trace the decision and control before changing it.
+- [x] Investigate AI slowing at the start of 4 Dimensional Vertigo; retain a newly verified approach when another policy changes its first input.
 - [ ] Reproduce persistent near-ground alternating-wheel bouncing and spinning; compare source-rate and high-rate behavior before selecting a fix.
-- [ ] Reproduce and investigate the center collision in the paired half-pipe, including AI obstacle perception and Java behavior.
+- [x] Investigate the center collision in the paired half-pipe, including AI obstacle perception and Java behavior; test the supported join and exposed walls.
 - [x] Label single-player restart directly and verify multiplayer wording.
 - [x] Enlarge the navigation arrow and distinguish forward from backward bearings; verify its rendered silhouette.
-- [ ] Investigate white areas on normal ramps on Dr Monsta’s first NFM 2 stage against Java.
-- [ ] Compare car damage paint and appearance against Java and improve any confirmed discrepancies.
+- [x] Apply the original stage color snap to ordinary track faces, including Dr Monsta’s ramps.
+- [x] Track source damage-paint phases and compare them against Java-generated damage fixtures.
 
-Four Dimensional Vertigo opening trace: at 120 Hz several race-goal cars brake near one second; investigate traffic following and lane choices before changing policy.
+Four Dimensional Vertigo opening trace: at 120 Hz several race-goal cars brake near one second. The obstacle policy detects the side of the first small ramp; removing it reduces braking but produces damage in some cars, so the policy cannot simply be disabled. When another driving policy changes a qualified plan's first input, the planning loop now forecasts that actual input and retains the checked prefix only if the original obstacle is cleared. The fast loop still invalidates it for changed motion or traffic. A focused real-track opening test and a passable-ramp/solid-wall pair cover the distinction; see the ignored `report_vertigo_policy_comparison` for comparative measurements.
 
-Neutral flat-ground ten-second landing sweep: 15 Tornado Shark poses at 21 and 120 Hz all settled; this does not reproduce the reported alternating-wheel motion on tracks.
+Neutral flat-ground ten-second landing sweep: 15 Tornado Shark poses at 21 and 120 Hz all settled. A further 120 Hz survey held throttle, steering, or handbrake after landings at multiple speeds and with differing wheel velocities; none reproduced sustained rotation. The report was an actual jump followed by teetering on normal ground until another impact, so these synthetic cases do not rule it out.
 
-Half-pipe investigation: the AI wall query detects an inner cap on crossing the join,
-while a cap-free control is clear. A new 42-update Java fixture starting along the
-seam has identical motion and damage with and without the internal caps. The Rust
-120 Hz counterfactual first differs when a reconstructed wheel crosses an inner face;
-its pose differs from the Java trajectory, so the correct response in that exact
-configuration still needs qualification before changing wall eligibility. Diagnostics: `report_halfpipe_ai_wall_queries` and
-`report_driving_along_halfpipe_seam` with the `legacy-oracle` feature.
+Half-pipe investigation: the previous Rust wall fix could catch an inner cap even
+when a wheel was supported by the adjoining continuous surface. The correction
+recognizes the actual shared support geometry; exposed wall faces still collide.
+AI wall queries and wheel sweeps use the same distinction. A Java fixture, a
+cap/no-cap comparison at 21 and 120 Hz, and complete-state rollback cover the join.
+Diagnostics: `report_halfpipe_ai_wall_queries` and `report_driving_along_halfpipe_seam`.
+
+Damage paint now follows per-face source impact wear instead of inferring it from
+vertex displacement. A 36-event Java fixture checks the wear sequence, including
+the delayed paint update after squash. Stage snap is applied in source byte-color
+space before lighting. These visual changes still need play testing.
 
 # Checkpoint recovery from either direction (driver v60)
 

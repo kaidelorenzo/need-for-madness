@@ -475,3 +475,160 @@ fn report_long_landing_motion() {
         }
     }
 }
+
+#[test]
+#[ignore = "search moving and sideways landings for repeated near-ground oscillation"]
+fn report_moving_landing_oscillation() {
+    let base = RaceDefinition::new(
+        Track {
+            trackers: Vec::new(),
+            ..Track::default()
+        },
+        vec![CarDefinition::tornado()],
+        0,
+    )
+    .unwrap();
+    let mut reported = 0;
+    for (name, roll, pitch) in POSES {
+        for speed in [0.0_f32, 120.0, 240.0] {
+            for slip in [0.0_f32, 60.0] {
+                let mut start = before_contact(&base, roll, pitch);
+                start.cars[0].physics.speed = speed;
+                start.cars[0].physics.scz.fill(speed);
+                start.cars[0].physics.scx.fill(slip);
+                for (hz, source) in [(21, true), (21, false), (120, false)] {
+                    let def = base.clone().with_tick_hz(hz).unwrap();
+                    let mut sim = Simulation::from_definition(&def);
+                    sim.restore(&start);
+                    let mut vertical = 0.0_f32;
+                    let mut rotation = 0.0_f32;
+                    let mut previous = None;
+                    let mut position = None;
+                    for tick in 0..hz * 10 {
+                        if source {
+                            sim.step_legacy_reference([Input::NEUTRAL]);
+                        } else {
+                            sim.step([Input::NEUTRAL]);
+                        }
+                        if tick < hz * 5 {
+                            continue;
+                        }
+                        let state = sim.snapshot();
+                        let c = &state.cars[0];
+                        vertical = vertical.max(
+                            c.physics
+                                .scy
+                                .iter()
+                                .copied()
+                                .map(f32::abs)
+                                .fold(0.0, f32::max),
+                        );
+                        let angle = [c.physics.pxy, c.physics.pzy];
+                        if let Some(old) = previous {
+                            rotation += angle
+                                .into_iter()
+                                .zip(old)
+                                .map(|(a, b): (f32, f32)| {
+                                    ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs()
+                                })
+                                .sum::<f32>();
+                        }
+                        previous = Some(angle);
+                        position.get_or_insert([c.body.x, c.body.y, c.body.z]);
+                    }
+                    let end = sim.snapshot();
+                    let c = &end.cars[0];
+                    let initial = position.unwrap();
+                    let distance = (c.body.x - initial[0]).hypot(c.body.z - initial[2]);
+                    if vertical > 7.0 || rotation > 20.0 {
+                        reported += 1;
+                        println!(
+                            "OSCILLATE pose={name} speed={speed} slip={slip} hz={hz} source={source} vertical={vertical:.2} rotation={rotation:.2} distance={distance:.2} y={:.2}",
+                            c.body.y
+                        );
+                    }
+                }
+            }
+        }
+    }
+    println!("OSCILLATE cases_reported={reported}");
+}
+
+#[test]
+#[ignore = "survey sustained driving inputs after uneven landings"]
+fn report_driven_landing_oscillation() {
+    let base = RaceDefinition::new(
+        Track {
+            trackers: Vec::new(),
+            ..Track::default()
+        },
+        vec![CarDefinition::tornado()],
+        0,
+    )
+    .unwrap()
+    .with_tick_hz(120)
+    .unwrap();
+    for (name, roll, pitch) in POSES {
+        for speed in [60.0_f32, 120.0, 240.0] {
+            for (bits, twist) in [
+                Input::UP,
+                Input::UP | Input::LEFT,
+                Input::UP | Input::RIGHT,
+                Input::UP | Input::HANDBRAKE,
+            ]
+            .into_iter()
+            .flat_map(|bits| [0.0_f32, 30.0, -30.0].map(|twist| (bits, twist)))
+            {
+                let mut start = before_contact(&base, roll, pitch);
+                start.cars[0].physics.speed = speed;
+                start.cars[0].physics.scz.fill(speed);
+                for (wheel, velocity) in start.cars[0].physics.scy.iter_mut().enumerate() {
+                    *velocity += if wheel < 2 { twist } else { -twist };
+                }
+                let mut sim = Simulation::from_definition(&base);
+                sim.restore(&start);
+                let input = Input::from_bits(bits).unwrap();
+                let mut rotation = 0.0_f32;
+                let mut vertical = 0.0_f32;
+                let mut previous = None;
+                for tick in 0..1200 {
+                    sim.step([input]);
+                    if tick < 600 {
+                        continue;
+                    }
+                    let state = sim.snapshot();
+                    let c = &state.cars[0];
+                    vertical = vertical.max(
+                        c.physics
+                            .scy
+                            .iter()
+                            .copied()
+                            .map(f32::abs)
+                            .fold(0.0, f32::max),
+                    );
+                    let angle = [c.physics.pxy, c.physics.pzy];
+                    if let Some(old) = previous {
+                        rotation += angle
+                            .into_iter()
+                            .zip(old)
+                            .map(|(a, b): (f32, f32)| {
+                                ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs()
+                            })
+                            .sum::<f32>();
+                    }
+                    previous = Some(angle);
+                }
+                if rotation > 20.0 {
+                    let end = sim.snapshot();
+                    let car = &end.cars[0];
+                    println!(
+                        "DRIVEN_OSCILLATION pose={name} speed={speed} bits={bits} twist={twist} rotation={rotation:.2} vertical={vertical:.2} position={:?} angles={:?} wheel_y={:?}",
+                        [car.body.x, car.body.y, car.body.z],
+                        [car.physics.pxy, car.physics.pzy],
+                        car.physics.scy
+                    );
+                }
+            }
+        }
+    }
+}

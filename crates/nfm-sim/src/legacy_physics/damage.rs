@@ -17,6 +17,20 @@ use super::{
 };
 
 impl Mad {
+    // Mad applies the old bfase to the face color, then accumulates the last
+    // vertex's impact. Squashing accumulates without applying the palette.
+    fn record_wear(&mut self, index: usize, count: usize, magnitude: f32, apply: bool) {
+        if magnitude == 0.0 {
+            return;
+        }
+        let faces = std::sync::Arc::make_mut(&mut self.face_wear);
+        faces.resize(count, super::FaceWear::default());
+        let wear = &mut faces[index];
+        if apply {
+            wear.displayed = wear.accumulated;
+        }
+        wear.accumulated = wear.accumulated.wrapping_add(magnitude as i32);
+    }
     pub(super) fn reg_horizontal(
         &mut self,
         wheel: usize,
@@ -36,7 +50,12 @@ impl Mad {
         if force < -100.0 {
             force += 100.0;
         }
-        for polygon in std::sync::Arc::make_mut(&mut body.polygons) {
+        let count = body.polygons.len();
+        for (index, polygon) in std::sync::Arc::make_mut(&mut body.polygons)
+            .iter_mut()
+            .enumerate()
+        {
+            let mut last = 0.0;
             for vertex in &mut polygon.vertices {
                 if within(
                     body.geometry.keyx[wheel],
@@ -46,6 +65,7 @@ impl Mad {
                     cd.clrad,
                 ) {
                     let ctmag = force / 20.0 * rng.random();
+                    last = ctmag;
                     if z_axis {
                         vertex[2] += (ctmag * cos(body.xz) * cos(body.zy)) as i32;
                         vertex[0] += (ctmag * sin(body.xz) * cos(body.xy)) as i32;
@@ -55,6 +75,9 @@ impl Mad {
                     }
                     self.hitmag += ctmag.abs() as i32;
                 }
+            }
+            if colored_face(polygon) {
+                self.record_wear(index, count, last.abs(), true);
             }
         }
     }
@@ -81,7 +104,12 @@ impl Mad {
             self.tire_impact_events = self.tire_impact_events.wrapping_add(1);
         }
         if n5 * n4 == 0 || self.mtouch {
-            for polygon in std::sync::Arc::make_mut(&mut body.polygons) {
+            let count = body.polygons.len();
+            for (index, polygon) in std::sync::Arc::make_mut(&mut body.polygons)
+                .iter_mut()
+                .enumerate()
+            {
+                let mut last = 0.0;
                 for vertex in &mut polygon.vertices {
                     if within(
                         body.geometry.keyx[wheel],
@@ -91,10 +119,14 @@ impl Mad {
                         cd.clrad,
                     ) {
                         let ctmag = force / 20.0 * rng.random();
+                        last = ctmag;
                         vertex[2] += (ctmag * sin(pitch)) as i32;
                         vertex[0] -= (ctmag * sin(roll)) as i32;
                         self.hitmag += ctmag.abs() as i32;
                     }
+                }
+                if colored_face(polygon) {
+                    self.record_wear(index, count, last, true);
                 }
             }
         }
@@ -102,9 +134,15 @@ impl Mad {
             if self.nbsq > 0 {
                 let mut n8 = 0;
                 let mut n9 = 1;
-                for polygon in std::sync::Arc::make_mut(&mut body.polygons) {
+                let count = body.polygons.len();
+                for (index, polygon) in std::sync::Arc::make_mut(&mut body.polygons)
+                    .iter_mut()
+                    .enumerate()
+                {
+                    let mut last = 0.0;
                     for vertex in &mut polygon.vertices {
                         let ctmag = force / 15.0 * rng.random();
+                        last = ctmag;
                         if ((vertex[1] - cd.flipy - self.squash).abs() < cd.msquash * 3
                             || vertex[1] < cd.flipy + self.squash)
                             && self.squash < cd.msquash
@@ -115,6 +153,9 @@ impl Mad {
                             self.hitmag += ctmag.abs() as i32;
                         }
                     }
+                    if colored_face(polygon) {
+                        self.record_wear(index, count, last, false);
+                    }
                 }
                 self.squash += n8 / n9;
                 self.nbsq = 0;
@@ -123,6 +164,10 @@ impl Mad {
             }
         }
     }
+}
+fn colored_face(polygon: &crate::model::Polygon) -> bool {
+    polygon.material != crate::model::PolygonMaterial::Glass
+        && (polygon.color[0] != polygon.color[1] || polygon.color[1] != polygon.color[2])
 }
 fn normalize(angle: f32) -> f32 {
     let n = angle.rem_euclid(360.0);
@@ -196,6 +241,9 @@ mod tests {
             ]
             .into(),
         };
+        let wear_rows: Vec<_> = include_str!("../../tests/fixtures/damage_wear.csv")
+            .lines()
+            .collect();
         for (step, line) in include_str!("../../tests/fixtures/damage.csv")
             .lines()
             .enumerate()
@@ -230,6 +278,15 @@ mod tests {
                 .map(|s| s.parse::<i32>().unwrap())
                 .collect::<Vec<_>>();
             assert_eq!(actual, expected, "geometry at step {step}");
+            let wear: Vec<i32> = wear_rows[step]
+                .split(',')
+                .map(|v| v.parse().unwrap())
+                .collect();
+            assert_eq!(wear[0], i32::try_from(step).unwrap());
+            let actual: Vec<_> = (0..body.polygons.len())
+                .map(|i| mad.face_wear.get(i).map_or(0, |face| face.accumulated))
+                .collect();
+            assert_eq!(actual, wear[1..], "paint wear at step {step}");
         }
     }
 }
@@ -238,6 +295,26 @@ mod tests {
 mod tire_tests {
     use super::*;
     use crate::{definition::RaceDefinition, race::Simulation, roster::PlayerCount};
+
+    #[test]
+    fn paint_applies_pre_impact_wear_and_squash_defers_the_palette_update() {
+        let mut car = Mad::default();
+        car.record_wear(0, 1, 25.0, true);
+        assert_eq!(
+            (car.face_wear[0].accumulated, car.face_wear[0].displayed),
+            (25, 0)
+        );
+        car.record_wear(0, 1, 4.0, false);
+        assert_eq!(
+            (car.face_wear[0].accumulated, car.face_wear[0].displayed),
+            (29, 0)
+        );
+        car.record_wear(0, 1, 1.0, true);
+        assert_eq!(
+            (car.face_wear[0].accumulated, car.face_wear[0].displayed),
+            (30, 29)
+        );
+    }
 
     #[test]
     fn source_upright_impact_cue_does_not_require_body_damage() {

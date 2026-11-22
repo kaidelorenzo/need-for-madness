@@ -216,6 +216,7 @@ pub(super) struct CarSurface;
 pub(super) struct VisualModel {
     wreck: bool,
     polygons: std::sync::Arc<[nfm_sim::model::Polygon]>,
+    wear: std::sync::Arc<Vec<nfm_sim::legacy_physics::FaceWear>>,
     meshes: [Option<Handle<Mesh>>; ModelSurface::COUNT],
     pending: Option<bevy::tasks::Task<damage_geometry::Prepared>>,
 }
@@ -594,12 +595,8 @@ pub(super) fn spawn_car(
         rim,
     } = assets.materials(materials, rims);
     let polygons = snapshot.body.polygons.clone();
-    let surface_meshes = car_surface_meshes(
-        meshes,
-        &polygons,
-        Some(paint),
-        definition.model().polygons(),
-    );
+    let surface_meshes =
+        car_surface_meshes(meshes, &polygons, Some(paint), &snapshot.physics.face_wear);
     commands
         .spawn((
             CarVisual(snapshot.id),
@@ -607,6 +604,7 @@ pub(super) fn spawn_car(
             VisualModel {
                 wreck: false,
                 polygons,
+                wear: snapshot.physics.face_wear.clone(),
                 meshes: surface_meshes.clone(),
                 pending: None,
             },
@@ -684,11 +682,10 @@ fn car_surface_meshes(
     meshes: &mut Assets<Mesh>,
     polygons: &[nfm_sim::model::Polygon],
     paint: Option<CarPaint>,
-    original: &[nfm_sim::model::Polygon],
+    wear: &[nfm_sim::legacy_physics::FaceWear],
 ) -> [Option<Handle<Mesh>>; ModelSurface::COUNT] {
     ModelSurface::ALL.map(|surface| {
-        has_surface(polygons, surface)
-            .then(|| meshes.add(car_mesh(polygons, paint, surface, original)))
+        has_surface(polygons, surface).then(|| meshes.add(car_mesh(polygons, paint, surface, wear)))
     })
 }
 

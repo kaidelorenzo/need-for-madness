@@ -165,7 +165,7 @@ fn tall_ramp_paint_renders_above_but_not_below_the_surface() {
     let surfaces = prepare_layers(
         model.polygons(),
         &layers,
-        [0; 3],
+        StageColors::default(),
         is_top_road_art,
         &mut add,
         false,

@@ -294,7 +294,29 @@ pub(super) fn control(
                 memory.checked = Some(CheckedControl { goal, commands });
                 return control;
             }
-            Ok(_) => super::diagnostics::decision(ctx, "ground_prefix", "initial_input_changed"),
+            Ok(_) => {
+                // Traffic or another policy may change the initial input after
+                // terrain qualification. Recheck that actual command rather
+                // than discarding the whole route proof until the next plan.
+                let retry = config.policies.iter().find_map(|policy| match policy {
+                    super::config::DrivingPolicy::Obstacles(obstacles) => {
+                        planning::obstacles::requalify(ctx, config, obstacles, &plan, baseline)
+                    }
+                    _ => None,
+                });
+                if let Some(mut retry) = retry
+                    && retry.next(ctx) == Ok(baseline)
+                {
+                    memory.predicted = None;
+                    memory.checked = Some(CheckedControl {
+                        goal,
+                        commands: retry,
+                    });
+                    super::diagnostics::decision(ctx, "ground_prefix", "requalified");
+                    return baseline;
+                }
+                super::diagnostics::decision(ctx, "ground_prefix", "initial_input_changed");
+            }
             Err(reason) => super::diagnostics::decision(ctx, "ground_prefix", reason.reason()),
         }
     }

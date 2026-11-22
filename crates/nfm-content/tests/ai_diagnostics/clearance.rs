@@ -231,8 +231,8 @@ fn checked_ground_commands_do_not_repeat_contact_forecasts() {
     }
     for (&key, &(calls, steps)) in &counts.ticks {
         assert!(
-            calls <= 2,
-            "at most the original approach and a detour at {key:?}"
+            calls <= 3,
+            "at most the original approach, a detour, and one changed-input recheck at {key:?}"
         );
         assert!(
             steps <= calls * 120,

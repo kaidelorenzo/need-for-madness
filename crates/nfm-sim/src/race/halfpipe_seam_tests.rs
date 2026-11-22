@@ -54,6 +54,65 @@ fn simulation(hz: u32, fixes: bool, with_inner_walls: bool) -> Simulation {
     sim
 }
 
+fn along_seam(hz: u32, with_inner_walls: bool) -> Simulation {
+    let mut sim = simulation(hz, true, with_inner_walls);
+    let entity = sim.entities[0];
+    {
+        let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
+        body.x = 980.0;
+        body.z = -700.0;
+        body.xz = 0.0;
+    }
+    {
+        let mut physics = sim.world.get_mut::<VehiclePhysics>(entity).unwrap();
+        physics.scx = [0.0; 4];
+        physics.scz = [120.0; 4];
+    }
+    sim
+}
+
+#[test]
+fn along_the_join_the_hidden_caps_do_not_impulse_a_supported_wheel() {
+    for hz in [21, 120] {
+        let mut full = along_seam(hz, true);
+        let mut control = along_seam(hz, false);
+        let mut replay = crate::rollback::SyncTest::new(along_seam(hz, true)).unwrap();
+        for tick in 0..hz * 2 {
+            let input = [Input::from_bits(Input::UP).unwrap()];
+            full.step(input);
+            control.step(input);
+            replay.step(input).unwrap();
+            let actual = full.snapshot();
+            let without_caps = control.snapshot();
+            assert_eq!(actual, replay.snapshot(), "{hz} Hz rollback at {tick}");
+            let a = &actual.cars[0];
+            let b = &without_caps.cars[0];
+            assert_eq!(
+                (
+                    [
+                        a.body.x, a.body.y, a.body.z, a.body.xz, a.body.xy, a.body.zy
+                    ],
+                    a.physics.scx,
+                    a.physics.scy,
+                    a.physics.scz,
+                    a.physics.hitmag
+                ),
+                (
+                    [
+                        b.body.x, b.body.y, b.body.z, b.body.xz, b.body.xy, b.body.zy
+                    ],
+                    b.physics.scx,
+                    b.physics.scy,
+                    b.physics.scz,
+                    b.physics.hitmag
+                ),
+                "{hz} Hz internal cap changed motion or damage at tick {tick}",
+            );
+        }
+        assert!(replay.state.rollbacks > 0);
+    }
+}
+
 #[test]
 fn original_halfpipe_trackers_match_the_independent_java_fixture() {
     let actual = track(true)
@@ -306,4 +365,25 @@ fn java_along_join_motion_does_not_depend_on_internal_caps() {
             "Java tick {tick}"
         );
     }
+}
+
+#[test]
+fn ai_can_plan_across_a_supported_join_but_still_sees_exposed_walls() {
+    use crate::ai::perception::TrackIndex;
+    let track = track(true);
+    let index = TrackIndex::new(&track);
+    let view = index.view(&track);
+    let start = [0.0, 84.0, 700.0];
+    let end = [1960.0, 84.0, 700.0];
+    assert!(view.wall_clearance(start, end, 100.0).is_none());
+    assert!(view.ground_route(start, end, 100.0).is_ok());
+    assert!(
+        view.wall_clearance([-2000.0, 84.0, 700.0], start, 100.0)
+            .is_some()
+    );
+    assert!(
+        view.wall_clearance([0.0, 84.0, -200.0], [1960.0, 84.0, -200.0], 100.0)
+            .is_some(),
+        "outside the neighbouring support the cap remains an obstacle"
+    );
 }

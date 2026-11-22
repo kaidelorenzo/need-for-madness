@@ -234,6 +234,7 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
         ),
         ("RandomRunner", None, "random"),
         ("DamageRunner", None, "damage"),
+        ("DamageRunner", Some("wear"), "damage_wear"),
         ("CollisionRunner", None, "collision"),
         ("TrigRunner", None, "trig"),
         ("CarStatsRunner", None, "car_stats"),

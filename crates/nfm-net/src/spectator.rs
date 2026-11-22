@@ -80,6 +80,8 @@ impl State {
                 a.id != b.id.0
                     || a.pose.iter().any(|v| !v.is_finite())
                     || a.vertices.len() != b.body.polygons.len()
+                    || (!a.physics.face_wear.is_empty()
+                        && a.physics.face_wear.len() != b.body.polygons.len())
                     || a.vertices
                         .iter()
                         .zip(b.body.polygons.iter())
@@ -129,6 +131,15 @@ mod tests {
         original.cars[1].progress.completed_laps = 2;
         let polygons = std::sync::Arc::make_mut(&mut original.cars[0].body.polygons);
         polygons[0].vertices[0][0] += 20;
+        let face_count = polygons.len();
+        original.cars[0].physics.face_wear = vec![
+            nfm_sim::legacy_physics::FaceWear {
+                accumulated: 42,
+                displayed: 27,
+            };
+            face_count
+        ]
+        .into();
         let bytes = State::capture(&original).encode().unwrap();
         assert!(State::apply(&bytes, &mut view).unwrap());
         assert_eq!(view.frame, 120);
@@ -144,6 +155,17 @@ mod tests {
         original.race.restart.round += 1;
         assert!(State::apply(&State::capture(&original).encode().unwrap(), &mut view).unwrap());
         assert_eq!(view.frame, 0);
+    }
+
+    #[test]
+    fn rejects_wear_for_the_wrong_number_of_faces_before_mutating_the_snapshot() {
+        let definition = RaceDefinition::practice(PlayerCount::new(1).unwrap());
+        let mut view = Simulation::from_definition(&definition).snapshot();
+        let before = view.digest();
+        let mut state = State::capture(&view);
+        state.cars[0].physics.face_wear = vec![nfm_sim::legacy_physics::FaceWear::default()].into();
+        assert!(State::apply(&state.encode().unwrap(), &mut view).is_err());
+        assert_eq!(view.digest(), before);
     }
 
     #[test]

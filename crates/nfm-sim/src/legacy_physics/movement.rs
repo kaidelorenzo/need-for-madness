@@ -79,6 +79,13 @@ pub struct Body {
     pub max_radius: i32,
 }
 
+/// Java's per-face impact accumulation and the phase last applied to its color.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FaceWear {
+    pub accumulated: i32,
+    pub displayed: i32,
+}
+
 /// The state is deliberately not split into a replacement rigid-body model.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Mad {
@@ -139,6 +146,8 @@ pub struct Mad {
     pub srfcnt: i32,
     pub surfer: bool,
     pub hitmag: i32,
+    /// Per-polygon paint history; independent of the deformed vertex positions.
+    pub face_wear: std::sync::Arc<Vec<FaceWear>>,
     pub squash: i32,
     pub nbsq: i32,
     pub dest: bool,
@@ -198,6 +207,7 @@ impl Default for Mad {
             srfcnt: 0,
             surfer: false,
             hitmag: 0,
+            face_wear: std::sync::Arc::default(),
             squash: 0,
             nbsq: 0,
             dest: false,
@@ -1028,6 +1038,11 @@ impl Mad {
                     && y[k] > (t.y - t.rady) as f32
                     && y[k] < (t.y + t.rady) as f32
                 {
+                    if step.java_bug_fixes()
+                        && adjoining_support_owns_wheel(t, &[x, y, z], k, trackers)
+                    {
+                        continue;
+                    }
                     if handled[k]
                         && solid_wall
                         // Global boundaries have no model seam to hand off.
@@ -1664,6 +1679,121 @@ fn same_support_plane(a: &Tracker, b: &Tracker) -> bool {
         && (a.zy == 0 || a.z == b.z)
 }
 
+/// An internal model cap can overlap the beginning of a matching support
+/// surface belonging to a neighbouring model. Give the supported wheel to
+/// that surface, even when the cap appears earlier in the tracker list.
+/// An exposed wall or a wheel outside the neighbouring support stays solid.
+fn adjoining_support_owns_wheel(
+    wall: &Tracker,
+    points: &[[f32; 4]; 3],
+    wheel: usize,
+    trackers: &[Tracker],
+) -> bool {
+    let point = [points[0][wheel], points[1][wheel], points[2][wheel]];
+    trackers
+        .iter()
+        .filter(|other| support_contains(other, point))
+        .any(|other| {
+            trackers.iter().any(|surface| {
+                support_seam_pair(wall, surface, other)
+                    && support_seam_height_and_span(wall, surface, point)
+            })
+        })
+}
+
+/// Both finite model surfaces meet exactly and the wall volume covers their
+/// common edge. Shared by the contact solver and AI's immutable navigation map.
+pub(crate) fn support_seam_pair(wall: &Tracker, surface: &Tracker, other: &Tracker) -> bool {
+    let Some(owner) = wall.source_object else {
+        return false;
+    };
+    if (wall.xy.abs() == 90 && wall.zy.abs() == 90)
+        || surface.source_object != Some(owner)
+        || other.source_object.is_none_or(|id| id == owner)
+        || surface.xy.abs() == 90
+        || surface.zy.abs() == 90
+        || (surface.xy == 0 && surface.zy == 0 && surface.y == 250)
+        || !same_support_plane(surface, other)
+    {
+        return false;
+    }
+    let (
+        center,
+        radius,
+        side,
+        side_radius,
+        tangent,
+        tangent_radius,
+        other_side,
+        other_radius,
+        other_tangent,
+        other_tangent_radius,
+    ) = if wall.xy.abs() == 90 {
+        (
+            wall.x,
+            wall.radx,
+            surface.x,
+            surface.radx,
+            surface.z,
+            surface.radz,
+            other.x,
+            other.radx,
+            other.z,
+            other.radz,
+        )
+    } else if wall.zy.abs() == 90 {
+        (
+            wall.z,
+            wall.radz,
+            surface.z,
+            surface.radz,
+            surface.x,
+            surface.radx,
+            other.z,
+            other.radz,
+            other.x,
+            other.radx,
+        )
+    } else {
+        return false;
+    };
+    let side_min = i64::from(side) - i64::from(side_radius);
+    let side_max = i64::from(side) + i64::from(side_radius);
+    let other_min = i64::from(other_side) - i64::from(other_radius);
+    let other_max = i64::from(other_side) + i64::from(other_radius);
+    let seam = if side_max == other_min {
+        side_max
+    } else if side_min == other_max {
+        side_min
+    } else {
+        return false;
+    };
+    (seam - i64::from(center)).abs() < i64::from(radius)
+        && (i64::from(tangent) - i64::from(other_tangent)).abs()
+            < i64::from(tangent_radius) + i64::from(other_tangent_radius)
+}
+
+pub(crate) fn support_contains(surface: &Tracker, point: [f32; 3]) -> bool {
+    surface.xy.abs() != 90
+        && surface.zy.abs() != 90
+        && (surface.xy != 0 || surface.zy != 0 || surface.y != 250)
+        && chassis::within_tracker(&point.map(|v| [v; 4]), 0, surface)
+}
+
+pub(crate) fn support_seam_height_and_span(
+    wall: &Tracker,
+    surface: &Tracker,
+    point: [f32; 3],
+) -> bool {
+    let (coordinate, center, radius) = if wall.xy.abs() == 90 {
+        (point[2], surface.z, surface.radz)
+    } else {
+        (point[0], surface.x, surface.radx)
+    };
+    (coordinate - center as f32).abs() < radius as f32
+        && (point[1] - surface.y as f32).abs() < surface.rady as f32
+}
+
 fn wall_override_allowed(
     current: &Tracker,
     surface: Option<&Tracker>,
@@ -1700,4 +1830,91 @@ fn first_containing_surface<'a>(
             && (t.xy != 0 || t.zy != 0 || t.y != 250)
             && chassis::within_tracker(points, wheel, t)
     })
+}
+
+#[cfg(test)]
+mod adjoining_support_tests {
+    use super::*;
+
+    fn tracker(
+        x: i32,
+        y: i32,
+        z: i32,
+        radx: i32,
+        rady: i32,
+        radz: i32,
+        xy: i32,
+        zy: i32,
+        owner: usize,
+    ) -> Tracker {
+        Tracker {
+            x,
+            y,
+            z,
+            radx,
+            rady,
+            radz,
+            xy,
+            zy,
+            skid: 0,
+            damage: 1,
+            notwall: false,
+            source_object: Some(owner),
+        }
+    }
+
+    #[test]
+    fn only_a_supported_wheel_on_a_continuous_adjoining_surface_owns_the_seam() {
+        let wall = tracker(875, 187, 235, 140, 70, 954, -90, 0, 0);
+        let first = tracker(0, 169, -529, 980, 140, 315, 0, -14, 0);
+        let second = tracker(1960, 169, -529, 980, 140, 315, 0, -14, 1);
+        let at_join = [[1014.0; 4], [162.0; 4], [-446.0; 4]];
+        assert!(adjoining_support_owns_wheel(
+            &wall,
+            &at_join,
+            0,
+            &[first.clone(), second.clone()]
+        ));
+        assert!(!adjoining_support_owns_wheel(
+            &wall,
+            &[[1014.0; 4], [-200.0; 4], [-446.0; 4]],
+            0,
+            &[first.clone(), second.clone()]
+        ));
+        assert!(!adjoining_support_owns_wheel(
+            &wall,
+            &at_join,
+            0,
+            std::slice::from_ref(&second)
+        ));
+        let mut gap = second.clone();
+        gap.x += 1;
+        assert!(!adjoining_support_owns_wheel(
+            &wall,
+            &at_join,
+            0,
+            &[first.clone(), gap]
+        ));
+        let mut different_slope = second;
+        different_slope.zy = -13;
+        assert!(!adjoining_support_owns_wheel(
+            &wall,
+            &at_join,
+            0,
+            &[first, different_slope]
+        ));
+
+        // The same source geometry rotated into the other horizontal axis has
+        // the same ownership, without a track-specific orientation exception.
+        let wall_z = tracker(235, 187, 875, 954, 70, 140, 0, -90, 0);
+        let first_z = tracker(-529, 169, 0, 315, 140, 980, -14, 0, 0);
+        let second_z = tracker(-529, 169, 1960, 315, 140, 980, -14, 0, 1);
+        let rotated = [[-446.0; 4], [162.0; 4], [1014.0; 4]];
+        assert!(adjoining_support_owns_wheel(
+            &wall_z,
+            &rotated,
+            0,
+            &[first_z, second_z]
+        ));
+    }
 }

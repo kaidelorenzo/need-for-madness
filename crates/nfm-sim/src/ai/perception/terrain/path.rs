@@ -1,7 +1,9 @@
 //! A bounded visibility graph around blocking solid colliders.
 //! Discover adjoining blockers from failed visibility edges, without route timers.
 //! Edges are directed: the source walls have different front/back behavior.
-use super::{NavigationMap, Track, wall_clearance_in};
+#[cfg(test)]
+use super::wall_clearance_in;
+use super::{NavigationMap, Track, wall_clearance_filtered};
 use petgraph::{
     algo::astar,
     graph::DiGraph,
@@ -141,7 +143,11 @@ impl<'a> GroundRoutes<'a> {
         *self
             .edges
             .entry((start.map(f32::to_bits), end.map(f32::to_bits)))
-            .or_insert_with(|| wall_clearance_in(walls, start, end, self.margin))
+            .or_insert_with(|| {
+                wall_clearance_filtered(walls, start, end, self.margin, |wall, point| {
+                    self.navigation.seam_hides_wall(self.track, wall, point)
+                })
+            })
     }
 }
 impl Drop for GroundRoutes<'_> {

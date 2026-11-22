@@ -123,10 +123,29 @@ fn is_top_road_art(polygon: &nfm_sim::model::Polygon) -> bool {
         && super::polygon_normal(polygon).is_some_and(|normal| normal.y.abs() > 0.01)
 }
 
+/// Plane's constructor applies stage snap in sRGB byte space, then truncates.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "Java truncates after clamping each byte channel"
+)]
+fn stage_color(color: [u8; 3], snap: [i16; 3]) -> [u8; 3] {
+    std::array::from_fn(|i| {
+        let value = f32::from(color[i]);
+        (value + value * (f32::from(snap[i]) / 100.0)).clamp(0.0, 255.0) as u8
+    })
+}
+
+#[derive(Clone, Copy, Default)]
+struct StageColors {
+    shadow: [u8; 3],
+    snap: [i16; 3],
+}
+
 fn prepare_layers(
     polygons: &[nfm_sim::model::Polygon],
     layers: &[u16],
-    shadow_color: [u8; 3],
+    colors: StageColors,
     include: impl Fn(&nfm_sim::model::Polygon) -> bool,
     add: &mut impl FnMut(Mesh) -> usize,
     night: bool,
@@ -149,6 +168,11 @@ fn prepare_layers(
         for indices in super::triangulate_polygon(polygon) {
             let triangle = nfm_sim::model::Polygon {
                 vertices: indices.into_iter().map(|i| polygon.vertices[i]).collect(),
+                color: if polygon.material == nfm_sim::model::PolygonMaterial::Opaque {
+                    stage_color(polygon.color, colors.snap)
+                } else {
+                    polygon.color
+                },
                 ..polygon.clone()
             };
             groups
@@ -163,7 +187,7 @@ fn prepare_layers(
             let mut mesh = stage_polygon_mesh_selected(
                 &polygons,
                 None,
-                shadow_color,
+                colors.shadow,
                 top_art.then_some(Vec3::Y),
                 |_| true,
             );
@@ -295,7 +319,7 @@ fn spawn_ground(
 fn prepare_surfaces(
     model: &nfm_sim::model::Model,
     relief: bool,
-    ground_shadow_color: [u8; 3],
+    colors: StageColors,
     night: bool,
     add: &mut impl FnMut(Mesh) -> usize,
 ) -> Vec<SurfaceGeometry> {
@@ -304,7 +328,7 @@ fn prepare_surfaces(
     let mut surfaces = prepare_layers(
         polygons,
         &local_layers,
-        ground_shadow_color,
+        colors,
         |polygon| {
             !relief
                 && polygon.material != nfm_sim::model::PolygonMaterial::Glass
@@ -323,7 +347,7 @@ fn prepare_surfaces(
             mesh: add(track_surface_mesh(
                 polygons,
                 ModelSurface::Glass,
-                ground_shadow_color,
+                colors.shadow,
             )),
             surface: ModelSurface::Glass as usize,
             layer: 0,
@@ -335,7 +359,7 @@ fn prepare_surfaces(
 }
 
 impl TrackGeometry {
-    #[expect(
+    #[allow(
         clippy::too_many_lines,
         reason = "Stage assembly shares the source cache and relief builder through one object pass"
     )]
@@ -349,6 +373,10 @@ impl TrackGeometry {
         };
         let mut cache = std::collections::HashMap::new();
         let ground_shadow_color = stage_ground_shadow_color(track);
+        let colors = StageColors {
+            shadow: ground_shadow_color,
+            snap: track.scenery.color_snap,
+        };
         let night = track.atmosphere.lights_on;
         let artwork = track
             .objects
@@ -365,13 +393,7 @@ impl TrackGeometry {
             let surface_meshes = cache
                 .entry(key)
                 .or_insert_with(|| {
-                    prepare_surfaces(
-                        &object.model,
-                        plane.is_some(),
-                        ground_shadow_color,
-                        night,
-                        &mut add,
-                    )
+                    prepare_surfaces(&object.model, plane.is_some(), colors, night, &mut add)
                 })
                 .clone();
             // All static opaque/emissive artwork uses render depth, including
@@ -385,7 +407,7 @@ impl TrackGeometry {
             let mut ground_mesh = prepare_layers(
                 object.model.polygons(),
                 &ground_layers[object_index],
-                ground_shadow_color,
+                colors,
                 |polygon| plane.is_some() || is_stage_ground_polygon(polygon),
                 &mut ground_add,
                 night,
@@ -577,6 +599,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stage_snap_tints_authored_ramp_faces_before_lighting() {
+        use bevy::mesh::VertexAttributeValues;
+        assert_eq!(stage_color([117, 117, 117], [20, -20, -40]), [140, 93, 70]);
+        let model = nfm_sim::model::Model::parse_object(include_str!(
+            "../../../../assets/models/ramp30.rad"
+        ))
+        .unwrap();
+        let face = model
+            .polygons()
+            .iter()
+            .find(|p| p.color == [210, 210, 210])
+            .unwrap();
+        let mut meshes = Vec::new();
+        let surfaces = prepare_layers(
+            std::slice::from_ref(face),
+            &[0],
+            StageColors {
+                shadow: [0; 3],
+                snap: [20, -20, -40],
+            },
+            |_| true,
+            &mut |mesh| {
+                let index = meshes.len();
+                meshes.push(mesh);
+                index
+            },
+            false,
+            |_| false,
+        );
+        let Some(VertexAttributeValues::Float32x4(colors)) =
+            meshes[surfaces[0].mesh].attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            panic!("vertex colors")
+        };
+        let expected = Color::srgb_u8(252, 168, 126).to_linear().to_f32_array();
+        assert!(colors.iter().all(|color| {
+            color
+                .iter()
+                .zip(expected)
+                .all(|(a, b)| (a - b).abs() < f32::EPSILON)
+        }));
+    }
+
+    #[test]
     fn warped_rough_road_faces_route_their_flat_triangles_as_ground() {
         let model = nfm_sim::model::Model::parse_object(include_str!(
             "../../../../assets/models/bumproad.rad"
@@ -588,7 +654,7 @@ mod tests {
         let surfaces = prepare_layers(
             std::slice::from_ref(face),
             &[2],
-            [0; 3],
+            StageColors::default(),
             |_| true,
             &mut |mesh| {
                 let index = meshes.len();
@@ -626,7 +692,7 @@ mod tests {
             let surfaces = prepare_layers(
                 model.polygons(),
                 &layers,
-                [0; 3],
+                StageColors::default(),
                 is_top_road_art,
                 &mut add,
                 false,

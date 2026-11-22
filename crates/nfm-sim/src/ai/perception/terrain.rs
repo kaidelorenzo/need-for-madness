@@ -256,13 +256,20 @@ impl WallHit {
     /// unrelated part of the horizon must not discard a still-needed detour.
     pub(crate) fn blocks_from(
         self,
-        track: &Track,
+        view: super::TrackView<'_>,
         origin: [f32; 3],
         end: [f32; 3],
         margin: f32,
     ) -> bool {
-        track.trackers.get(self.tracker).is_none_or(|wall| {
-            wall_clearance_in(std::iter::once((self.tracker, wall)), origin, end, margin).is_some()
+        view.track.trackers.get(self.tracker).is_none_or(|wall| {
+            wall_clearance_filtered(
+                std::iter::once((self.tracker, wall)),
+                origin,
+                end,
+                margin,
+                |i, point| view.navigation().seam_hides_wall(view.track, i, point),
+            )
+            .is_some()
         })
     }
 }
@@ -303,11 +310,24 @@ pub(super) fn wall_clearance(
     wall_clearance_in(track.trackers.iter().enumerate(), origin, end, margin)
 }
 
+#[cfg(test)]
 pub(super) fn wall_clearance_in<'a>(
     walls: impl Iterator<Item = (usize, &'a crate::legacy_physics::Tracker)>,
     origin: [f32; 3],
     end: [f32; 3],
     margin: f32,
+) -> Option<WallHit> {
+    wall_clearance_filtered(walls, origin, end, margin, |_, _| false)
+}
+
+/// Keep the common directed-wall query while allowing immutable track facts
+/// to reject a cap hidden by a continuous, currently occupied support seam.
+pub(super) fn wall_clearance_filtered<'a>(
+    walls: impl Iterator<Item = (usize, &'a crate::legacy_physics::Tracker)>,
+    origin: [f32; 3],
+    end: [f32; 3],
+    margin: f32,
+    hidden: impl Fn(usize, [f32; 3]) -> bool,
 ) -> Option<WallHit> {
     let delta =
         std::array::from_fn::<_, 3, _>(|axis| f64::from(end[axis]) - f64::from(origin[axis]));
@@ -328,6 +348,11 @@ pub(super) fn wall_clearance_in<'a>(
                     f64::from(wall.radz) + f64::from(margin),
                 ],
             )?;
+            let point =
+                std::array::from_fn(|i| (f64::from(origin[i]) + delta[i] * fraction) as f32);
+            if hidden(index, point) {
+                return None;
+            }
             Some(WallHit {
                 tracker: index,
                 distance: (fraction * length) as f32,

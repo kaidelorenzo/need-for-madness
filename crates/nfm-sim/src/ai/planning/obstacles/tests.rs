@@ -218,6 +218,7 @@ fn a_pinched_start_can_use_physical_clearance_when_preferred_space_has_no_exit()
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // Keep both rates and all three physical counterexamples together.
 fn a_rising_drive_can_clear_a_low_wall_but_not_a_real_barrier() {
     for hz in [21, 120] {
         for (ramp, tall, clear) in [
@@ -273,6 +274,22 @@ fn a_rising_drive_can_clear_a_low_wall_but_not_a_real_barrier() {
                 ),
                 clear
             );
+            let predictive = Driving {
+                prediction: Some(crate::ai::config::Lookahead::default()),
+                ..driving.clone()
+            };
+            assert_eq!(
+                requalify(
+                    &ctx,
+                    &predictive,
+                    &obstacle,
+                    &plan,
+                    Input::from_bits(Input::UP).unwrap(),
+                )
+                .is_some(),
+                clear,
+                "rechecking the actual first input must still reject the barrier: ramp={ramp} tall={tall} hz={hz}"
+            );
             let mut blocked = false;
             let mut waypoint = None;
             apply(
@@ -318,11 +335,11 @@ fn a_safe_forecast_endpoint_must_still_clear_the_reported_obstacle() {
         .wall_clearance([0.0, 44.0, 0.0], end, 65.0)
         .unwrap();
     assert!(
-        hit.blocks_from(&track, [0.0, 44.0, -500.0], end, 65.0),
+        hit.blocks_from(index.view(&track), [0.0, 44.0, -500.0], end, 65.0),
         "a safe prefix before the wall is insufficient"
     );
     assert!(
-        !hit.blocks_from(&track, [0.0, 44.0, -2000.0], end, 65.0),
+        !hit.blocks_from(index.view(&track), [0.0, 44.0, -2000.0], end, 65.0),
         "after passing the wall the car can rejoin its intended line"
     );
 }

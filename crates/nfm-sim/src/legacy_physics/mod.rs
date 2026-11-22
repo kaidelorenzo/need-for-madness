@@ -19,8 +19,11 @@ mod walls;
 pub use adaptation::Integration;
 pub(crate) use adaptation::{MotionStep, PhysicsOptions, Step};
 pub(crate) use collision::collide;
-pub use movement::{Body, CarSpec, Geometry, Mad as VehicleDynamics, TORNADO, Tracker};
-pub(crate) use movement::{material_covers, surface_skid};
+pub use movement::{Body, CarSpec, FaceWear, Geometry, Mad as VehicleDynamics, TORNADO, Tracker};
+pub(crate) use movement::{
+    material_covers, support_contains, support_seam_height_and_span, support_seam_pair,
+    surface_skid,
+};
 pub use random::PhysicsRandom;
 pub use stunts::StuntProgress;
 pub(crate) use trig::{cos, sin};
@@ -83,6 +86,7 @@ pub(crate) fn repair_vehicle(
     dynamics.squash = 0;
     dynamics.nbsq = 0;
     dynamics.hitmag = 0;
+    dynamics.face_wear = std::sync::Arc::default();
     dynamics.cntdest = 0;
     dynamics.dest = false;
     integration.destruction_time = 0.0;

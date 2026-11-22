@@ -269,11 +269,11 @@ fn authored_car_colors_are_not_multiplied_by_player_tints() {
 #[test]
 fn damage_palette_uses_java_thresholds_without_recoloring_pristine_paint() {
     let color = [255, 0, 0];
-    assert_eq!(weathered_color(color, 0.0), color);
-    assert_eq!(weathered_color(color, 20.0), color);
-    assert_eq!(weathered_color(color, 26.0), [179, 134, 134]);
-    assert_eq!(weathered_color(color, 31.0), [179, 152, 152]);
-    assert_eq!(weathered_color(color, 61.0), [128, 114, 108]);
+    assert_eq!(weathered_color(color, 0), color);
+    assert_eq!(weathered_color(color, 20), color);
+    assert_eq!(weathered_color(color, 26), [179, 134, 134]);
+    assert_eq!(weathered_color(color, 31), [179, 152, 152]);
+    assert_eq!(weathered_color(color, 61), [128, 114, 108]);
 }
 
 #[test]
@@ -827,8 +827,12 @@ fn damage_colors_are_local_and_repairs_restore_the_authored_palette() {
         VertexAttributeValues::Float32x4(values) => values.clone(),
         _ => panic!("expected vertex colors"),
     };
-    let pristine = colors(car_mesh(&original, None, ModelSurface::Opaque, &original));
-    let damaged = colors(car_mesh(&deformed, None, ModelSurface::Opaque, &original));
+    let pristine = colors(car_mesh(&original, None, ModelSurface::Opaque, &[]));
+    let wear = [nfm_sim::legacy_physics::FaceWear {
+        accumulated: 100,
+        displayed: 80,
+    }];
+    let damaged = colors(car_mesh(&deformed, None, ModelSurface::Opaque, &wear));
     assert_ne!(
         damaged[..3],
         pristine[..3],
@@ -840,7 +844,7 @@ fn damage_colors_are_local_and_repairs_restore_the_authored_palette() {
         "unhit paint and uncolored metal keep their palette"
     );
     assert_eq!(
-        colors(car_mesh(&original, None, ModelSurface::Opaque, &original)),
+        colors(car_mesh(&original, None, ModelSurface::Opaque, &[])),
         pristine
     );
 }

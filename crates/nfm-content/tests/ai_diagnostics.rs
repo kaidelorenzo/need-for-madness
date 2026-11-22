@@ -871,3 +871,96 @@ fn report_vertigo_opening_decisions() {
         }
     }
 }
+
+#[test]
+#[allow(clippy::cast_precision_loss)] // Track coordinates are far inside the exact f32 range.
+fn vertigo_opening_can_follow_the_qualified_ramp_approach() {
+    let definition = definition(26, 120, 0, 6, true);
+    let ramp_end = definition.track().trackers[6].z + definition.track().trackers[6].radz;
+    let mut sim = Simulation::from_definition(&definition);
+    for _ in 0..360 {
+        sim.step([Input::NEUTRAL]);
+    }
+    let state = sim.snapshot();
+    let car = &state.cars[2];
+    assert!(
+        car.body.z > ramp_end as f32,
+        "the clear opening approach should reach and pass the first ramp: z={} ramp_end={ramp_end}",
+        car.body.z
+    );
+    assert_eq!(
+        car.physics.hitmag, 0,
+        "the qualified approach avoids damage"
+    );
+}
+
+#[test]
+#[ignore = "contrast opening decisions with each independent driving policy removed"]
+fn report_vertigo_policy_comparison() {
+    use nfm_sim::ai::config::DrivingPolicy;
+    for excluded in ["none", "traffic", "obstacles", "corners"] {
+        let mut profile = Profile::advanced_racer();
+        for controller in &mut profile.controllers {
+            if let Controller::Drive(driving) = controller {
+                driving.policies.retain(|policy| {
+                    !matches!(
+                        (excluded, policy),
+                        ("traffic", DrivingPolicy::Traffic(_))
+                            | ("obstacles", DrivingPolicy::Obstacles(_))
+                            | ("corners", DrivingPolicy::Corners(_))
+                    )
+                });
+            }
+        }
+        let definition = definition(26, 120, 0, 6, true)
+            .with_ai_profiles(&[profile])
+            .unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        let mut brakes = [0_u32; 6];
+        let mut min_speed = [f32::INFINITY; 6];
+        for frame in 0..360 {
+            sim.step([Input::NEUTRAL]);
+            if (60..240).contains(&frame) {
+                let snap = sim.snapshot();
+                for slot in 1..=6 {
+                    if sim.last_inputs()[slot].bits() & Input::DOWN != 0 {
+                        brakes[slot - 1] += 1;
+                    }
+                    min_speed[slot - 1] = min_speed[slot - 1].min(snap.cars[slot].physics.speed);
+                }
+            }
+        }
+        let end = sim.snapshot();
+        let progress: Vec<_> = end
+            .cars
+            .iter()
+            .skip(1)
+            .map(|car| (car.body.z, car.physics.hitmag))
+            .collect();
+        println!(
+            "VERTIGO_POLICY excluded={excluded} brakes={brakes:?} min_speed={min_speed:?} end_z_damage={progress:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "trace obstacle speed limits during the stage 26 start"]
+fn report_vertigo_obstacle_limits() {
+    use tracing_subscriber::{filter::Targets, prelude::*};
+    let subscriber = tracing_subscriber::registry().with(
+        tracing_subscriber::fmt::layer()
+            .without_time()
+            .with_ansi(false)
+            .with_filter(Targets::new().with_target("nfm_sim::ai::search", tracing::Level::TRACE)),
+    );
+    let definition = definition(26, 120, 0, 6, true);
+    for (i, tracker) in definition.track().trackers.iter().enumerate().take(20) {
+        println!("VERTIGO_TRACKER index={i} {tracker:?}");
+    }
+    let mut sim = Simulation::from_definition(&definition);
+    tracing::subscriber::with_default(subscriber, || {
+        for _ in 0..240 {
+            sim.step([Input::NEUTRAL]);
+        }
+    });
+}

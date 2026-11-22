@@ -61,6 +61,30 @@ pub(in crate::ai) fn qualify(
         plan,
         &mut forecast,
         super::super::ticks(horizon_ms, ctx.hz) as usize,
+        None,
+    )?;
+    Some(Qualification {
+        endpoint: forecast.position(),
+        checked: crate::ai::execution::Execution::new(commands),
+    })
+}
+/// Recheck a qualified route when another policy changes the first command.
+/// Only an exact, collision-free physics prefix is eligible for reuse.
+pub(in crate::ai) fn with_initial_input(
+    ctx: &Context<'_>,
+    driving: &Driving,
+    horizon_ms: u16,
+    plan: &Plan,
+    input: Input,
+) -> Option<Qualification> {
+    let mut forecast = ctx.forecast()?;
+    let commands = advance(
+        ctx,
+        driving,
+        plan,
+        &mut forecast,
+        super::super::ticks(horizon_ms, ctx.hz) as usize,
+        Some(input),
     )?;
     Some(Qualification {
         endpoint: forecast.position(),
@@ -73,6 +97,7 @@ fn advance(
     plan: &Plan,
     forecast: &mut MotionForecast<'_>,
     steps: usize,
+    initial: Option<Input>,
 ) -> Option<Vec<crate::ai::execution::Command>> {
     let mut work = crate::ai::diagnostics::WorkSpan::new(
         tracing::trace_span!(target: crate::ai::diagnostics::TARGET, "clearance", plan=?plan, tick=ctx.progress.elapsed_ticks, player=ctx.me.id.0, steps=tracing::field::Empty, outcome=tracing::field::Empty),
@@ -94,7 +119,11 @@ fn advance(
     let mut previous = forecast.contact_points();
     for tick in 0..steps {
         let car = ctx.me.with_motion(forecast);
-        let input = control(&car, driving, plan);
+        let input = if tick == 0 {
+            initial.unwrap_or_else(|| control(&car, driving, plan))
+        } else {
+            control(&car, driving, plan)
+        };
         if tick < retain as usize {
             commands.push(crate::ai::execution::Command {
                 input,

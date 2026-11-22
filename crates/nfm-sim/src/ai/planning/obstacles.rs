@@ -21,13 +21,7 @@ pub(super) fn apply(
     }
     let preferred = preferred_clearance(ctx, config.clearance);
     let margin = f64::from(preferred) + f64::from(ctx.me.radius);
-    let (forward, distance) = direction(ctx.me.position, plan.target);
-    let probe = (f64::from(ctx.me.speed.abs())
-        * f64::from(LEGACY_UPDATES_PER_SECOND)
-        * f64::from(config.horizon_ms)
-        / 1000.0
-        + 300.0)
-        .min(distance);
+    let (forward, probe) = clearance_probe(ctx, config, plan);
     let endpoint = |toward: [f64; 2]| {
         [
             ctx.me.position[0] + (toward[0] * probe) as f32,
@@ -118,6 +112,17 @@ pub(super) fn apply(
         probe,
         clearance,
     );
+}
+
+fn clearance_probe(ctx: &Context<'_>, config: &Obstacles, plan: &Plan) -> ([f64; 2], f64) {
+    let (forward, distance) = direction(ctx.me.position, plan.target);
+    let probe = (f64::from(ctx.me.speed.abs())
+        * f64::from(LEGACY_UPDATES_PER_SECOND)
+        * f64::from(config.horizon_ms)
+        / 1000.0
+        + 300.0)
+        .min(distance);
+    (forward, probe)
 }
 
 /// Discover obstruction of the footprint, rather than only its centerline.
@@ -246,7 +251,7 @@ fn clears_obstructions(
     let cleared = hits
         .into_iter()
         .flatten()
-        .all(|hit| !hit.blocks_from(ctx.track, position, end, margin));
+        .all(|hit| !hit.blocks_from(ctx.geometry(), position, end, margin));
     if cleared {
         plan.checked = qualified.checked;
     }
@@ -256,6 +261,38 @@ fn clears_obstructions(
         if cleared { "cleared" } else { "still_blocked" },
     );
     cleared
+}
+
+/// Recheck a modified first input and require the same obstacle clearance as
+/// the original qualification, not merely a collision-free prefix.
+pub(in crate::ai) fn requalify(
+    ctx: &Context<'_>,
+    driving: &crate::ai::config::Driving,
+    config: &Obstacles,
+    plan: &Plan,
+    input: crate::input::Input,
+) -> Option<crate::ai::execution::Execution> {
+    let preferred = preferred_clearance(ctx, config.clearance);
+    let margin = ctx.me.radius + f32::from(preferred);
+    let (forward, probe) = clearance_probe(ctx, config, plan);
+    let endpoint = [
+        ctx.me.position[0] + (forward[0] * probe) as f32,
+        ctx.me.position[1],
+        ctx.me.position[2] + (forward[1] * probe) as f32,
+    ];
+    let hits = [
+        footprint_hit(ctx, endpoint, f32::from(preferred)),
+        momentum_hit(ctx, config.horizon_ms),
+    ];
+    let qualified =
+        super::clearance::with_initial_input(ctx, driving, config.horizon_ms, plan, input)?;
+    let position = qualified.endpoint;
+    let end = [plan.target[0] as f32, position[1], plan.target[1] as f32];
+    hits.into_iter()
+        .flatten()
+        .all(|hit| !hit.blocks_from(ctx.geometry(), position, end, margin))
+        .then_some(qualified.checked)
+        .flatten()
 }
 
 fn follow_waypoint(

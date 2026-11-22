@@ -13,6 +13,7 @@ pose = [
 ]
 
 [physics]
+face_wear = []
 speed = 218.21341
 power = 53.666065
 scx = [

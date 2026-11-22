@@ -211,6 +211,7 @@ impl TrackIndex {
 /// Tick-local wall broad phase shared by the planar steering alternatives.
 pub(in crate::ai) struct GroundSweep<'a> {
     walls: Vec<SweepWall<'a>>,
+    view: Option<TrackView<'a>>,
 }
 struct SweepWall<'a> {
     index: usize,
@@ -231,6 +232,10 @@ impl<'a> SweepWall<'a> {
     }
 }
 impl GroundSweep<'_> {
+    fn hidden_seam(&self, wall: usize, point: [f32; 3]) -> bool {
+        self.view
+            .is_some_and(|view| view.navigation().seam_hides_wall(view.track, wall, point))
+    }
     pub fn wall_count(&self) -> usize {
         self.walls.len()
     }
@@ -243,11 +248,12 @@ impl GroundSweep<'_> {
             && margin >= 0.0;
         if !finite {
             return from.into_iter().zip(to).any(|(a, b)| {
-                terrain::wall_clearance_in(
+                terrain::wall_clearance_filtered(
                     self.walls.iter().map(|wall| (wall.index, wall.tracker)),
                     a,
                     b,
                     margin,
+                    |wall, point| self.hidden_seam(wall, point),
                 )
                 .is_some()
             });
@@ -282,11 +288,12 @@ impl GroundSweep<'_> {
             overlaps(wall, min, max)
                 && bounds.iter().enumerate().any(|(ray, &(min, max))| {
                     overlaps(wall, min, max)
-                        && terrain::wall_clearance_in(
+                        && terrain::wall_clearance_filtered(
                             std::iter::once((wall.index, wall.tracker)),
                             from[ray],
                             to[ray],
                             margin,
+                            |wall, point| self.hidden_seam(wall, point),
                         )
                         .is_some()
                 })
@@ -323,6 +330,7 @@ impl<'a> TrackView<'a> {
         margin: f32,
     ) -> GroundSweep<'a> {
         GroundSweep {
+            view: Some(self),
             walls: self
                 .navigation()
                 .nearby_walls(self.track, position, range, margin)

@@ -22,6 +22,7 @@ fn batched_wheel_sweeps_preserve_full_wall_obstruction() {
         })
         .collect();
     let sweep = GroundSweep {
+        view: None,
         walls: walls
             .iter()
             .enumerate()
@@ -475,4 +476,32 @@ fn raised_rough_artwork_does_not_become_an_ai_landing_surface() {
             .all(|p| p[1] == -300),
         "the original art is retained"
     );
+}
+
+#[test]
+fn wheel_sweeps_respect_supported_seams_without_hiding_exposed_walls() {
+    let model = crate::model::Model::parse_object(include_str!(
+        "../../../../../assets/models/halfpipe.rad"
+    ))
+    .unwrap();
+    let trackers = [0, 1960]
+        .into_iter()
+        .enumerate()
+        .flat_map(|(owner, x)| {
+            model.trackers().iter().map(move |tracker| {
+                let mut tracker = crate::stage::transformed_tracker(tracker, [x, 250, 0], 0);
+                tracker.source_object = Some(owner);
+                tracker
+            })
+        })
+        .collect();
+    let track = Track {
+        trackers,
+        ..Track::default()
+    };
+    let index = TrackIndex::new(&track);
+    let view = index.view(&track);
+    let sweep = view.ground_sweep([0.0, 84.0, 700.0], 4000.0, 100.0);
+    assert!(!sweep.blocked([[0.0, 84.0, 700.0]; 4], [[1960.0, 84.0, 700.0]; 4], 100.0));
+    assert!(sweep.blocked([[-2000.0, 84.0, 700.0]; 4], [[0.0, 84.0, 700.0]; 4], 100.0));
 }

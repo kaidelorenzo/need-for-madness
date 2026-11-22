@@ -4,7 +4,7 @@ mod corners;
 #[cfg(test)]
 pub(super) use clearance::endpoint as clearance_endpoint;
 pub(super) mod investment;
-mod obstacles;
+pub(super) mod obstacles;
 mod stability;
 mod traffic;
 use super::{

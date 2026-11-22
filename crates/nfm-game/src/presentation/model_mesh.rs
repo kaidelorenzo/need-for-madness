@@ -58,25 +58,25 @@ pub(super) fn painted_color(polygon: &nfm_sim::model::Polygon, paint: Option<Car
 
 /// Java's per-face bfase palette, applied to a geometry-derived local damage phase.
 /// <https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L2088>
-pub(super) fn weathered_color(color: [u8; 3], phase: f32) -> [u8; 3] {
-    if phase <= 20.0 {
+pub(super) fn weathered_color(color: [u8; 3], phase: i32) -> [u8; 3] {
+    if phase <= 20 {
         return color;
     }
     let mut hsv = bevy::color::Hsva::from(Srgba::rgb_u8(color[0], color[1], color[2]));
-    hsv.saturation = hsv.saturation.min(if phase > 30.0 { 0.15 } else { 0.25 });
-    if phase > 25.0 {
+    hsv.saturation = hsv.saturation.min(if phase > 30 { 0.15 } else { 0.25 });
+    if phase > 25 {
         hsv.value = hsv.value.min(0.7);
     }
-    if phase > 35.0 {
+    if phase > 35 {
         hsv.value = hsv.value.min(0.6);
     }
-    if phase > 40.0 {
+    if phase > 40 {
         hsv.hue = 0.075 * 360.0;
     }
-    if phase > 50.0 {
+    if phase > 50 {
         hsv.value = hsv.value.min(0.5);
     }
-    if phase > 60.0 {
+    if phase > 60 {
         hsv.hue = 0.05 * 360.0;
     }
     let [r, g, b, _] = Srgba::from(hsv).to_u8_array();
@@ -94,39 +94,20 @@ fn wreck_color(color: [u8; 3]) -> [u8; 3] {
     [r, g, b]
 }
 
-/// Local crumpling proxy in authored centimetres. Java accumulates impact
-/// magnitude per polygon; the renderer derives wear from current geometry so
-/// rollback and repairs require no extra mutable presentation history.
-fn polygon_damage(
-    polygon: &nfm_sim::model::Polygon,
-    original: Option<&nfm_sim::model::Polygon>,
-) -> f32 {
-    original.map_or(0.0, |original| {
-        polygon
-            .vertices
-            .iter()
-            .zip(&original.vertices)
-            .map(|(a, b)| {
-                (IVec3::from_array(*a).as_vec3() - IVec3::from_array(*b).as_vec3()).length()
-            })
-            .fold(0.0, f32::max)
-    })
-}
-
 pub(super) fn car_mesh(
     polygons: &[nfm_sim::model::Polygon],
     paint: Option<CarPaint>,
     surface: ModelSurface,
-    original: &[nfm_sim::model::Polygon],
+    wear: &[nfm_sim::legacy_physics::FaceWear],
 ) -> Mesh {
-    car_mesh_with_wreck(polygons, paint, surface, original, false)
+    car_mesh_with_wreck(polygons, paint, surface, wear, false)
 }
 
 pub(super) fn car_mesh_with_wreck(
     polygons: &[nfm_sim::model::Polygon],
     paint: Option<CarPaint>,
     surface: ModelSurface,
-    original: &[nfm_sim::model::Polygon],
+    wear: &[nfm_sim::legacy_physics::FaceWear],
     wreck: bool,
 ) -> Mesh {
     let offsets = car_surface_offsets(polygons);
@@ -135,7 +116,7 @@ pub(super) fn car_mesh_with_wreck(
         PolygonMeshOptions {
             paint,
             polygon_offsets: Some(&offsets),
-            original: Some(original),
+            wear: Some(wear),
             outlines: true,
             wreck,
             ..default()
@@ -181,7 +162,7 @@ struct PolygonMeshOptions<'a> {
     wreck: bool,
     paint: Option<CarPaint>,
     polygon_offsets: Option<&'a [Vec3]>,
-    original: Option<&'a [nfm_sim::model::Polygon]>,
+    wear: Option<&'a [nfm_sim::legacy_physics::FaceWear]>,
     ground_shadow_color: Option<[u8; 3]>,
     front_direction: Option<Vec3>,
     outlines: bool,
@@ -222,16 +203,18 @@ fn polygon_mesh_selected_with_options(
             };
             Color::srgba_u8(authored[0], authored[1], authored[2], 110)
         } else {
-            let color = if polygon.light == nfm_sim::model::LightChannel::None
-                && (polygon.color[0] != polygon.color[1] || polygon.color[1] != polygon.color[2])
-            {
-                weathered_color(
-                    authored,
-                    polygon_damage(polygon, options.original.and_then(|p| p.get(index))),
-                )
-            } else {
-                authored
-            };
+            let color =
+                if polygon.color[0] != polygon.color[1] || polygon.color[1] != polygon.color[2] {
+                    weathered_color(
+                        authored,
+                        options
+                            .wear
+                            .and_then(|wear| wear.get(index))
+                            .map_or(0, |wear| wear.displayed),
+                    )
+                } else {
+                    authored
+                };
             let color = if options.wreck {
                 wreck_color(color)
             } else {

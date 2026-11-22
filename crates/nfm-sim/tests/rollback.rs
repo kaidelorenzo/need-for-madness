@@ -81,19 +81,19 @@ fn complete_a_race_without_a_renderer() {
 }
 #[test]
 fn canonical_replay_fingerprint() {
-    // v108 hashes per-car collision history. Pin all eight option combinations;
+    // v109 hashes per-face paint wear and per-car collision history. Pin all eight option combinations;
     // independent Java phase fixtures qualify the source motion separately.
     let mut actual = Vec::new();
     let mut expected_digests = Vec::new();
     for (experimental_scaling, java_bug_fixes, contact_history, expected) in [
-        (false, false, false, 6_464_641_082_171_798_425),
-        (false, false, true, 9_895_492_902_556_184_054),
-        (false, true, false, 13_238_042_437_379_541_236),
-        (false, true, true, 14_213_732_758_579_560_646),
-        (true, false, false, 3_188_973_278_089_288_879),
-        (true, false, true, 5_636_620_705_807_567_013),
-        (true, true, false, 5_495_308_630_672_441_393),
-        (true, true, true, 336_843_658_049_340_840),
+        (false, false, false, 13_144_523_927_979_549_529),
+        (false, false, true, 13_964_596_121_313_430_902),
+        (false, true, false, 9_635_966_102_461_104_532),
+        (false, true, true, 1_235_745_993_751_576_134),
+        (true, false, false, 8_624_839_933_418_539_695),
+        (true, false, true, 7_763_697_687_656_028_581),
+        (true, true, false, 10_214_918_905_844_250_961),
+        (true, true, true, 17_804_251_689_694_657_672),
     ] {
         let definition =
             nfm_sim::definition::RaceDefinition::practice(nfm_sim::roster::PlayerCount::default())

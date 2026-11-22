@@ -156,7 +156,7 @@ fn recorded_original_inputs_replay_with_external_assets() {
     let mut original = Simulation::from_definition(&embedded);
     let mut replay = Simulation::from_definition(&external);
     // Reviewed Rust checksum encoding, not an original-Java parity fixture.
-    // v108 hashes optional per-car collision history. Source reference steps
+    // v109 also hashes per-face impact wear. Source reference steps
     // retain no history; their physical Java fixtures are unchanged.
     let expected = include_str!("fixtures/stage1-state.csv")
         .lines()

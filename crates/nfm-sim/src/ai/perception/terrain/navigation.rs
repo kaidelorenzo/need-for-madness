@@ -2,7 +2,7 @@
 mod geometry;
 mod run;
 mod wall_groups;
-use super::{SurfaceKind, Track, WallHit, wall_clearance_in};
+use super::{SurfaceKind, Track, WallHit};
 use geometry::{connections, patch};
 use std::collections::BTreeMap;
 
@@ -40,6 +40,8 @@ pub struct RampFeature {
 #[derive(Default)]
 pub struct NavigationMap {
     walls: Vec<usize>,
+    /// Static pairs of contiguous support surfaces covered by a model cap.
+    seams: Vec<Vec<(usize, usize)>>,
     pub(super) wall_groups: wall_groups::WallGroups,
     wall_cells: super::spatial::Cells<usize>,
     supports: Vec<SupportPatch>,
@@ -83,6 +85,34 @@ impl NavigationMap {
             .filter_map(|surface| patch(track, surface))
             .collect();
         let connections = connections(&supports);
+        let mut walls_by_owner = BTreeMap::<usize, Vec<usize>>::new();
+        for &wall in &walls {
+            if let Some(owner) = track.trackers[wall].source_object {
+                walls_by_owner.entry(owner).or_default().push(wall);
+            }
+        }
+        let mut seams = vec![Vec::new(); track.trackers.len()];
+        for connection in &connections {
+            let (SurfaceKind::Tracker(a), SurfaceKind::Tracker(b)) =
+                (connection.from, connection.to)
+            else {
+                continue;
+            };
+            for (surface, other) in [(a, b), (b, a)] {
+                let Some(owner) = track.trackers[surface].source_object else {
+                    continue;
+                };
+                for &wall in walls_by_owner.get(&owner).into_iter().flatten() {
+                    if crate::legacy_physics::support_seam_pair(
+                        &track.trackers[wall],
+                        &track.trackers[surface],
+                        &track.trackers[other],
+                    ) {
+                        seams[wall].push((surface, other));
+                    }
+                }
+            }
+        }
         let ramps = ramps(&supports, &connections);
         let mut lookup: BTreeMap<_, _> = supports
             .iter()
@@ -99,6 +129,7 @@ impl NavigationMap {
         Self {
             wall_groups: wall_groups::WallGroups::new(track, &walls, &wall_cells),
             walls,
+            seams,
             wall_cells,
             supports,
             connections,
@@ -168,12 +199,31 @@ impl NavigationMap {
         let candidates = self.wall_candidates(start, end, margin);
         tracing::trace!(target: crate::ai::diagnostics::TARGET, check="wall_query",
             candidates=candidates.len() as u64, total=self.walls.len() as u64, "static wall query");
-        wall_clearance_in(
+        super::wall_clearance_filtered(
             candidates.into_iter().map(|i| (i, &track.trackers[i])),
             start,
             end,
             margin,
+            |i, point| self.seam_hides_wall(track, i, point),
         )
+    }
+    pub(in crate::ai::perception) fn seam_hides_wall(
+        &self,
+        track: &Track,
+        wall: usize,
+        world: [f32; 3],
+    ) -> bool {
+        let source = [world[0], 250.0 - world[1], -world[2]];
+        self.seams.get(wall).is_some_and(|pairs| {
+            pairs.iter().any(|&(surface, other)| {
+                crate::legacy_physics::support_contains(&track.trackers[other], source)
+                    && crate::legacy_physics::support_seam_height_and_span(
+                        &track.trackers[wall],
+                        &track.trackers[surface],
+                        source,
+                    )
+            })
+        })
     }
     fn wall_candidates(&self, start: [f32; 3], end: [f32; 3], margin: f32) -> Vec<usize> {
         if !start.iter().chain(&end).all(|v| v.is_finite()) || !margin.is_finite() || margin < 0.0 {
@@ -197,6 +247,9 @@ impl NavigationMap {
         self.wall_candidates(position, position, margin)
             .into_iter()
             .any(|i| {
+                if self.seam_hides_wall(track, i, position) {
+                    return false;
+                }
                 let wall = &track.trackers[i];
                 let center = crate::world::position([wall.x, wall.y, wall.z]);
                 let extent = [wall.radx, wall.rady, wall.radz];
