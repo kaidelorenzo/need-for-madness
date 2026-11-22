@@ -848,3 +848,37 @@ fn damage_colors_are_local_and_repairs_restore_the_authored_palette() {
         pristine
     );
 }
+
+#[test]
+#[ignore = "measure CPU car-mesh construction done while installing a race scene"]
+fn report_race_car_mesh_construction_cost() {
+    use std::time::Instant;
+    let sources = [
+        include_str!("../../../../assets/models/2000tornados.rad"),
+        include_str!("../../../../assets/models/formula7.rad"),
+        include_str!("../../../../assets/models/lescrab.rad"),
+        include_str!("../../../../assets/models/nimi.rad"),
+        include_str!("../../../../assets/models/leadoxide.rad"),
+        include_str!("../../../../assets/models/audir8.rad"),
+        include_str!("../../../../assets/models/king.rad"),
+    ];
+    let models: Vec<_> = sources
+        .into_iter()
+        .map(|source| nfm_sim::model::Model::parse_car(source).unwrap())
+        .collect();
+    let start = Instant::now();
+    let mut meshes = 0;
+    for model in &models {
+        for surface in ModelSurface::ALL {
+            if has_surface(model.polygons(), surface) {
+                std::hint::black_box(car_mesh(model.polygons(), None, surface, &[]));
+                meshes += 1;
+            }
+        }
+    }
+    println!(
+        "RACE_CAR_MESHES cars={} meshes={meshes} elapsed_ms={:.3}",
+        models.len(),
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+}

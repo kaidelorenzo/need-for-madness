@@ -81,19 +81,19 @@ fn complete_a_race_without_a_renderer() {
 }
 #[test]
 fn canonical_replay_fingerprint() {
-    // v109 hashes per-face paint wear and per-car collision history. Pin all eight option combinations;
+    // v110 aligns retained probe headings. Pin all eight option combinations;
     // independent Java phase fixtures qualify the source motion separately.
     let mut actual = Vec::new();
     let mut expected_digests = Vec::new();
     for (experimental_scaling, java_bug_fixes, contact_history, expected) in [
         (false, false, false, 13_144_523_927_979_549_529),
-        (false, false, true, 13_964_596_121_313_430_902),
+        (false, false, true, 12_351_962_976_063_802_800),
         (false, true, false, 9_635_966_102_461_104_532),
-        (false, true, true, 1_235_745_993_751_576_134),
+        (false, true, true, 12_550_651_513_966_281_077),
         (true, false, false, 8_624_839_933_418_539_695),
-        (true, false, true, 7_763_697_687_656_028_581),
+        (true, false, true, 5_088_320_230_909_427_396),
         (true, true, false, 10_214_918_905_844_250_961),
-        (true, true, true, 17_804_251_689_694_657_672),
+        (true, true, true, 13_653_163_318_807_474_731),
     ] {
         let definition =
             nfm_sim::definition::RaceDefinition::practice(nfm_sim::roster::PlayerCount::default())

@@ -760,7 +760,6 @@ fn trace_yaw_spin_contact_cycle() {
 }
 
 #[test]
-#[ignore = "known 120 Hz spinning-top defect; enable to check a candidate fix"]
 fn spinning_top_landing_settles_with_contact_history() {
     let base = RaceDefinition::new(
         Track {
@@ -771,7 +770,7 @@ fn spinning_top_landing_settles_with_contact_history() {
         0,
     )
     .unwrap();
-    for hz in [21, 120] {
+    for hz in [21, 120, 240] {
         let def = base
             .clone()
             .with_tick_hz(hz)
@@ -785,12 +784,18 @@ fn spinning_top_landing_settles_with_contact_history() {
             car.physics.scx[k] = -(car.body.geometry.keyz[k] as f32) * 0.5;
             car.physics.scz[k] = 120.0 + car.body.geometry.keyx[k] as f32 * 0.5;
         }
+        state.frame = 0;
         let mut sim = Simulation::from_definition(&def);
         sim.restore(&state);
+        let mut replay_sim = Simulation::from_definition(&def);
+        replay_sim.restore(&state);
+        let mut replay = crate::rollback::SyncTest::new(replay_sim).unwrap();
         let mut late_yaw = 0.0;
         let mut previous: Option<f32> = None;
         for tick in 0..hz * 10 {
             sim.step([Input::NEUTRAL]);
+            replay.step([Input::NEUTRAL]).unwrap();
+            assert_eq!(sim.snapshot(), replay.snapshot(), "{hz} Hz tick {tick}");
             let car = &sim.snapshot().cars[0];
             if tick >= hz * 7 {
                 if let Some(old) = previous {
@@ -808,5 +813,6 @@ fn spinning_top_landing_settles_with_contact_history() {
             late_yaw < 30.0,
             "{hz} Hz keeps spinning after landing: {late_yaw}°"
         );
+        assert!(replay.state.rollbacks > 0);
     }
 }

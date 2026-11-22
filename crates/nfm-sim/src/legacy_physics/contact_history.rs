@@ -57,11 +57,40 @@ impl ContactHistory {
         projected: Points,
     ) -> Self {
         let rigid = rigid(body, dynamics, support_offset);
-        let residual = std::array::from_fn(|a| {
+        let mut residual: Points = std::array::from_fn(|a| {
             let delta = std::array::from_fn(|k| projected[a][k] - rigid[a][k]);
             let center = chassis::mean(delta);
             delta.map(|v| v - center)
         });
+        // Projected probes are advanced horizontally by the shared velocity;
+        // the rebuilt body has separately applied yaw from wheel motion. Their
+        // heading difference is therefore not necessarily wheel deformation.
+        // Align their centered footprints by the least-squares planar rotation
+        // before retaining the residual. This preserves non-rigid footprint
+        // changes and all vertical displacement without adding a force.
+        let [rigid_x, rigid_z] = [chassis::mean(rigid[0]), chassis::mean(rigid[2])];
+        let [projected_x, projected_z] = [chassis::mean(projected[0]), chassis::mean(projected[2])];
+        let rx = rigid[0].map(|v| v - rigid_x);
+        let rz = rigid[2].map(|v| v - rigid_z);
+        let px = projected[0].map(|v| v - projected_x);
+        let pz = projected[2].map(|v| v - projected_z);
+        let mut dot = 0.0_f64;
+        let mut cross = 0.0_f64;
+        for k in 0..4 {
+            dot += f64::from(rx[k]) * f64::from(px[k]) + f64::from(rz[k]) * f64::from(pz[k]);
+            cross += f64::from(rx[k]) * f64::from(pz[k]) - f64::from(rz[k]) * f64::from(px[k]);
+        }
+        let norm = libm::sqrt(dot * dot + cross * cross);
+        if norm > 0.0 {
+            #[allow(clippy::cast_possible_truncation, reason = "probe coordinates are f32")]
+            let c = (dot / norm) as f32;
+            #[allow(clippy::cast_possible_truncation, reason = "probe coordinates are f32")]
+            let s = (cross / norm) as f32;
+            for k in 0..4 {
+                residual[0][k] = px[k] * c + pz[k] * s - rx[k];
+                residual[2][k] = -px[k] * s + pz[k] * c - rz[k];
+            }
+        }
         Self {
             residual,
             pose: pose(body, dynamics),

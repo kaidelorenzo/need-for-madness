@@ -132,12 +132,53 @@ fn centered_contact_history_does_not_add_shared_translation() {
     timing.experimental_scaling = true;
     let mut step = crate::legacy_physics::MotionStep::new(timing, &mut car.integration);
     step.finish_contact_history(&car.body, &car.physics, grat, projected);
+    let residual = car.integration.contact_history.as_ref().unwrap().residual;
     assert_eq!(
-        car.integration.contact_history.as_ref().unwrap().residual,
-        differential
+        residual[1], differential[1],
+        "vertical deformation is retained"
     );
     // The shared [10,-6,4] displacement is deliberately absent from memory.
     for axis in car.integration.contact_history.unwrap().residual {
-        assert_eq!(axis.into_iter().sum::<f32>(), 0.0);
+        assert!(axis.into_iter().sum::<f32>().abs() < 0.001);
+    }
+}
+
+#[test]
+fn contact_history_excludes_rigid_yaw_but_keeps_probe_deformation() {
+    let sim = falling(120, true);
+    let mut car = sim.snapshot().cars.remove(0);
+    car.body.x = 0.0;
+    car.body.y = 0.0;
+    car.body.z = 0.0;
+    car.body.xz = 0.0;
+    car.physics.pxy = 0.0;
+    car.physics.pzy = 0.0;
+    let grat = car.body.geometry.grat;
+    let rigid = crate::legacy_physics::contact_points(
+        &car.body,
+        &car.physics,
+        crate::legacy_physics::TORNADO,
+    );
+    let mean_x = rigid[0].iter().sum::<f32>() / 4.0;
+    let mean_z = rigid[2].iter().sum::<f32>() / 4.0;
+    let (sin, cos) = (0.6_f32, 0.8_f32);
+    let mut projected = rigid;
+    for k in 0..4 {
+        let x = rigid[0][k] - mean_x;
+        let z = rigid[2][k] - mean_z;
+        // A rotated and uniformly stretched footprint with shared translation.
+        projected[0][k] = 1.1 * (x * cos - z * sin) + mean_x + 35.0;
+        projected[2][k] = 1.1 * (x * sin + z * cos) + mean_z - 12.0;
+        projected[1][k] += if k < 2 { 5.0 } else { -5.0 };
+    }
+    let mut timing = crate::legacy_physics::Step::at(120).with_contact_history(true);
+    timing.experimental_scaling = true;
+    let mut step = crate::legacy_physics::MotionStep::new(timing, &mut car.integration);
+    step.finish_contact_history(&car.body, &car.physics, grat, projected);
+    let residual = car.integration.contact_history.unwrap().residual;
+    for k in 0..4 {
+        assert!((residual[0][k] - 0.1 * (rigid[0][k] - mean_x)).abs() < 0.001);
+        assert!((residual[2][k] - 0.1 * (rigid[2][k] - mean_z)).abs() < 0.001);
+        assert!((residual[1][k] - if k < 2 { 5.0 } else { -5.0 }).abs() < 0.001);
     }
 }

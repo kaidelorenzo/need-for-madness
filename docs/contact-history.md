@@ -3,7 +3,7 @@
 `[race] contact_history = true` is enabled by default. Set it to `false` for
 fresh probes. The server or casual P2P room host owns this race setting; it is
 distributed to clients and included in content agreement. Race agreement is
-v108 and network protocol 147. The old `wheel_rotation` configuration and all
+v110. The old `wheel_rotation` configuration and all
 negative-compression angular-response code have been removed without compatibility.
 
 ## Model
@@ -13,19 +13,28 @@ existing free compression/angular law remains unchanged. Retained history is
 used for collision trajectories, not as an additional angular strain response.
 Source restitution and wheel-channel impulse strength are unchanged.
 
-After contact, compare the projected temporary probes with the reconstructed
-rigid anchors and remove the common displacement:
+After contact, center the projected temporary probes and reconstructed rigid
+anchors. Align their horizontal footprints using the least-squares planar
+rotation, then retain the remaining displacement:
 
 ```
-residual_i = projected_i - reconstructed_i
-residual_i -= mean(residual)
+residual_xz_i = rotate_to_best_match(center(projected_xz_i)) - center(reconstructed_xz_i)
+residual_y_i = center(projected_y_i) - center(reconstructed_y_i)
 h = elapsed_seconds * LEGACY_UPDATES_PER_SECOND
 next_probe_start_i = current_rigid_i + max(0, 1-h) * previous_residual_i
 ```
 
-Centering prevents memory from directly adding shared translation. Subsequent
-contacts and reconstruction can still change body motion. The residual stays
-in world coordinates; no body-frame transport or extra angular force is added.
+Centering prevents memory from directly adding shared translation. Aligning
+heading removes the best-fit rigid yaw already represented by the rebuilt body:
+the free probe pass advances all four horizontal points by the same average
+velocity while body yaw is calculated separately. Without alignment, their
+heading difference can be retained as deformation and cause persistent
+alternating support during a spin. The fit preserves remaining non-rigid
+horizontal displacement and vertical residual. It is a geometric decomposition,
+not an extra force or fitted damping factor; it cannot distinguish a true
+deformation that happens to resemble rigid yaw. Subsequent contacts and
+reconstruction can still change body motion. The residual stays in world
+coordinates after alignment; no extra angular force is added.
 The angular stage sees the ordinary free rigid-reference response and actual
 contact projection. Treating retained geometry as a free angular strain state
 was tested separately and is deliberately excluded: it substantially increased
