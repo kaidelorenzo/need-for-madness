@@ -632,3 +632,181 @@ fn report_driven_landing_oscillation() {
         }
     }
 }
+
+#[test]
+#[ignore = "search horizontal-spin landings for sustained wheel-contact oscillation"]
+fn report_yaw_spin_landing_oscillation() {
+    let base = RaceDefinition::new(
+        Track {
+            trackers: Vec::new(),
+            ..Track::default()
+        },
+        vec![CarDefinition::tornado()],
+        0,
+    )
+    .unwrap();
+    let mut cases = 0;
+    for (name, roll, pitch) in POSES {
+        for yaw_rate in [-30.0_f32, -10.0, 10.0, 30.0] {
+            for wheel_spin in [-0.5_f32, 0.0, 0.5] {
+                for history in [false, true] {
+                    for hz in [21, 120] {
+                        let def = base
+                            .clone()
+                            .with_tick_hz(hz)
+                            .unwrap()
+                            .with_contact_history(history);
+                        let mut state = before_contact(&def, roll, pitch);
+                        let car = &mut state.cars[0];
+                        car.physics.fxz = yaw_rate;
+                        car.physics.speed = 120.0;
+                        for k in 0..4 {
+                            car.physics.scx[k] = -(car.body.geometry.keyz[k] as f32) * wheel_spin;
+                            car.physics.scz[k] =
+                                120.0 + car.body.geometry.keyx[k] as f32 * wheel_spin;
+                        }
+                        let mut sim = Simulation::from_definition(&def);
+                        sim.restore(&state);
+                        let mut last: Option<f32> = None;
+                        let mut yaw = 0.0_f32;
+                        let mut wheel_ticks = 0;
+                        let mut partial_ticks = 0;
+                        let mut max_height = 0.0_f32;
+                        for tick in 0..hz * 10 {
+                            sim.step([Input::NEUTRAL]);
+                            if tick < hz * 7 {
+                                continue;
+                            }
+                            let current = sim.snapshot();
+                            let c = &current.cars[0];
+                            if let Some(old) = last {
+                                yaw +=
+                                    ((c.body.xz - old + 180.0_f32).rem_euclid(360.0) - 180.0).abs();
+                            }
+                            last = Some(c.body.xz);
+                            wheel_ticks += u32::from(c.physics.scy.iter().any(|v| v.abs() > 3.0));
+                            partial_ticks += u32::from(!c.physics.mtouch);
+                            max_height = max_height.max((206.0 - c.body.y).abs());
+                        }
+                        cases += 1;
+                        if yaw > 180.0 && wheel_ticks > hz && max_height < 500.0 {
+                            let end = sim.snapshot();
+                            let c = &end.cars[0];
+                            println!(
+                                "YAW_LANDING pose={name} yaw_rate={yaw_rate} wheel_spin={wheel_spin} history={history} hz={hz} yaw={yaw:.1} wheel_ticks={wheel_ticks} partial={partial_ticks} height={max_height:.1} angles={:?} wheels={:?}",
+                                [c.physics.pxy, c.physics.pzy, c.body.xz],
+                                c.physics.scy
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("YAW_SUMMARY cases={cases}");
+}
+
+#[test]
+#[ignore = "trace the reproduced spinning-top contact cycle"]
+fn trace_yaw_spin_contact_cycle() {
+    let base = RaceDefinition::new(
+        Track {
+            trackers: Vec::new(),
+            ..Track::default()
+        },
+        vec![CarDefinition::tornado()],
+        0,
+    )
+    .unwrap();
+    for history in [false, true] {
+        let def = base
+            .clone()
+            .with_tick_hz(120)
+            .unwrap()
+            .with_contact_history(history);
+        let mut state = before_contact(&def, 0.0, 20.0);
+        let car = &mut state.cars[0];
+        car.physics.fxz = -10.0;
+        car.physics.speed = 120.0;
+        for k in 0..4 {
+            car.physics.scx[k] = -(car.body.geometry.keyz[k] as f32) * 0.5;
+            car.physics.scz[k] = 120.0 + car.body.geometry.keyx[k] as f32 * 0.5;
+        }
+        let mut sim = Simulation::from_definition(&def);
+        sim.restore(&state);
+        for tick in 0..1200 {
+            sim.step([Input::NEUTRAL]);
+            if tick % 60 == 0 {
+                let state = sim.snapshot();
+                let car = &state.cars[0];
+                println!(
+                    "YAW_TRACE history={history} tick={tick} pos={:?} yaw={} pitch={} roll={} mt={} wt={} fxz={} speed={} xvel={:?} yvel={:?} zvel={:?} history={:?}",
+                    [car.body.x, car.body.y, car.body.z],
+                    car.body.xz,
+                    car.physics.pzy,
+                    car.physics.pxy,
+                    car.physics.mtouch,
+                    car.physics.wtouch,
+                    car.physics.fxz,
+                    car.physics.speed,
+                    car.physics.scx,
+                    car.physics.scy,
+                    car.physics.scz,
+                    car.integration.contact_history
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "known 120 Hz spinning-top defect; enable to check a candidate fix"]
+fn spinning_top_landing_settles_with_contact_history() {
+    let base = RaceDefinition::new(
+        Track {
+            trackers: Vec::new(),
+            ..Track::default()
+        },
+        vec![CarDefinition::tornado()],
+        0,
+    )
+    .unwrap();
+    for hz in [21, 120] {
+        let def = base
+            .clone()
+            .with_tick_hz(hz)
+            .unwrap()
+            .with_contact_history(true);
+        let mut state = before_contact(&def, 0.0, 20.0);
+        let car = &mut state.cars[0];
+        car.physics.fxz = -10.0;
+        car.physics.speed = 120.0;
+        for k in 0..4 {
+            car.physics.scx[k] = -(car.body.geometry.keyz[k] as f32) * 0.5;
+            car.physics.scz[k] = 120.0 + car.body.geometry.keyx[k] as f32 * 0.5;
+        }
+        let mut sim = Simulation::from_definition(&def);
+        sim.restore(&state);
+        let mut late_yaw = 0.0;
+        let mut previous: Option<f32> = None;
+        for tick in 0..hz * 10 {
+            sim.step([Input::NEUTRAL]);
+            let car = &sim.snapshot().cars[0];
+            if tick >= hz * 7 {
+                if let Some(old) = previous {
+                    late_yaw += ((car.body.xz - old + 180.0).rem_euclid(360.0) - 180.0).abs();
+                }
+                previous = Some(car.body.xz);
+            }
+        }
+        let final_state = sim.snapshot();
+        assert!(
+            final_state.cars[0].physics.mtouch,
+            "{hz} Hz should regain four-wheel contact"
+        );
+        assert!(
+            late_yaw < 30.0,
+            "{hz} Hz keeps spinning after landing: {late_yaw}°"
+        );
+    }
+}

@@ -1,7 +1,7 @@
 # Current playtest follow-up
 
 - [x] Investigate AI slowing at the start of 4 Dimensional Vertigo; retain a newly verified approach when another policy changes its first input.
-- [ ] Reproduce persistent near-ground alternating-wheel bouncing and spinning; compare source-rate and high-rate behavior before selecting a fix.
+- [ ] Fix the reproduced near-ground spinning-top/alternating-wheel behavior without introducing ramp or landing regressions.
 - [x] Investigate the center collision in the paired half-pipe, including AI obstacle perception and Java behavior; test the supported join and exposed walls.
 - [x] Label single-player restart directly and verify multiplayer wording.
 - [x] Enlarge the navigation arrow and distinguish forward from backward bearings; verify its rendered silhouette.
@@ -19,6 +19,12 @@ The ignored `report_persistent_landing_oscillation` searches 12 seeds each on fo
 The player has also observed AI cars stuck oscillating on Four Dimensional Vertigo. A 32-seed, six-bot pack survey included Mighty Eight and checked three-second near-ground rotation; the closest candidate moved in a broad circle on all four wheels. This did not reproduce the reported stuck bounce, and occasional contact or yaw changes must not be treated as proof of it.
 
 Spinning-touchdown follow-up: 80 real Stage 26 ramp launches varied roll, pitch, combined trick inputs, duration, and releasing versus holding through contact. All reached contact with rotation underway; none remained in sustained wheel motion and rotation during the last two seconds of the ten-second observation. None were destroyed or race-finished. This narrows the search but does not rule out other jump trajectories or contact states; run `report_spinning_touchdown` for the survey.
+
+Horizontal-spin follow-up: a synthetic Tornado Shark touchdown with a 20-degree pitch, yaw momentum, and opposing per-wheel horizontal velocities reproduces the reported top-like motion on flat ground at 120 Hz. It continues past ten seconds with alternating partial support; the corresponding 21 Hz and 120 Hz history-disabled runs settle. The ignored `spinning_top_landing_settles_with_contact_history` is a desired-behavior regression that currently fails; `report_yaw_spin_landing_oscillation` surveys 720 variations, and `trace_yaw_spin_contact_cycle` records the contact and velocity state. This is a controlled reproduction, not a recording of the player's exact landing.
+
+Experiments: retaining only vertical probe history removed all 59 flagged survey cases but caused genuine high-rate table-ramp flips in the saved ramp tests. Removing only the planar rigid-yaw component of probe history passed the ramp tests and resolved most cases, but left nine flagged cases, including inverted landings, and changed a pack repair outcome. Rotating the saved offsets with the body did not resolve the cycle. None of these candidates were retained; contact history needs a solution that handles turning, ramps and inverted contact coherently.
+
+Partial-support traction experiment: the captured spin keeps the horizontal wheel velocities almost unchanged because Java's driving/grip latch rarely reaches full support. Applying the existing grip rate to the supported wheels' horizontal velocity differences eliminated all flagged survey cases, but changed multiple repair-race outcomes and invalidated the current rough-ground grip instrumentation. Restricting that response to the fitted yaw component left six flagged cases. These are changes to source logic rather than simple tick scaling; neither was retained. If pursued, partial-support traction needs an explicit design/configuration boundary, focused force and airborne counterexamples, and analysis of those changed race outcomes.
 
 Damage appearance: source-based wear phases and the settled wreck palette are covered, but Java also flashes, jitters, and breaks up planes during destruction. Our transition goes directly to a settled palette, and the overall look has not been qualified by side-by-side rendering.
 

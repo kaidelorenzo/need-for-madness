@@ -195,7 +195,10 @@ mod landing_compression;
 
 #[test]
 #[ignore = "survey real ramp landings while trick rotation remains active"]
-#[allow(clippy::too_many_lines, reason = "Keep the input sweep and its observation together")]
+#[allow(
+    clippy::too_many_lines,
+    reason = "Keep the input sweep and its observation together"
+)]
 fn report_spinning_touchdown() {
     let definition = RaceDefinition::new(stage_26(), vec![CarDefinition::tornado()], 0)
         .unwrap()
