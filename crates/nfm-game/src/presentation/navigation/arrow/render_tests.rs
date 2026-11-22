@@ -29,11 +29,8 @@ fn perspective_arrow_distinguishes_front_back_and_side_without_an_extra_camera()
     .into_iter()
     .enumerate()
     {
-        let color = if column == 1 {
-            super::super::CAR_COLOR
-        } else {
-            super::super::ROUTE_COLOR
-        };
+        // Keep color identical so front/back must be distinguishable by shape.
+        let color = super::super::ROUTE_COLOR;
         let material = app
             .world_mut()
             .resource_mut::<Assets<Material>>()

@@ -196,6 +196,9 @@ pub(super) fn update(
         Navigation::Off => None,
     };
     let target = target.zip(camera.single().ok());
+    let angle = target
+        .as_ref()
+        .map(|(position, pose)| bearing(pose, *position - origin));
     let color = if settings.mode == Navigation::Opponent {
         CAR_COLOR
     } else {
@@ -208,10 +211,7 @@ pub(super) fn update(
             Visibility::Hidden
         };
         if let Some(mut material) = visuals.materials.get_mut(handle.id()) {
-            let angle = target
-                .as_ref()
-                .map_or(0.0, |(position, pose)| bearing(pose, *position - origin));
-            *material = arrow::Material::new(color, angle);
+            *material = arrow::Material::new(color, angle.unwrap_or(0.0));
         }
     }
     let mode = match settings.mode {
@@ -236,7 +236,12 @@ pub(super) fn update(
                 prompts.action(crate::input::PromptAction::Navigation)
             )
         };
-        label.set_if_neq(Text::new(format!("{mode}{hint}")));
+        let direction = if angle.is_some_and(|angle| angle.cos() < 0.0) {
+            " · Behind"
+        } else {
+            ""
+        };
+        label.set_if_neq(Text::new(format!("{mode}{hint}{direction}")));
     }
 }
 
@@ -261,6 +266,10 @@ mod tests {
         assert!(bearing(&turned, Vec3::NEG_X).abs() < 0.001);
     }
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "Exercise target, direction and mode changes in one HUD"
+    )]
     fn arrow_size_is_constant_and_tab_exposes_the_target_mode() {
         use crate::race::{Mode, StartSequence};
         use bevy::ecs::system::RunSystemOnce;
@@ -323,6 +332,12 @@ mod tests {
                     .unwrap()
                     .contains("Tornado Shark | Tab")
             );
+            let race = world.resource::<Race>();
+            let origin = Vec3::from_array(race.current.cars[0].continuous_world_position());
+            let target = Vec3::from_array(race.current.cars[1].continuous_world_position());
+            let behind =
+                bearing(world.get::<Transform>(camera).unwrap(), target - origin).cos() < 0.0;
+            assert_eq!(world.get::<Text>(label).unwrap().contains("Behind"), behind);
         }
         assert!(
             !world

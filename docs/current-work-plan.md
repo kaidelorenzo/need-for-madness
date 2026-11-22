@@ -16,6 +16,10 @@ Real-track follow-up: the Stage 26 opening produced a real Tornado Shark landing
 
 The ignored `report_persistent_landing_oscillation` searches 12 seeds each on four original tracks, with a Tornado Shark driven by AI for up to 30 seconds. It found no five-second near-ground rocking episode once already-settled cars were excluded; this does not exhaust player-controlled jump and landing states.
 
+The player has also observed AI cars stuck oscillating on Four Dimensional Vertigo. A 32-seed, six-bot pack survey included Mighty Eight and checked three-second near-ground rotation; the closest candidate moved in a broad circle on all four wheels. This did not reproduce the reported stuck bounce, and occasional contact or yaw changes must not be treated as proof of it.
+
+Damage appearance: source-based wear phases and the settled wreck palette are covered, but Java also flashes, jitters, and breaks up planes during destruction. Our transition goes directly to a settled palette, and the overall look has not been qualified by side-by-side rendering.
+
 Half-pipe investigation: the previous Rust wall fix could catch an inner cap even
 when a wheel was supported by the adjoining continuous surface. The correction
 recognizes the actual shared support geometry; exposed wall faces still collide.
