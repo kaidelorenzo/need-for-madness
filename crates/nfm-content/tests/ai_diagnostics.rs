@@ -964,3 +964,90 @@ fn report_vertigo_obstacle_limits() {
         }
     });
 }
+
+#[test]
+#[ignore = "observe sustained near-ground rotation after real AI-driven jumps"]
+fn report_real_track_landing_oscillation() {
+    for stage in [1, 7, 17, 26] {
+        let def = RaceOptions {
+            stage: stage.to_string(),
+            tick_hz: 120,
+            bots: 1,
+            cars: vec!["2000tornados".into(), "2000tornados".into()],
+            ai: vec![Profile::advanced_racer()],
+            ..Default::default()
+        }
+        .load(PlayerCount::new(1).unwrap())
+        .unwrap();
+        let mut sim = Simulation::from_definition(&def);
+        let mut previous = None;
+        let mut rotation = 0.0_f32;
+        let mut near_ground_ticks = 0_u32;
+        let mut airborne = 0_u32;
+        for tick in 0..120 * 30 {
+            sim.step([Input::from_bits(Input::UP).unwrap()]);
+            let state = sim.snapshot();
+            let car = &state.cars[1];
+            if stage == 26 && tick == 270 {
+                for (hz, history) in [(21, true), (120, true), (120, false)] {
+                    let mut flat = def.track().clone();
+                    flat.trackers.clear();
+                    let isolated = RaceDefinition::new(flat, def.cars().to_vec(), def.seed())
+                        .unwrap()
+                        .with_tick_hz(hz)
+                        .unwrap()
+                        .with_contact_history(history);
+                    let mut start = state.clone();
+                    start.cars[0].body.x = 100_000.0;
+                    for car in &mut start.cars {
+                        car.ai = None;
+                    }
+                    let mut continuation = traffic::restored(&isolated, start);
+                    for frame in 0..hz * 3 {
+                        continuation
+                            .apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+                                inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed); 2],
+                            }])
+                            .unwrap();
+                        if frame % (hz / 2) == 0 {
+                            let next = continuation.snapshot();
+                            let c = &next.cars[1];
+                            println!(
+                                "TRACK_CONTINUE hz={hz} history={history} frame={frame} y={} angles={:?} support=({},{}) wheel_y={:?}",
+                                c.body.y,
+                                [c.physics.pxy, c.physics.pzy],
+                                c.physics.wtouch,
+                                c.physics.mtouch,
+                                c.physics.scy
+                            );
+                        }
+                    }
+                }
+            }
+            airborne += u32::from(!car.physics.wtouch);
+            let angle = [car.physics.pxy, car.physics.pzy];
+            if car.body.y >= 0.0 && car.body.y <= 350.0 && car.progress.eliminated_at.is_none() {
+                near_ground_ticks += 1;
+                if let Some(old) = previous {
+                    rotation += angle
+                        .into_iter()
+                        .zip(old)
+                        .map(|(a, b): (f32, f32)| ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs())
+                        .sum::<f32>();
+                }
+            } else {
+                near_ground_ticks = 0;
+                rotation = 0.0;
+            }
+            if near_ground_ticks == 120 * 3 && rotation > 90.0 {
+                println!(
+                    "TRACK_OSCILLATION stage={stage} tick={tick} duration_ticks={near_ground_ticks} rotation={rotation:.1} airborne_ticks={airborne} position={:?} angles={angle:?} wheel_y={:?}",
+                    [car.body.x, car.body.y, car.body.z],
+                    car.physics.scy
+                );
+            }
+            previous = Some(angle);
+        }
+        println!("TRACK_SWEEP stage={stage} airborne_ticks={airborne}");
+    }
+}

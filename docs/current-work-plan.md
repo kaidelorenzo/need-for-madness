@@ -12,6 +12,8 @@ Four Dimensional Vertigo opening trace: at 120 Hz several race-goal cars brake n
 
 Neutral flat-ground ten-second landing sweep: 15 Tornado Shark poses at 21 and 120 Hz all settled. A further 120 Hz survey held throttle, steering, or handbrake after landings at multiple speeds and with differing wheel velocities; none reproduced sustained rotation. The report was an actual jump followed by teetering on normal ground until another impact, so these synthetic cases do not rule it out.
 
+Real-track follow-up: the Stage 26 opening produced a real Tornado Shark landing with partial wheel contact and rocking on ordinary ground. In an isolated neutral continuation from that exact 120 Hz state, the 21 Hz run and the 120 Hz run with contact history disabled were flat by the first half-second sample; the default 120 Hz run was still rocking at that sample and flat by one second. This is a lead concerning the accumulated contact probes, not a reproduction of indefinite motion or a direct Java comparison. See the ignored `report_real_track_landing_oscillation`.
+
 Half-pipe investigation: the previous Rust wall fix could catch an inner cap even
 when a wheel was supported by the adjoining continuous surface. The correction
 recognizes the actual shared support geometry; exposed wall faces still collide.
