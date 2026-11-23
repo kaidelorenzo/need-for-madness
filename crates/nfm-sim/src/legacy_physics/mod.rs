@@ -27,6 +27,7 @@ pub(crate) use movement::{
 pub use random::PhysicsRandom;
 pub use stunts::StuntProgress;
 pub(crate) use trig::{cos, sin};
+pub use walls::WallContact;
 
 /// Invoke the port at the movement boundary, retaining adaptation state separately.
 #[allow(clippy::too_many_arguments)]

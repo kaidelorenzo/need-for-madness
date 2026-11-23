@@ -369,6 +369,7 @@ impl Mad {
             rng,
             &mut MotionStep::new(crate::legacy_physics::Step::SOURCE, &mut integration),
         )
+        .is_some()
     }
 
     fn rotate_air_controls(&mut self, body: &mut Body, inverted: bool, step: &MotionStep<'_>) {
@@ -401,7 +402,7 @@ impl Mad {
         trackers: &[Tracker],
         rng: &mut PhysicsRandom,
         step: &mut MotionStep<'_>,
-    ) -> bool {
+    ) -> Option<super::WallContact> {
         let rough_bursts = step.rough_bursts();
         let dt = step.elapsed();
         let up = control.pressed(Input::UP);
@@ -971,7 +972,7 @@ impl Mad {
         let mut handled = [false; 4];
         let mut handled_surface: [Option<&Tracker>; 4] = [None; 4];
         let mut wall_hit = false;
-        let mut wall_contact = false;
+        let mut wall_contact = None;
         for (tracker_index, t) in trackers.iter().enumerate() {
             // Reject only trackers with no wheel inside the source's strict
             // contact box. Read the live probes here: earlier trackers may
@@ -1115,7 +1116,10 @@ impl Mad {
                         handled[k] = true;
                         handled_surface[k] = Some(t);
                         wall_hit = true;
-                        wall_contact |= !t.notwall;
+                        if !t.notwall && wall_contact.is_none() {
+                            wall_contact =
+                                Some(super::WallContact::at([x[k], y[k], z[k]], t.zy, true));
+                        }
                     }
                     if self.wall_collision(
                         t,
@@ -1131,7 +1135,10 @@ impl Mad {
                         handled[k] = true;
                         handled_surface[k] = Some(t);
                         wall_hit = true;
-                        wall_contact |= !t.notwall;
+                        if !t.notwall && wall_contact.is_none() {
+                            wall_contact =
+                                Some(super::WallContact::at([x[k], y[k], z[k]], t.xy, false));
+                        }
                     }
                     if t.zy != 0 && t.zy.abs() != 90 {
                         handled[k] = true;
@@ -1444,7 +1451,8 @@ impl Mad {
             } else {
                 body.geometry.grat
             };
-            wall_contact |= wall.constrain(body, support_offset, self.pzy, self.pxy, trackers);
+            let correction = wall.constrain(body, support_offset, self.pzy, self.pxy, trackers);
+            wall_contact = wall_contact.or(correction);
         }
         if step.java_bug_fixes() && horizontal_planes.contains(&Some(250)) {
             #[cfg(test)]

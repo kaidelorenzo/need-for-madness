@@ -3,6 +3,21 @@
 //! from its front side establish constraints; a back-side arrival stays free.
 use super::{Body, Tracker, chassis};
 
+/// Latest solid contact in source coordinates, for presentation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WallContact {
+    pub point: [f32; 3],
+    pub normal: [f32; 3],
+}
+
+impl WallContact {
+    pub(super) fn at(point: [f32; 3], angle: i32, z_axis: bool) -> Self {
+        let mut normal = [0.0; 3];
+        normal[if z_axis { 2 } else { 0 }] = if angle < 0 { 1.0 } else { -1.0 };
+        Self { point, normal }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Face {
     z_axis: bool,
@@ -145,19 +160,20 @@ impl WallStep {
         pitch: f32,
         roll: f32,
         trackers: &[Tracker],
-    ) -> bool {
+    ) -> Option<WallContact> {
         let orientation = chassis::Orientation {
             heading: body.xz,
             roll,
             pitch,
         };
-        let mut contact = false;
+        let mut contact = None;
         let mut constrain_face = |face: Face| {
             let t = &trackers[face.tracker];
             let points =
                 chassis::wheel_points(body.geometry, grat, orientation, [body.x, body.y, body.z]);
             let axis = if face.z_axis { 2 } else { 0 };
             let mut correction = 0.0_f32;
+            let mut wheel = 0;
             for (k, previous) in self.rigid_previous[axis].iter().copied().enumerate() {
                 let transverse = if face.z_axis {
                     points[0][k]
@@ -171,7 +187,11 @@ impl WallStep {
                     && (transverse - center as f32).abs() < radius as f32
                     && (points[1][k] - t.y as f32).abs() < t.rady as f32
                 {
-                    correction = correction.max(face.sign * (points[axis][k] - face.boundary));
+                    let penetration = face.sign * (points[axis][k] - face.boundary);
+                    if penetration > correction {
+                        correction = penetration;
+                        wheel = k;
+                    }
                 }
             }
             if face.z_axis {
@@ -179,7 +199,15 @@ impl WallStep {
             } else {
                 body.x -= face.sign * correction;
             }
-            contact |= correction > 0.0 && !t.notwall;
+            if correction > 0.0 && !t.notwall && contact.is_none() {
+                let mut point = points.map(|axis| axis[wheel]);
+                point[axis] = face.boundary;
+                contact = Some(WallContact::at(
+                    point,
+                    if face.z_axis { t.zy } else { t.xy },
+                    face.z_axis,
+                ));
+            }
         };
         for face in &self.contacts {
             constrain_face(*face);

@@ -175,6 +175,12 @@ pub struct Track {
 }
 
 impl Track {
+    /// Authored surface class under an X/Z point in source coordinates.
+    #[must_use]
+    pub fn surface_skid(&self, position: [f32; 2]) -> u8 {
+        crate::legacy_physics::surface_skid(&self.trackers, position)
+    }
+
     /// Circuit guidance, excluding auxiliary roads after its trailing `po` marker.
     /// Java wraps focus to zero at an off-route marker. Preserve markers before
     /// the final gate (as in stage 26), so this view can never remove a checkpoint.
@@ -290,6 +296,12 @@ impl CarSnapshot {
     #[must_use]
     pub fn touching_wall(&self) -> bool {
         self.integration.wall_contact
+    }
+
+    /// Contact point and outward normal in source coordinates.
+    #[must_use]
+    pub fn wall_contact(&self) -> Option<crate::legacy_physics::WallContact> {
+        self.integration.wall_contact_location
     }
 
     /// Construct the unchanged starting-grid state without creating a simulation world.

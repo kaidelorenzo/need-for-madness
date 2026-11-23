@@ -95,7 +95,23 @@ fn wall_scraping_emits_without_damage_and_particle_geometry_stays_small() {
         start: StartSequence::Running,
     });
     app.update();
-    assert!(count(&mut app, Kind::Spark) > 0);
+    assert_eq!(count(&mut app, Kind::Spark), 3);
+    let contact = app.world().resource::<Race>().current.cars[0]
+        .wall_contact()
+        .unwrap();
+    let expected = contact_position(contact.point);
+    assert!(
+        expected.x.abs() < 0.001,
+        "contact should be on the wall plane"
+    );
+    let world = app.world_mut();
+    assert!(
+        world
+            .query::<(&RaceParticle, &Transform)>()
+            .iter(world)
+            .filter(|(particle, _)| particle.kind == Kind::Spark)
+            .all(|(_, transform)| transform.translation.distance(expected) < 0.04)
+    );
     let mesh = app
         .world_mut()
         .query::<(&RaceParticle, &Mesh3d)>()
@@ -116,6 +132,71 @@ fn wall_scraping_emits_without_damage_and_particle_geometry_stays_small() {
     );
 }
 #[test]
+fn driving_dust_follows_the_current_surface_after_a_dirt_skid() {
+    let mut app = scene();
+    let track = nfm_sim::race::Track {
+        trackers: vec![nfm_sim::legacy_physics::Tracker {
+            source_object: None,
+            x: 0,
+            y: 250,
+            z: 0,
+            radx: 500,
+            rady: 100,
+            radz: 500,
+            xy: 0,
+            zy: 0,
+            skid: 0,
+            damage: 1,
+            notwall: false,
+        }],
+        ..default()
+    };
+    let definition =
+        RaceDefinition::new(track, vec![nfm_sim::car::CarDefinition::tornado()], 0).unwrap();
+    {
+        let mut race = app.world_mut().resource_mut::<Race>();
+        race.definition = Arc::new(definition);
+        race.current.cars[0].body.x = 600.0;
+        let car = &mut race.current.cars[0];
+        car.physics.wtouch = true;
+        car.physics.scz = [120.0; 4];
+        car.physics.skid_surface = 2;
+        race.previous = race.current.clone();
+    }
+    app.update();
+    assert_eq!(count(&mut app, Kind::Dust), 1);
+
+    {
+        let mut race = app.world_mut().resource_mut::<Race>();
+        race.current.frame += 1;
+        race.current.cars[0].body.x = 0.0;
+        race.previous = race.current.clone();
+    }
+    app.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(Duration::from_millis(200));
+    app.update();
+    assert_eq!(
+        count(&mut app, Kind::Dust),
+        1,
+        "last skid surface must not spawn dust on pavement"
+    );
+    assert_eq!(count(&mut app, Kind::TireSmoke), 0);
+
+    {
+        let mut race = app.world_mut().resource_mut::<Race>();
+        race.current.frame += 2;
+        race.current.cars[0].physics.skid_surface = 0;
+        race.current.cars[0].physics.skid_events += 1;
+        // Simulate rendering after the skid tick has already passed.
+        race.previous = race.current.clone();
+    }
+    app.update();
+    app.update();
+    assert_eq!(count(&mut app, Kind::TireSmoke), 1);
+}
+
+#[test]
 fn impact_landing_skid_repair_and_destruction_have_baseline_effects() {
     let mut app = scene();
     {
@@ -132,8 +213,8 @@ fn impact_landing_skid_repair_and_destruction_have_baseline_effects() {
     app.update();
     assert!(count(&mut app, Kind::Spark) > 0);
     assert!(count(&mut app, Kind::Fragment(0)) > 0);
-    assert_eq!(count(&mut app, Kind::Dust), 4);
-    assert_eq!(count(&mut app, Kind::TireSmoke), 4);
+    assert_eq!(count(&mut app, Kind::Dust), 3);
+    assert_eq!(count(&mut app, Kind::TireSmoke), 0);
     let fragments = count(&mut app, Kind::Fragment(0));
     app.update();
     assert_eq!(

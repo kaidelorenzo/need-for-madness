@@ -95,6 +95,7 @@ pub struct Integration {
     pub(crate) contact_history: Option<super::contact_history::ContactHistory>,
     /// Last movement pass's contact, retained for the next AI sensing phase.
     pub(crate) wall_contact: bool,
+    pub(crate) wall_contact_location: Option<super::WallContact>,
     pub(crate) ground_contact_time: f32,
     /// Valid preceding experimental grip sample for one-tick normalization.
     /// Unsupported passes invalidate it; source comparisons leave it unused.
@@ -359,8 +360,9 @@ impl<'a> MotionStep<'a> {
     pub fn source_double_integer(&self, value: f64) -> f32 {
         value as i32 as f32
     }
-    pub fn record_wall_contact(&mut self, contact: bool) {
-        self.state.wall_contact = contact;
+    pub fn record_wall_contact(&mut self, contact: Option<super::WallContact>) {
+        self.state.wall_contact = contact.is_some();
+        self.state.wall_contact_location = contact;
     }
 }
 

@@ -9,6 +9,7 @@ pub(super) mod sky;
 mod tests;
 use crate::race::Race;
 use bevy::prelude::*;
+use nfm_sim::race::{CarSnapshot, Track};
 pub(super) use particles::{EffectAssets, RaceParticle, animate, prepare};
 use particles::{Emitter, Kind};
 
@@ -17,6 +18,13 @@ pub(super) struct EffectObserver {
     frame: Option<u32>,
     round: u32,
     ambient_step: Option<u64>,
+    observed: Vec<CarEffects>,
+}
+
+#[derive(Default)]
+struct CarEffects {
+    repairs: Option<u32>,
+    skids: Option<u32>,
 }
 pub(super) fn emit(
     mut commands: Commands,
@@ -31,6 +39,7 @@ pub(super) fn emit(
         observer.round = race.current.race.restart.round;
         observer.frame = None;
         observer.ambient_step = None;
+        observer.observed.clear();
         for entity in &particles {
             commands.entity(entity).despawn();
         }
@@ -44,7 +53,8 @@ pub(super) fn emit(
     // including after the race stops. Never require an exact simulation modulus.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let step = (time.elapsed_secs_f64() * 30.0) as u64;
-    let dust_due = due(observer.ambient_step, step, 2);
+    let scrape_due = due(observer.ambient_step, step, 2);
+    let driving_dust_due = due(observer.ambient_step, step, 5);
     let fire_due = due(observer.ambient_step, step, 3);
     observer.ambient_step = Some(step);
     let count = if restarted {
@@ -57,41 +67,31 @@ pub(super) fn emit(
         assets: &assets,
         remaining: particles::LIMIT.saturating_sub(count),
     };
+    observer
+        .observed
+        .resize_with(race.current.cars.len(), CarEffects::default);
     for current in &race.current.cars {
         let id = usize::from(current.id.0);
         let Some(previous) = race.previous.cars.get(id) else {
             continue;
         };
-        let center = super::position(current) + Vec3::Y * 0.35;
         let seed = frame ^ (u32::from(current.id.0) * 0x9e37);
+        let active = !race.is_finished() && !current.physics.is_destroyed();
+        let surface = || {
+            race.definition
+                .track()
+                .surface_skid([current.body.x, current.body.z])
+        };
         if fresh {
-            let damage = current
-                .physics
-                .hitmag
-                .saturating_sub(previous.physics.hitmag);
-            if damage > 0 {
-                let count = usize::try_from((damage / 35).clamp(4, 18)).expect("positive count");
-                let impact = impact_origin(previous, current).unwrap_or(center);
-                emitter.burst(impact, seed, count, Kind::Spark);
-                if damage >= 80 {
-                    emitter.burst(impact, seed.rotate_left(7), 3, Kind::Fragment(id));
-                }
-            }
-            if current.progress.repair.repairs > previous.progress.repair.repairs {
-                emitter.burst(center, seed, 24, Kind::Repair);
-                emitter.burst(center, seed, 1, Kind::RepairFlash);
-            }
-            if current.physics.is_destroyed() && !previous.physics.is_destroyed() {
-                emitter.burst(center, seed, 1, Kind::Flash);
-                emitter.burst(center, seed.rotate_left(13), 12, Kind::Fragment(id));
-                emitter.burst(center, seed.rotate_left(5), 16, Kind::Spark);
-            }
-            if current.physics.wtouch && !previous.physics.wtouch {
-                let landing_speed = previous.physics.motion_velocity()[1];
-                if landing_speed > 30.0 {
-                    wheel_burst(&mut emitter, current, seed, Kind::Dust);
-                }
-            }
+            emit_events(
+                &mut emitter,
+                current,
+                previous,
+                race.definition.track(),
+                &mut observer.observed[id],
+                active,
+                seed,
+            );
         }
         let ambient_seed = seed
             ^ u32::try_from(step & u64::from(u32::MAX))
@@ -100,33 +100,97 @@ pub(super) fn emit(
         let velocity = current.physics.wheel_velocity_sum();
         let moving =
             Vec2::new(velocity[0], velocity[2]).length_squared() > (40.0 * 4.0_f32).powi(2);
-        if dust_due && !race.is_finished() && current.physics.wtouch && moving {
-            if current.physics.capsized {
-                wheel_burst(&mut emitter, current, ambient_seed, Kind::Spark);
-            } else if current.physics.skid != 0
-                || current.physics.skid_events > previous.physics.skid_events
-            {
-                let kind = if current.physics.skid_surface == 0 {
-                    Kind::TireSmoke
-                } else {
-                    Kind::Dust
-                };
-                wheel_burst(&mut emitter, current, ambient_seed, kind);
-            } else if current.physics.skid_surface != 0 {
-                wheel_burst(&mut emitter, current, ambient_seed, Kind::Dust);
+        if active && moving {
+            if current.physics.wtouch {
+                if current.physics.capsized {
+                    if scrape_due {
+                        wheel_puff(&mut emitter, current, ambient_seed, Kind::Spark);
+                    }
+                } else if driving_dust_due && matches!(surface(), 1..=4) {
+                    wheel_puff(&mut emitter, current, ambient_seed, Kind::Dust);
+                }
+            }
+            if scrape_due && let Some(contact) = current.wall_contact() {
+                let point = contact_position(contact.point);
+                let normal = Vec3::from_array(nfm_sim::world::velocity(contact.normal));
+                emitter.burst_moving(
+                    point + normal * 0.03,
+                    ambient_seed,
+                    3,
+                    Kind::Spark,
+                    normal * 4.0,
+                );
             }
         }
-        // Java's wall scrape sparks are independent of damage. Use the existing
-        // contact observation, bounded by the same presentation cadence as dust.
-        if dust_due && moving && current.touching_wall() && !current.physics.is_destroyed() {
-            wheel_burst(&mut emitter, current, ambient_seed, Kind::Spark);
-        }
         if fire_due && current.physics.is_destroyed() {
+            let center = super::position(current) + Vec3::Y * 0.35;
             emitter.burst(center, ambient_seed, 2, Kind::Smoke);
             emitter.burst(center, ambient_seed.rotate_left(11), 2, Kind::Fire);
         }
     }
 }
+fn emit_events(
+    emitter: &mut Emitter<'_, '_, '_>,
+    current: &CarSnapshot,
+    previous: &CarSnapshot,
+    track: &Track,
+    history: &mut CarEffects,
+    active: bool,
+    seed: u32,
+) {
+    let id = usize::from(current.id.0);
+    let center = super::position(current) + Vec3::Y * 0.35;
+    let repaired = current.progress.repair.repairs
+        > history
+            .repairs
+            .replace(current.progress.repair.repairs)
+            .unwrap_or(previous.progress.repair.repairs);
+    let skidded = current.physics.skid_events
+        != history
+            .skids
+            .replace(current.physics.skid_events)
+            .unwrap_or(previous.physics.skid_events);
+    let damage = current
+        .physics
+        .hitmag
+        .saturating_sub(previous.physics.hitmag);
+    if damage > 0 {
+        let count = usize::try_from((damage / 35).clamp(4, 18)).expect("positive count");
+        let impact = impact_origin(previous, current).unwrap_or(center);
+        emitter.burst(impact, seed, count, Kind::Spark);
+        if damage >= 80 {
+            emitter.burst(impact, seed.rotate_left(7), 3, Kind::Fragment(id));
+        }
+    }
+    if repaired {
+        emitter.burst(center, seed, 24, Kind::Repair);
+        emitter.burst(center, seed, 1, Kind::RepairFlash);
+    }
+    if current.physics.is_destroyed() && !previous.physics.is_destroyed() {
+        emitter.burst(center, seed, 1, Kind::Flash);
+        emitter.burst(center, seed.rotate_left(13), 12, Kind::Fragment(id));
+        emitter.burst(center, seed.rotate_left(5), 16, Kind::Spark);
+    }
+    if active && current.physics.wtouch && !current.physics.capsized {
+        if !previous.physics.wtouch && previous.physics.motion_velocity()[1] > 30.0 {
+            let kind = if track.surface_skid([current.body.x, current.body.z]) == 0 {
+                Kind::TireSmoke
+            } else {
+                Kind::Dust
+            };
+            wheel_puff(emitter, current, seed, kind);
+            wheel_puff(emitter, current, seed ^ 1, kind);
+        } else if skidded {
+            let kind = if current.physics.skid_surface == 0 {
+                Kind::TireSmoke
+            } else {
+                Kind::Dust
+            };
+            wheel_puff(emitter, current, seed, kind);
+        }
+    }
+}
+
 /// Damage fragments and sparks originate at the crumpled geometry, as Java's
 /// per-face impacts do. Snapshot differences also handle custom car geometry;
 /// a non-deforming damage event retains the ordinary chassis-center fallback.
@@ -158,10 +222,15 @@ fn impact_origin(
     (weight > 0.0).then(|| super::position(current) + super::rotation(current) * (sum / weight))
 }
 
+fn contact_position(point: [f32; 3]) -> Vec3 {
+    let origin = super::world_position([0; 3]);
+    origin + Vec3::from_array(nfm_sim::world::velocity(point)) * super::LEGACY_SCALE
+}
+
 fn due(previous: Option<u64>, current: u64, interval: u64) -> bool {
     previous.is_none_or(|previous| current / interval > previous / interval)
 }
-fn wheel_burst(
+fn wheel_puff(
     emitter: &mut Emitter<'_, '_, '_>,
     car: &nfm_sim::race::CarSnapshot,
     seed: u32,
@@ -172,14 +241,9 @@ fn wheel_burst(
     let rotation = super::rotation(car);
     let [x, _, z] = car.physics.motion_velocity();
     let drift = Vec3::new(x, 0.0, -z) * (nfm_sim::race::LEGACY_UPDATES_PER_SECOND / 100.0 * 0.12);
-    for (index, (&x, &z)) in geometry.keyx.iter().zip(&geometry.keyz).enumerate() {
-        let point = position + rotation * super::model_position([x, geometry.grat, z]);
-        emitter.burst_moving(
-            point + Vec3::Y * 0.08,
-            seed.wrapping_add(u32::try_from(index).expect("four wheels") * 101),
-            1,
-            kind,
-            drift,
-        );
-    }
+    let wheel = (seed & 3) as usize;
+    let point = position
+        + rotation
+            * super::model_position([geometry.keyx[wheel], geometry.grat, geometry.keyz[wheel]]);
+    emitter.burst_moving(point + Vec3::Y * 0.08, seed, 1, kind, drift);
 }
