@@ -203,3 +203,67 @@ fn a_strong_crossing_car_is_a_threat_before_it_enters_the_lane() {
         }
     }
 }
+
+#[test]
+fn crowded_ramp_approach_keeps_a_supported_side_lane() {
+    let definition = RaceDefinition::practice(crate::roster::PlayerCount::new(2).unwrap());
+    let mut sim = Simulation::from_definition(&definition);
+    sim.step([Input::NEUTRAL; 2]);
+    let snapshot = sim.snapshot();
+    let mut cars = sim.ai_observations().to_vec();
+    let track = crate::race::Track {
+        trackers: vec![crate::legacy_physics::Tracker {
+            source_object: None,
+            x: 0,
+            y: -39,
+            z: 0,
+            radx: 500,
+            rady: 1000,
+            radz: 500,
+            xy: 0,
+            zy: -30,
+            skid: 0,
+            damage: 1,
+            notwall: false,
+        }],
+        ..Default::default()
+    };
+    let index = TrackIndex::new(&track);
+    let goal = DriveGoal {
+        kind: GoalKind::Race,
+        target: [0, 0, -2000],
+        approach: Some([0, 0, 2500]),
+        next: None,
+        speed_limit: None,
+    };
+    cars[0].pose.yaw = 0.0;
+    cars[1].pose.yaw = 0.0;
+    cars[0].speed = 120.0;
+    cars[1].speed = 120.0;
+    for (x, other_z, held) in [
+        (300.0, 700.0, true),
+        (495.0, 700.0, false),
+        (300.0, 1900.0, false),
+    ] {
+        cars[0].position = [x, cars[0].wheel_offset, 1300.0];
+        cars[1].position = [0.0, cars[0].wheel_offset, other_z];
+        let ctx = Context {
+            planning_lead: 0,
+            prediction: None,
+            progress: &snapshot.cars[0].progress,
+            track: &track,
+            cars: &cars,
+            me: &cars[0],
+            hz: 120,
+            index: &index,
+            race: &snapshot.race,
+        };
+        let plan = Plan::new(&ctx, &Driving::default(), goal);
+        let lane = parallel_lane(&ctx, goal, &Traffic::default(), &plan);
+        assert_eq!(
+            lane.map(|point| point[0]),
+            held.then_some(300),
+            "x={x}, traffic z={other_z}"
+        );
+    }
+}

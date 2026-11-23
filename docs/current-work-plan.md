@@ -3418,3 +3418,23 @@ ground. At roughly 3.4 seconds Formula 7 is moving sideways while the faster
 El King approaches from behind. The new crossing check targets a car closing
 ahead of the planned route. The opening pack needs a separate investigation
 of ramp sequencing and post-landing merges.
+
+### Side lanes on crowded ramp approaches
+
+The traffic policy can hold a racer's current offset when moving toward the
+usual line would merge into a car ahead. It checks the existing ramp support
+polygons along the parallel line, including both sides of the vehicle's
+footprint, connected faces through the crest, and walls. A final approach must
+still line up with the required checkpoint opening. This extends ground lane
+holding and leaves the landing and obstacle controllers responsible for their
+existing checks.
+
+In the seed-0 basic Stage 26 roster at 120 Hz, six bots remained active after
+five seconds instead of four. Five reached checkpoint index 2 by 55 seconds
+instead of four. The later pack still had a wreck. An earlier trial also held
+lanes for cars behind and changed approaches even when the other car was beyond
+the intended merge. That introduced damage in the advanced opening fixture.
+The current rule preserves the two existing Nimi ramp regressions and has a
+focused test for usable ramp width, the edge of support, and traffic behind.
+The Garden low-power repair-before-waste diagnostic fails at the same tick on
+the preceding commit and remains separate.

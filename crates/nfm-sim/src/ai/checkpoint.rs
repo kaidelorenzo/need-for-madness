@@ -93,6 +93,30 @@ fn final_approach(ctx: &Context<'_>, position: [f32; 3], gate: &Checkpoint) -> b
     point[0] == gate.x && point[2] == gate.z
 }
 
+/// A ground lane may shift laterally on the final approach only if it
+/// still reaches the required opening. Vertical clearance belongs to flight.
+pub(super) fn ground_lane_is_preserved(ctx: &Context<'_>, target: [i32; 2]) -> bool {
+    let Some(gate) = ctx.track.next_checkpoint(ctx.progress) else {
+        return true;
+    };
+    let start = [ctx.me.position[0], ctx.me.position[2]];
+    let end = target.map(|v| v as f32);
+    let (axis, plane) = match gate.axis {
+        Axis::X => (0, gate.x as f32),
+        Axis::Z => (1, -gate.z as f32),
+    };
+    let along = end[axis] - start[axis];
+    if along == 0.0 {
+        return true;
+    }
+    let t = (plane - start[axis]) / along;
+    if !(0.0..=1.0).contains(&t) || !final_approach(ctx, ctx.me.position, gate) {
+        return true;
+    }
+    let point: [f32; 2] = std::array::from_fn(|i| start[i] + (end[i] - start[i]) * t);
+    crate::rules::checkpoint_opening_contains([point[0], gate.y as f32 - 350.0, -point[1]], gate)
+}
+
 /// A short translation correction must not carry the car outside a required
 /// gate's actual opening. Other circuit legs may cross its plane legitimately.
 pub(super) fn flight_is_preserved(

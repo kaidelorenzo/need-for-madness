@@ -258,7 +258,8 @@ fn parallel_lane(
     let right = [-forward[1], forward[0]];
     let turn = (f64::from(plan.target[0]) - f64::from(ctx.me.position[0])) * right[0]
         + (f64::from(plan.target[1]) - f64::from(ctx.me.position[2])) * right[1];
-    if !ctx.cars.iter().any(|car| {
+    let mut ramp_traffic = false;
+    let near = ctx.cars.iter().any(|car| {
         if car.id == ctx.me.id
             || (car.position[1] - ctx.me.position[1]).abs() > ctx.me.radius + car.radius
         {
@@ -273,15 +274,42 @@ fn parallel_lane(
         let radius = f64::from(ctx.me.radius + car.radius);
         let yaw = f64::from(car.pose.yaw).to_radians();
         let alignment = -libm::sin(yaw) * forward[0] - libm::cos(yaw) * forward[1];
-        along.abs() < radius
-            && lateral.abs() < radius + f64::from(config.pass_offset)
+        let adjacent = lateral.abs() < radius + f64::from(config.pass_offset)
             && lateral * turn > 0.0
-            && alignment > std::f64::consts::FRAC_1_SQRT_2
-    }) {
-        return None;
-    }
+            && alignment > std::f64::consts::FRAC_1_SQRT_2;
+        if adjacent && matches!(goal.kind, GoalKind::Race) {
+            // Check the space ahead at powered pace, including while the grid
+            // is still accelerating. Keep an existing lane only when the
+            // ordinary aim would merge into the other car's corridor.
+            let speed = ctx.me.powered_speed().max(car.powered_speed());
+            let headway = f64::from(speed * LEGACY_UPDATES_PER_SECOND)
+                * f64::from(config.horizon_ms)
+                / 1000.0;
+            ramp_traffic |= along > 0.0
+                && along < radius + headway
+                && lateral.abs() >= radius
+                && lateral.abs() <= turn.abs() + radius;
+        }
+        adjacent && along.abs() < radius
+    });
     let (_, distance) = direction(ctx.me.position, plan.target);
     let target = aim(ctx.me.position, forward, distance);
+    if !near {
+        let reach = f64::from(ctx.me.powered_speed() * LEGACY_UPDATES_PER_SECOND)
+            * f64::from(config.horizon_ms)
+            / 1000.0;
+        if !ramp_traffic
+            || !super::super::checkpoint::ground_lane_is_preserved(ctx, target)
+            || !ctx.geometry().navigation().has_ramp_lane(
+                ctx.track,
+                ctx.me,
+                forward.map(|axis| axis as f32),
+                reach.min(distance) as f32,
+            )
+        {
+            return None;
+        }
+    }
     if ctx
         .geometry()
         .wall_clearance(

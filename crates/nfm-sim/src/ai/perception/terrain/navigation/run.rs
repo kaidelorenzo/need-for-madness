@@ -51,6 +51,61 @@ struct Lane<'a> {
     range: [f32; 2],
 }
 impl NavigationMap {
+    /// A rolling car can hold this line onto an incline and through the crest.
+    /// Callers supply the existing route's direction and how far it may look.
+    pub(in crate::ai) fn has_ramp_lane(
+        &self,
+        track: &crate::race::Track,
+        car: &crate::ai::Observation,
+        forward: [f32; 2],
+        reach: f32,
+    ) -> bool {
+        let position = car.position;
+        self.ramps.iter().any(|feature| {
+            feature.trackers.iter().any(|&id| {
+                let Some(patch) = self.support(SurfaceKind::Tracker(id)) else {
+                    return false;
+                };
+                if !line_interval(&patch.boundary, position, forward)
+                    .is_some_and(|[entry, exit]| entry <= reach && exit > 0.0)
+                {
+                    return false;
+                }
+                let Some(run) = self.ramp_run(feature.id, id, position, forward, car.radius) else {
+                    return false;
+                };
+                let Some(points) = run.approach_from(position, car.wheel_offset, forward) else {
+                    return false;
+                };
+                let crest = run.points.last().expect("ramp run records its crest");
+                let along = |p: [f32; 3]| {
+                    (p[0] - position[0]) * forward[0] + (p[2] - position[2]) * forward[1]
+                };
+                let start = along(run.points[0]);
+                let end = along(*crest);
+                let exit = [
+                    crest[0] + forward[0] * car.wheelbase,
+                    crest[1] + car.wheel_offset,
+                    crest[2] + forward[1] * car.wheelbase,
+                ];
+                end - start >= car.wheelbase
+                    && start <= reach
+                    && points.windows(2).all(|pair| {
+                        self.clearance(track, pair[0], pair[1], car.radius)
+                            .is_none()
+                    })
+                    && self
+                        .clearance(
+                            track,
+                            [crest[0], crest[1] + car.wheel_offset, crest[2]],
+                            exit,
+                            car.radius,
+                        )
+                        .is_none()
+            })
+        })
+    }
+
     pub(in crate::ai::perception::terrain) fn ramp_run(
         &self,
         feature: usize,
