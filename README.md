@@ -558,8 +558,9 @@ The client uses strict FIFO presentation for tear-free VSync and swapchain
 backpressure, avoiding work on frames that the display cannot show.
 HUD components are updated only when their displayed values change, avoiding
 unnecessary text layout and visibility updates.
-A persistent top-right counter shows smoothed render FPS and frame time in
+A persistent bottom-right counter shows smoothed render FPS and frame time in
 milliseconds, refreshed ten times per second in the menu and during races.
+The soundtrack and audio status appear directly above it.
 Rendering uses FIFO presentation with Bevy/wgpu's default maximum frame latency
 of two, allowing CPU and GPU work to overlap. Physics retains its
 independently configured tick rate. FreeSync/variable refresh depends on monitor,

@@ -16,7 +16,7 @@ pub(super) fn spawn(mut commands: Commands) {
             Node {
                 position_type: PositionType::Absolute,
                 right: px(12),
-                top: px(80),
+                bottom: px(48),
                 max_width: percent(50),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::End,
