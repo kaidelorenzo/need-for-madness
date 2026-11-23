@@ -107,6 +107,7 @@ pub(super) struct Scene {
     pub(super) camera: Entity,
     pub framing: Framing,
     pub(super) lineup: bool,
+    pub(super) grid: Option<[u8; 32]>,
     other_cars: Vec<Entity>,
     roster: Option<Vec<(u64, nfm_sim::player::PlayerSelection)>>,
 }
@@ -401,6 +402,7 @@ fn install(
         car: car_entity,
         framing: framing(track, snapshot),
         lineup: false,
+        grid: None,
         other_cars: Vec::new(),
         roster: None,
     });
@@ -513,6 +515,7 @@ pub(super) fn spawn_lineup(
         }
     }
     scene.lineup = true;
+    scene.grid = Some(definition.fingerprint());
 }
 
 /// Presentation-only settle onto the grid while the menu camera descends.
@@ -573,11 +576,18 @@ fn framing(track: &Track, car: &nfm_sim::race::CarSnapshot) -> Framing {
     }
 }
 
-/// Retire the hidden preview when its race replacement is installed.
-/// The application camera survives the transition.
-pub(super) fn retire(mut commands: Commands, scene: Option<Res<Scene>>) {
+/// Transfer the completed grid to the race if it represents the same launch.
+pub(super) fn handoff(
+    mut commands: Commands,
+    scene: Option<Res<Scene>>,
+    race: Res<crate::race::Race>,
+    grid: Option<Res<presentation::GridHandoff>>,
+) {
     if let Some(scene) = scene {
-        commands.entity(scene.root).despawn();
+        if grid.is_none_or(|grid| grid.0 != race.definition.fingerprint()) {
+            commands.entity(scene.root).despawn();
+            commands.remove_resource::<presentation::GridHandoff>();
+        }
         commands.entity(scene.camera).remove::<PreviewCamera>();
         commands.remove_resource::<Scene>();
         commands.remove_resource::<crate::audio::MenuMusic>();

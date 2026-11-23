@@ -136,7 +136,7 @@ impl Plugin for MenuPlugin {
             .add_systems(OnExit(RacePhase::Menu), cleanup)
             .add_systems(
                 Update,
-                preview::retire
+                preview::handoff
                     .after(crate::race::RaceSystems::Load)
                     .before(crate::presentation::setup)
                     .run_if(resource_added::<crate::race::Race>),
@@ -337,9 +337,19 @@ impl Action {
     }
 }
 
-fn cleanup(mut commands: Commands, preview: Option<Res<preview::Scene>>) {
+fn cleanup(
+    mut commands: Commands,
+    preview: Option<Res<preview::Scene>>,
+    launch: Res<crate::race::RacePlugin>,
+) {
     if let Some(preview) = preview {
-        commands.entity(preview.root).insert(Visibility::Hidden);
+        if let Some(grid) = preview.grid
+            && matches!(launch.launch, nfm_config::LaunchMode::Offline { .. })
+        {
+            commands.insert_resource(crate::presentation::GridHandoff(grid));
+        } else {
+            commands.entity(preview.root).insert(Visibility::Hidden);
+        }
     }
     commands.remove_resource::<crate::audio::MenuTheme>();
     commands.remove_resource::<Selection>();
@@ -483,4 +493,5 @@ fn enter(
         None => crate::audio::MenuTheme::default(),
     });
     commands.remove_resource::<preview::Scene>();
+    commands.remove_resource::<crate::presentation::GridHandoff>();
 }

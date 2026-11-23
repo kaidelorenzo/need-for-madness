@@ -103,13 +103,14 @@ readers rooted at their selected parent directories.
 Without a config, `MenuPlugin` starts in `RacePhase::Menu` and owns local track
 and human-car choices, plus normal/casual host and join intent. Configured launches begin at `Preparing` and bypass it. Offline startup moves
 straight to `Loading`; `Connecting` is reserved for actual network setup.
-Committed race launches hide the menu preview and use a simple opaque loading
-panel. The loading worker prepares the track, painted car bodies, and shared
-wheel meshes. The game installs the full scene together behind the panel. The
-render world acknowledges the first race view after its queued pipelines
-settle, then the game reveals the track, cars, and HUD together. The offline
-countdown starts at this handoff. Online simulation keeps the room's timing
-while graphics finish locally. Loading failures offer a return to the menu.
+An offline launch with a completed matching grid keeps that scene on screen.
+The same track and car visuals become the race scene. Launches that need a
+replacement scene use a simple opaque loading panel. The loading worker
+prepares the track, painted car bodies, and shared wheel meshes for those
+launches. The render world acknowledges the race view after its queued
+pipelines settle. The game then reveals the completed race with its HUD and
+starts the offline countdown. Online simulation keeps the room's timing while
+graphics finish locally. Loading failures offer a return to the menu.
 Native Bevy buttons, directional navigation, text editors and controller/keyboard
 prompts feed shared menu actions. `menu::navigation::screens` owns screen contents
 and active-layer selection; `menu::navigation` owns widget construction, focus,

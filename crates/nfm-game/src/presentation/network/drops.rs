@@ -53,7 +53,7 @@ pub(in crate::presentation) fn spawn(commands: &mut Commands) {
         GlobalZIndex(25),
         Node {
             position_type: PositionType::Absolute,
-            bottom: px(30),
+            bottom: px(crate::display::STATUS_HUD_CLEARANCE),
             right: px(22),
             width: px(350),
             padding: UiRect::all(px(12)),

@@ -84,15 +84,14 @@ impl PendingSession {
 }
 pub(super) fn begin(
     mut commands: Commands,
-    assets: Res<AssetServer>,
-    paths: Option<Res<SelectionPaths>>,
+    (assets, paths): (Res<AssetServer>, Option<Res<SelectionPaths>>),
     launch: Res<RacePlugin>,
     player: Res<LocalPlayer>,
-    (mut prepared, mut offline, campaign): (
+    (mut prepared, mut offline): (
         Option<ResMut<crate::menu::PreparedLobby>>,
         Option<ResMut<OfflinePreload>>,
-        Option<Res<crate::menu::ActiveCampaign>>,
     ),
+    campaign: Option<Res<crate::menu::ActiveCampaign>>,
     mut phase: ResMut<NextState<RacePhase>>,
 ) {
     commands.insert_resource(StartupStatus::default());
@@ -383,8 +382,7 @@ fn receive(
 }
 pub(super) fn finish_loading(
     mut commands: Commands,
-    server: Res<AssetServer>,
-    loading: Res<RaceAssets>,
+    (server, loading): (Res<AssetServer>, Res<RaceAssets>),
     assets: (Res<Assets<StageAsset>>, Res<Assets<CarAsset>>),
     (settings, campaign): (Res<RaceSettings>, Option<Res<crate::menu::ActiveCampaign>>),
     mut startup: ResMut<Startup>,

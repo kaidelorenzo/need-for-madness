@@ -523,7 +523,7 @@ fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_des
     assert!(!app.world().contains_resource::<Selection>());
     assert!(!app.world().contains_resource::<preview::Scene>());
     assert!(!app.world().contains_resource::<crate::audio::MenuMusic>());
-    assert!(app.world().get_entity(stage_two_root).is_err());
+    assert!(app.world().get_entity(stage_two_root).is_ok());
 }
 
 #[test]
@@ -4588,8 +4588,8 @@ fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
             if from_menu && *phase != RacePhase::Menu && !app.world().contains_resource::<Race>() {
                 assert_eq!(
                     app.world().get::<Visibility>(overlay),
-                    Some(&Visibility::Inherited),
-                    "loading screen must cover the scene during {phase:?}"
+                    Some(&Visibility::Hidden),
+                    "the completed grid covers loading during {phase:?}"
                 );
             }
             if app.world().contains_resource::<Race>() {
@@ -4603,7 +4603,7 @@ fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
                 if *phase != RacePhase::Menu {
                     assert_eq!(
                         app.world().get::<Visibility>(root),
-                        Some(&Visibility::Hidden)
+                        Some(&Visibility::Inherited)
                     );
                 }
             }
@@ -4620,6 +4620,12 @@ fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
             crate::race::Mode::Offline(_)
         ));
         if let Some(root) = preview {
+            assert!(app.world().get_entity(root).is_ok());
+            assert!(
+                app.world()
+                    .contains_resource::<crate::presentation::GridHandoff>()
+            );
+            return_to_menu(&mut app);
             assert!(app.world().get_entity(root).is_err());
         }
     }
@@ -4628,9 +4634,18 @@ fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
 #[test]
 fn race_loading_holds_the_reveal_and_countdown_until_the_renderer_is_ready() {
     use crate::presentation::{PendingPresentation, WaitForRenderer};
-    for failure in [false, true] {
-        let mut app = launch_app(false);
+    for (from_menu, failure) in [(true, false), (true, true), (false, false), (false, true)] {
+        let mut app = launch_app(from_menu);
         app.insert_resource(WaitForRenderer);
+        let preview = if from_menu {
+            open_mode(&mut app);
+            wait(&mut app, ready);
+            let root = app.world().resource::<preview::Scene>().root;
+            start_race(&mut app);
+            Some(root)
+        } else {
+            None
+        };
         wait(&mut app, World::contains_resource::<Race>);
         for _ in 0..4 {
             app.update();
@@ -4642,8 +4657,25 @@ fn race_loading_holds_the_reveal_and_countdown_until_the_renderer_is_ready() {
             .unwrap();
         assert_eq!(
             app.world().get::<Visibility>(overlay),
-            Some(&Visibility::Inherited)
+            Some(&if from_menu {
+                Visibility::Hidden
+            } else {
+                Visibility::Inherited
+            })
         );
+        if let Some(root) = preview {
+            assert_eq!(
+                app.world().get::<Visibility>(root),
+                Some(&Visibility::Inherited)
+            );
+            assert!(
+                app.world_mut()
+                    .query_filtered::<Entity, With<crate::presentation::CountdownHud>>()
+                    .iter(app.world())
+                    .next()
+                    .is_none()
+            );
+        }
         assert_eq!(
             *app.world().resource::<State<RacePhase>>().get(),
             RacePhase::Loading

@@ -100,13 +100,12 @@ pub(super) fn poll(
 
 pub(super) fn preload_race(
     mut commands: Commands,
-    page: Res<Page>,
+    (page, next): (Res<Page>, Res<NextState<RacePhase>>),
     plan: Option<Res<LaunchPlan>>,
     network: Res<network::NetworkMenu>,
     server: Res<AssetServer>,
     (stages, cars): (Res<Assets<StageAsset>>, Res<Assets<CarAsset>>),
     preload: Option<ResMut<OfflinePreload>>,
-    next: Res<NextState<RacePhase>>,
 ) {
     // Launch consumes the lobby agreement in this same menu update. Keep the
     // existing local job for handoff without starting a new job at that point.

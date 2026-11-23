@@ -148,28 +148,32 @@ impl Plugin for PresentationPlugin {
         app.add_systems(
             Update,
             (
-                (
-                    sync_cars,
-                    nameplates::spawn.run_if(resource_added::<Race>),
-                    present,
-                    wheels::animate,
-                )
-                    .chain(),
+                (sync_cars, present, wheels::animate).chain(),
                 (effects::emit, effects::animate.after(camera::update)).chain(),
                 animate_finish_overlays,
-                result::animate,
                 (camera::controls, camera::update).chain().after(present),
-                standings::update,
-                power::update,
-                announcements::update,
                 network::toggle,
-                network::update,
-                pause::update,
-                countdown_hud,
+                (
+                    result::animate,
+                    standings::update,
+                    power::update,
+                    announcements::update.run_if(resource_exists::<announcements::Announcements>),
+                    network::update,
+                    pause::update,
+                    countdown_hud,
+                )
+                    .after(setup_hud),
             )
                 .after(setup)
                 .after(RaceSystems::Load)
                 .run_if(resource_exists::<Race>),
+        );
+        app.add_systems(
+            Update,
+            (setup_hud, nameplates::spawn)
+                .chain()
+                .after(sync_cars)
+                .run_if(hud_needs_setup),
         );
         app.add_systems(
             PostUpdate,
@@ -230,6 +234,9 @@ pub(super) struct RaceHud;
 pub(super) struct AuxiliaryHud;
 #[derive(Component)]
 pub(super) struct CountdownHud;
+/// The menu has already drawn the complete offline grid for this definition.
+#[derive(Resource)]
+pub(crate) struct GridHandoff(pub [u8; 32]);
 /// Camera-relative stars; cloud and mountain geometry stays in world space.
 #[derive(Component)]
 struct AtmosphereAnchor;
@@ -243,26 +250,42 @@ pub(super) fn setup(
     track: Res<Track>,
     mut stage_materials: ResMut<Assets<StageMaterial>>,
     mut backdrop_materials: ResMut<Assets<BackdropMaterial>>,
-    mut arrows: ResMut<Assets<navigation::ArrowMaterial>>,
     race: Res<Race>,
     camera: Single<Entity, With<RaceCamera>>,
-    mut prepared: Option<ResMut<PreparedRace>>,
+    (mut prepared, grid): (Option<ResMut<PreparedRace>>, Option<Res<GridHandoff>>),
 ) {
-    spawn_world_with_geometry(
-        &mut commands,
-        &mut meshes,
-        &mut images,
-        &mut materials,
-        &mut stage_materials,
-        &mut backdrop_materials,
-        &track,
-        prepared.as_mut().and_then(|prepared| prepared.track.take()),
-    );
+    if grid.is_none() {
+        spawn_world_with_geometry(
+            &mut commands,
+            &mut meshes,
+            &mut images,
+            &mut materials,
+            &mut stage_materials,
+            &mut backdrop_materials,
+            &track,
+            prepared.as_mut().and_then(|prepared| prepared.track.take()),
+        );
+    }
     configure_camera(&mut commands, *camera, &track);
     commands
         .entity(*camera)
         .insert((RaceCamera::default(), ImpactShake::default()));
     effects::prepare(&mut commands, &mut meshes, &mut materials, &race.definition);
+}
+
+fn hud_needs_setup(
+    race: Option<Res<Race>>,
+    grid: Option<Res<GridHandoff>>,
+    phase: Option<Res<State<crate::race::RacePhase>>>,
+    countdown: Query<(), With<CountdownHud>>,
+) -> bool {
+    race.is_some()
+        && countdown.is_empty()
+        && (grid.is_none()
+            || phase.is_some_and(|phase| *phase.get() == crate::race::RacePhase::Racing))
+}
+
+fn setup_hud(mut commands: Commands, mut arrows: ResMut<Assets<navigation::ArrowMaterial>>) {
     commands.spawn((
         Text::new(""),
         CountdownHud,

@@ -1,5 +1,5 @@
 //! Local connection and loading feedback before a race exists.
-use super::AuxiliaryHud;
+use super::{AuxiliaryHud, GridHandoff};
 use crate::{
     input::Prompts,
     race::{Race, RacePhase, RacePlugin, StartupStatus},
@@ -128,6 +128,7 @@ pub(super) fn install(app: &mut App) {
         Update,
         update
             .after(crate::race::RaceSystems::Load)
+            .after(super::setup)
             .run_if(resource_exists::<RacePlugin>),
     );
 }
@@ -182,22 +183,20 @@ fn spawn(mut commands: Commands) {
         });
 }
 fn update(
-    progress: (
-        Res<State<RacePhase>>,
-        Option<Res<StartupStatus>>,
-        Option<Res<PendingPresentation>>,
-    ),
-    race: Option<Res<Race>>,
+    phase: Res<State<RacePhase>>,
+    (status, presentation): (Option<Res<StartupStatus>>, Option<Res<PendingPresentation>>),
+    (race, grid): (Option<Res<Race>>, Option<Res<GridHandoff>>),
     launch: Res<RacePlugin>,
     prompts: Res<Prompts>,
     mut roots: Query<&mut Visibility, With<StartupOverlay>>,
     mut labels: Query<&mut Text, With<Status>>,
 ) {
-    let (phase, status, presentation) = progress;
     let preparing_graphics = presentation
         .as_ref()
         .is_some_and(|presentation| !presentation.ready() || *phase.get() == RacePhase::Loading);
-    let visible = *phase.get() != RacePhase::Menu && (race.is_none() || preparing_graphics);
+    let visible = *phase.get() != RacePhase::Menu
+        && (race.is_none() || preparing_graphics)
+        && (grid.is_none() || *phase.get() == RacePhase::Failed);
     for mut root in &mut roots {
         *root = if visible {
             Visibility::Inherited

@@ -1,6 +1,6 @@
 //! Reversible map-to-grid camera travel, driven only by presentation time.
 use super::{Action, Page, preview::Scene};
-use bevy::prelude::*;
+use bevy::{ecs::system::SystemParam, prelude::*};
 
 const TRANSITION_SECONDS: f32 = 1.2;
 #[derive(Resource, Default)]
@@ -94,6 +94,13 @@ fn travel(
     )
     .looking_at(focus, Vec3::Y)
 }
+#[derive(SystemParam)]
+pub(super) struct LaunchReadiness<'w, 's> {
+    network: Res<'w, super::network::NetworkMenu>,
+    plan: Option<Res<'w, super::LaunchPlan>>,
+    arriving: Query<'w, 's, (), With<super::preview::GridArrival>>,
+}
+
 pub(super) fn update(
     time: Res<Time>,
     page: Res<Page>,
@@ -101,11 +108,11 @@ pub(super) fn update(
     mut journey: ResMut<Journey>,
     mut actions: MessageWriter<Action>,
     mut cameras: Query<&mut Transform, With<PreviewCamera>>,
-    (network, plan, arriving): (
-        Res<super::network::NetworkMenu>,
-        Option<Res<super::LaunchPlan>>,
-        Query<(), With<super::preview::GridArrival>>,
-    ),
+    LaunchReadiness {
+        network,
+        plan,
+        arriving,
+    }: LaunchReadiness,
 ) {
     let Some(scene) = scene else {
         return;

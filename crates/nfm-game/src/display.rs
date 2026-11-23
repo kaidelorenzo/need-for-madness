@@ -13,6 +13,7 @@ use bevy::{
 };
 const MIN_WIDTH: f32 = 960.0;
 const MIN_HEIGHT: f32 = 540.0;
+pub(crate) const STATUS_HUD_CLEARANCE: f32 = 96.0;
 pub(super) fn window_mode(fullscreen: bool, monitor: MonitorSelection) -> WindowMode {
     if fullscreen {
         // Linux builds support Wayland only. Its compositor owns the display
