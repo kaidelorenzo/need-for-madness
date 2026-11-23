@@ -27,6 +27,7 @@ pub(crate) struct EffectAssets {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Spark,
+    WallSpark,
     Dust,
     TireSmoke,
     Smoke,
@@ -37,6 +38,23 @@ pub(super) enum Kind {
     Fragment(usize),
 }
 impl Kind {
+    fn streak(self) -> bool {
+        matches!(self, Self::Spark | Self::WallSpark | Self::Repair)
+    }
+
+    fn scale(self, size: f32, aspect: f32) -> Vec3 {
+        let length = if self == Self::WallSpark { 1.6 } else { 1.0 };
+        Vec3::new(size * aspect, size * length, size)
+    }
+
+    fn mesh(self, assets: &EffectAssets) -> Handle<Mesh> {
+        match self {
+            Self::Fragment(_) => assets.chip.clone(),
+            kind if kind.streak() => assets.streak.clone(),
+            _ => assets.puff.clone(),
+        }
+    }
+
     fn billboard(self) -> bool {
         matches!(
             self,
@@ -175,7 +193,9 @@ impl Emitter<'_, '_, '_> {
             let direction = direction(seed, u32::try_from(index).expect("bounded particles"));
             let variation = 0.75 + direction.y * 0.6;
             let (material, velocity, lifetime, growth, scale, gravity) = match kind {
-                Kind::Spark => (&self.assets.spark, direction * 6.0, 0.34, -0.7, 1.4, 11.0),
+                Kind::Spark | Kind::WallSpark => {
+                    (&self.assets.spark, direction * 6.0, 0.34, -0.7, 1.4, 11.0)
+                }
                 Kind::Dust => (
                     &self.assets.dust,
                     direction * 0.35 + Vec3::Y * 0.35,
@@ -233,7 +253,7 @@ impl Emitter<'_, '_, '_> {
                 center
             };
             let scale = scale * variation;
-            let rotation = if matches!(kind, Kind::Spark | Kind::Repair) {
+            let rotation = if kind.streak() {
                 Quat::from_rotation_arc(Vec3::Y, velocity.normalize_or(Vec3::Y))
             } else {
                 Quat::IDENTITY
@@ -257,16 +277,12 @@ impl Emitter<'_, '_, '_> {
                     aspect,
                     angle: direction.z.atan2(direction.x),
                 },
-                Mesh3d(match kind {
-                    Kind::Fragment(_) => self.assets.chip.clone(),
-                    Kind::Spark | Kind::Repair => self.assets.streak.clone(),
-                    _ => self.assets.puff.clone(),
-                }),
+                Mesh3d(kind.mesh(self.assets)),
                 MeshMaterial3d(material.clone()),
                 NotShadowCaster,
                 Transform::from_translation(origin)
                     .with_rotation(rotation)
-                    .with_scale(Vec3::new(scale * aspect, scale, scale)),
+                    .with_scale(kind.scale(scale, aspect)),
             ));
         }
     }
@@ -306,7 +322,7 @@ pub(crate) fn animate(
             particle.velocity.y -= particle.gravity * dt;
             match particle.kind {
                 Kind::Fragment(_) => transform.rotate(Quat::from_scaled_axis(particle.spin * dt)),
-                Kind::Spark | Kind::Repair => {
+                kind if kind.streak() => {
                     transform.rotation =
                         Quat::from_rotation_arc(Vec3::Y, particle.velocity.normalize_or(Vec3::Y));
                 }
@@ -318,7 +334,7 @@ pub(crate) fn animate(
             let fade = (1.0 - particle.age / particle.lifetime).sqrt();
             let scale =
                 particle.initial_scale * (1.0 + particle.growth * particle.age).max(0.05) * fade;
-            transform.scale = Vec3::new(scale * particle.aspect, scale, scale);
+            transform.scale = particle.kind.scale(scale, particle.aspect);
         });
 }
 #[cfg(test)]

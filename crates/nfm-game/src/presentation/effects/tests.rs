@@ -95,7 +95,7 @@ fn wall_scraping_emits_without_damage_and_particle_geometry_stays_small() {
         start: StartSequence::Running,
     });
     app.update();
-    assert_eq!(count(&mut app, Kind::Spark), 3);
+    assert_eq!(count(&mut app, Kind::WallSpark), 3);
     let contact = app.world().resource::<Race>().current.cars[0]
         .wall_contact()
         .unwrap();
@@ -109,14 +109,14 @@ fn wall_scraping_emits_without_damage_and_particle_geometry_stays_small() {
         world
             .query::<(&RaceParticle, &Transform)>()
             .iter(world)
-            .filter(|(particle, _)| particle.kind == Kind::Spark)
+            .filter(|(particle, _)| particle.kind == Kind::WallSpark)
             .all(|(_, transform)| transform.translation.distance(expected) < 0.04)
     );
     let mesh = app
         .world_mut()
         .query::<(&RaceParticle, &Mesh3d)>()
         .iter(app.world())
-        .find(|(p, _)| p.kind == Kind::Spark)
+        .find(|(p, _)| p.kind == Kind::WallSpark)
         .unwrap()
         .1
         .0

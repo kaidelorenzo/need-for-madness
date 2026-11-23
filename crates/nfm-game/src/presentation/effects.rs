@@ -117,8 +117,8 @@ pub(super) fn emit(
                     point + normal * 0.03,
                     ambient_seed,
                     3,
-                    Kind::Spark,
-                    normal * 4.0,
+                    Kind::WallSpark,
+                    normal * 4.0 + Vec3::Y * 4.0,
                 );
             }
         }
