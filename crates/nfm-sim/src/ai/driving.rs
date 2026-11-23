@@ -434,7 +434,6 @@ fn checked_control(
     goal: DriveGoal,
 ) -> Option<Input> {
     let outcome = || -> Result<Input, &'static str> {
-        config.prediction.as_ref().ok_or("disabled")?;
         let checked = memory.checked.as_ref().ok_or("unavailable")?;
         if !checked.compatible(goal) {
             return Err("goal_changed");

@@ -12,11 +12,15 @@ pub(super) const MAX_HEIGHT_GAP: f32 = 600.0;
 pub(super) fn available(ctx: &Context<'_>, config: &Combat) -> bool {
     ctx.me.power >= f32::from(config.min_power) && ctx.me.damage <= config.max_damage
 }
-pub(super) fn eligible(ctx: &Context<'_>, config: &Combat, car: &Observation) -> bool {
+pub(super) fn opponent(ctx: &Context<'_>, config: &Combat, car: &Observation) -> bool {
     car.id != ctx.me.id
         && car.active
         && (config.target_group != TargetGroup::Humans || car.human)
         && config.target_player.is_none_or(|id| car.id.0 == id)
+}
+
+pub(super) fn eligible(ctx: &Context<'_>, config: &Combat, car: &Observation) -> bool {
+    opponent(ctx, config, car)
         && (car.position[1] - ctx.me.position[1]).abs() < MAX_HEIGHT_GAP
         && distance(ctx.me.position, [car.position[0], car.position[2]])
             <= f64::from(config.max_distance)

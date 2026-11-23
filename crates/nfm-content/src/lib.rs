@@ -199,7 +199,7 @@ impl Catalog {
             })?;
         }
         let mut track = Track::parse_stage(&source, |id| self.object(id))?;
-        track.ambush_spots = metadata.ai.ambush_spots;
+        metadata.ai.apply_locations(&mut track);
         apply_stage_effects(&mut track, name);
         Ok(track)
     }
@@ -278,8 +278,10 @@ pub struct RaceOptions {
     pub bots: u16,
     /// Ordered goal/control profiles: one shared profile or one per bot.
     pub ai: Vec<nfm_sim::ai::config::Profile>,
-    /// Encounter-specific ambush sites; omitted preserves the track sidecar.
+    /// Replace track ambush locations with encounter-specific sites.
     pub ambush_spots: Option<Vec<[i32; 3]>>,
+    /// Override checkpoint-triggered ambushes from the track sidecar.
+    pub ambush_traps: Option<Vec<nfm_sim::race::AmbushTrap>>,
     /// Simulation frequency in Hz (20–240).
     pub tick_hz: u32,
     /// Shared slow-loop period; omitted targets approximately 20 Hz.
@@ -313,6 +315,7 @@ impl Default for RaceOptions {
             bots: 0,
             ai: Vec::new(),
             ambush_spots: None,
+            ambush_traps: None,
             tick_hz: nfm_sim::race::TICK_HZ,
             ai_planning_interval_ticks: None,
             experimental_scaling: true,
@@ -422,12 +425,18 @@ impl RaceOptions {
     ) -> Result<Arc<RaceDefinition>> {
         apply_stage_effects(&mut track, &self.stage);
         if let Some(spots) = &self.ambush_spots {
-            if spots.len() > 64 {
-                return Err(ContentError::StageMetadata(
-                    "at most 64 ambush spots".into(),
-                ));
-            }
             track.ambush_spots.clone_from(spots);
+            track.ambush_traps.clear();
+        }
+        if let Some(traps) = &self.ambush_traps {
+            track.ambush_traps.clone_from(traps);
+        }
+        if track.ambush_traps.len() + track.ambush_spots.len() > 64
+            || track.ambush_traps.iter().any(|trap| !trap.valid())
+        {
+            return Err(ContentError::StageMetadata(
+                "invalid ambush locations or checkpoint windows".into(),
+            ));
         }
         let players = PlayerCount::new(players.get() + usize::from(self.bots))?;
         if !self.grid.is_empty() {

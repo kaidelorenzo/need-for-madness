@@ -100,6 +100,7 @@ fn options() -> RaceOptions {
         scheduled_roughness: true,
         java_bug_fixes: true,
         ambush_spots: None,
+        ambush_traps: None,
         grid: Vec::new(),
         names: Vec::new(),
         stage: "8".into(),

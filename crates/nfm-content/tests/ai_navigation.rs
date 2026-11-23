@@ -240,6 +240,100 @@ fn racers_reapproach_a_missed_gate_without_orbiting_the_old_line() {
 }
 
 #[test]
+fn nimi_carries_speed_through_the_first_stage_26_ramp_in_a_full_grid() {
+    let definition = RaceOptions {
+        stage: "26".into(),
+        cars: [
+            "2000tornados",
+            "masheen",
+            "nimi",
+            "formula7",
+            "king",
+            "radicalone",
+            "drmonster",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+        bots: 6,
+        tick_hz: 120,
+        seed: 0,
+        ..RaceOptions::default()
+    }
+    .load(PlayerCount::new(1).unwrap())
+    .unwrap();
+    for input in [Input::NEUTRAL, Input::from_bits(Input::UP).unwrap()] {
+        let mut sim = Simulation::from_definition(&definition);
+        for _ in 0..3 * definition.tick_hz() {
+            sim.step([input]);
+        }
+        let snapshot = sim.snapshot();
+        let nimi = &snapshot.cars[2];
+        assert!(
+            nimi.body.z > 3800.0 && nimi.physics.speed > 75.0,
+            "Nimi must carry speed through the first ramp: z={} speed={}",
+            nimi.body.z,
+            nimi.physics.speed
+        );
+        assert_eq!(nimi.physics.hitmag, 0, "Nimi must clear the ramp cleanly");
+    }
+}
+
+#[test]
+fn vertigo_racing_line_clears_the_half_pipe_turn_and_takes_the_lower_shortcut() {
+    for hz in [21, 120] {
+        let definition = RaceOptions {
+            stage: "26".into(),
+            cars: vec!["2000tornados".into(), "radicalone".into()],
+            bots: 1,
+            tick_hz: hz,
+            ..RaceOptions::default()
+        }
+        .load(PlayerCount::new(1).unwrap())
+        .unwrap();
+        for (gate, [x, z], passed, seconds) in [
+            (6, [-11_500.0, 1050.0], 7, 8),
+            (11, [-28_700.0, 12_250.0], 13, 14),
+        ] {
+            let mut snapshot = Simulation::from_definition(&definition).snapshot();
+            snapshot.cars[0].body.x = 100_000.0;
+            let car = &mut snapshot.cars[1];
+            car.progress.next_checkpoint = gate;
+            car.body.x = x;
+            car.body.z = z;
+            car.body.xz = 270.0;
+            car.body.y = 250.0 - f32::from(i16::try_from(car.body.geometry.grat).unwrap());
+            car.physics.speed = 85.0;
+            car.physics.scx.fill(car.physics.speed);
+            car.physics.power = 90.0;
+            car.physics.mtouch = true;
+            car.physics.wtouch = true;
+            let (mut sim, mut replay) = initial_pair(&definition, snapshot);
+            for _ in 0..hz * seconds {
+                sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+                    inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+                }])
+                .unwrap();
+                replay.step([Input::NEUTRAL]).unwrap();
+                let state = sim.snapshot();
+                let racer = &state.cars[1];
+                assert_eq!(racer.physics.hitmag, 0, "{hz} Hz near gate {gate}");
+                if racer.progress.next_checkpoint >= passed {
+                    break;
+                }
+            }
+            let state = sim.snapshot();
+            assert_eq!(state, replay.snapshot());
+            let racer = &state.cars[1];
+            assert_eq!(
+                racer.progress.next_checkpoint, passed,
+                "{hz} Hz from gate {gate}: ({}, {})",
+                racer.body.x, racer.body.z
+            );
+        }
+    }
+}
+
+#[test]
 fn nimi_keeps_racing_through_ramps_and_around_the_stretch_wall() {
     use nfm_sim::ai::config::{Controller, Lookahead};
     for hz in [21, 120] {
@@ -702,4 +796,93 @@ fn report_displaced_pillar_contact() {
         states,
     )
     .unwrap();
+}
+
+#[test]
+fn masheen_sets_up_and_launches_a_vertigo_ambush() {
+    use nfm_sim::ai::GoalKind;
+    use nfm_sim::race::PlayerId;
+
+    for hz in [21, 120] {
+        let definition = RaceOptions {
+            stage: "26".into(),
+            cars: vec!["2000tornados".into(), "masheen".into()],
+            bots: 1,
+            tick_hz: hz,
+            ai: vec![Profile::advanced_ambusher()],
+            ..RaceOptions::default()
+        }
+        .load(PlayerCount::new(1).unwrap())
+        .unwrap();
+        let grounded = |player: (f32, f32, f32), bot: (f32, f32, f32)| {
+            let mut start = Simulation::from_definition(&definition).snapshot();
+            for (car, (x, z, yaw)) in start.cars.iter_mut().zip([player, bot]) {
+                car.body.x = x;
+                car.body.z = z;
+                car.body.xz = yaw;
+                car.body.y = 250.0 - f32::from(i16::try_from(car.body.geometry.grat).unwrap());
+                car.physics.mtouch = true;
+                car.physics.wtouch = true;
+                car.physics.xtpower = 210;
+            }
+            start
+        };
+        // The player is beyond the first gate but out of attack range. Use a
+        // position on the opening straight, before Masheen gets to the turn.
+        let mut start = grounded((0.0, 54_900.0, 270.0), (0.0, 42_000.0, 0.0));
+        start.cars[0].progress.next_checkpoint = 1;
+        let (mut sim, mut replay) = initial_pair(&definition, start);
+        for _ in 0..12 * hz {
+            sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+                inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+            }])
+            .unwrap();
+            replay.step([Input::NEUTRAL]).unwrap();
+        }
+        let state = sim.snapshot();
+        assert_eq!(state, replay.snapshot());
+        let bot = &state.cars[1];
+        assert_eq!(
+            bot.ai.as_ref().unwrap().goal(),
+            Some(GoalKind::Ambush(PlayerId(0)))
+        );
+        assert!(
+            (bot.body.x + 14_000.0).hypot(bot.body.z - 48_000.0) <= 350.0
+                && bot.physics.speed.abs() < 2.0,
+            "{hz} Hz: x={} z={} speed={}",
+            bot.body.x,
+            bot.body.z,
+            bot.physics.speed
+        );
+        // At the other opening trap, meet a player moving toward the car.
+        let mut start = grounded((-5600.0, 3000.0, 0.0), (-5600.0, 8000.0, 180.0));
+        let player = &mut start.cars[0];
+        player.progress.next_checkpoint = 2;
+        player.physics.speed = 65.0;
+        player.physics.scz.fill(65.0);
+        let (mut sim, mut replay) = initial_pair(&definition, start);
+        let mut attacked = false;
+        for _ in 0..4 * hz {
+            sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+                inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+            }])
+            .unwrap();
+            replay.step([Input::NEUTRAL]).unwrap();
+            let state = sim.snapshot();
+            attacked |=
+                state.cars[1].ai.as_ref().unwrap().goal() == Some(GoalKind::Combat(PlayerId(0)));
+            if state.cars[0].progress.last_collision.is_some() {
+                break;
+            }
+        }
+        let state = sim.snapshot();
+        assert_eq!(state, replay.snapshot());
+        assert!(attacked, "{hz} Hz: Masheen must launch at the player");
+        assert!(
+            state.cars[0].progress.last_collision.is_some(),
+            "{hz} Hz: Masheen must reach the player. bot=({}, {})",
+            state.cars[1].body.x,
+            state.cars[1].body.z
+        );
+    }
 }

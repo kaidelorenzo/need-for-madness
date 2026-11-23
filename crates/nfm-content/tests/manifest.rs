@@ -2,6 +2,7 @@ use nfm_content::{RaceOptions, RepairLimit, manifest::Manifest};
 use nfm_sim::{
     ai::config::{Combat, Goal, Profile},
     definition::CarPaint,
+    race::AmbushTrap,
     roster::PlayerCount,
 };
 #[test]
@@ -26,6 +27,13 @@ fn portable_settings_preserve_all_race_choices_and_content_hash() {
             ..Profile::default()
         }],
         ambush_spots: Some(vec![[100, 0, 200]]),
+        ambush_traps: Some(vec![AmbushTrap {
+            position: [0, 0, 4000],
+            setup_after: 1,
+            launch_after: 2,
+            launch_near: [0, 5000],
+            launch_radius: 1000,
+        }]),
         tick_hz: 120,
         experimental_scaling: true,
         contact_history: true,

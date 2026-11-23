@@ -395,10 +395,11 @@ lowest roster slot. Set `target_player` to restrict attacks to a specific slot
 (slot 0 is the human in the offline challenge). `target_group = "humans"`
 restricts eligibility to local/remote human-controlled slots. `"prefer_humans"`
 ranks eligible humans before bots, falling back to bots when no human qualifies;
-`"any"` is unrestricted. Ordinary aggressive racers consider all rivals;
-hunter/ambusher presets prefer humans, including all human slots in multiplayer. Finished, eliminated and
-destroyed targets are excluded, as are opponents on substantially different
-levels. Target commitment avoids switching every tick.
+`"any"` is unrestricted. Ordinary aggressive racers consider all rivals.
+Hunters and the ambusher preset's racing-line combat goal prefer humans,
+including all human slots in multiplayer. Finished, eliminated and destroyed
+targets are excluded, as are opponents on substantially different levels.
+Target commitment avoids switching every tick.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -464,24 +465,44 @@ using its existing acceleration tiers and current power over at most three
 seconds. This excludes turning, traction and future inputs, so it is an estimate.
 Timeouts, lost targets and resource limits release the ambush into cooldown.
 
-This is local setup and interception. It does not search a road graph, predict
-collisions, guarantee a successful attack or reproduce Java's scripted stage-26
-sequence. Custom encounters can supply positions and conditions without changing
-the controller or physics. Track sidecars use the same schema for bundled/custom
-content:
+Track sidecars can also define `ambush_traps`. A trap opens when an eligible rival
+has cleared `setup_after` required checkpoints, and stays active through
+`launch_after`. The counts include completed laps. The bot can set up with the
+rival outside combat range and hold until the window closes. At `launch_after`,
+an opponent must enter `launch_radius` of `launch_near` and pass the configured
+combat checks before the bot attacks. The bot ranks rivals using
+`attack.target` and `attack.target_group` both when choosing a reachable
+waiting position and when launching. It prefers the first authored trap for
+equally ranked setups. Positions use world centimetres. On Four Dimensional
+Vertigo, these windows are adapted from Java's Masheen encounter.
+
+The ambusher preset uses `attack.target = "leader"` to prioritize the
+highest-placed eligible rival. Automatic campaign lineups set
+`attack.target_group = "humans"`. Freeplay, including campaign encounters
+opened in Freeplay, uses `"any"` so a leading bot can be the target.
+Custom profiles can set these fields or use `attack.target_player` to pin
+an ambush to a roster slot.
+
+Bundled and custom sidecars use the same schema:
 
 ```toml
 music = 26
 [ai]
 roles = ["ambusher", "focused_racer", "racer", "hunter"]
-ambush_spots = [[-14000, 0, -48000], [-5600, 0, -8000]]
+ambusher_car = "masheen"
+ambush_traps = [
+    { position = [-14000, 0, -48000], setup_after = 1, launch_after = 3, launch_near = [-5600, -47600], launch_radius = 29665 },
+]
 ```
 
+If an encounter requests an ambusher, `ambusher_car` reserves that role for the
+named model when it appears as an eligible automatic opponent.
 Roles repeat to fill the configured bot count; campaign presets retain encounter
 order, while random/menu lobbies shuffle assignments. Explicit `race.ai` overrides
 the role list. Spots describe road elevation in canonical centimetres and are
-shared by all ambushers, independent of their models. At most 16 roles and 64 spots
-are accepted. Spots are part of content agreement; finalized profiles and sidecars
+shared by all ambushers, independent of their models. At most 16 roles and 64
+locations across spots and traps are accepted. Locations are part of content
+agreement. Finalized profiles and sidecars
 travel through the existing lobby content transfer.
 
 ## Controllers
@@ -748,6 +769,14 @@ heuristics and ambush scripts are not copied wholesale: policies can consume
 these observations when a demonstrated behavior needs them. The physics port
 is unchanged by this AI work.
 
+Ordinary race guidance follows turn and ramp hints. Half-pipe hints remain in
+the authored route for optional maneuvers. Four Dimensional Vertigo marks the
+upper loop off-route after checkpoint 12 so the race line and checkpoint
+arrow guide drivers onto the lower southbound lane. Both checkpoint openings
+still govern progress. The heuristic airborne controller keeps the current
+input when a proposed lateral correction would turn a valid gate crossing
+into a miss.
+
 To add a goal/controller, add its typed config and state variant, module,
 dispatch, validation, and canonical memory digest. To add a driving planner,
 add a `DrivingPolicy` variant and its refinement module. `DrivingMemory` holds
@@ -913,6 +942,11 @@ every GGRS snapshot. Query tests reject tall walls, low-speed/incorrect-level
 launches and an overhead obstruction on the approach. Geometry tests cover thin
 walls, apex collisions, release timing, directed front/back visibility, changing
 height and degenerate trackers.
+
+The basic driver can carry a physics-checked clearance prefix to the next
+planning update. Each command still needs matching motion, checkpoint
+progress, and live control inputs. The Stage 26 regression checks that Nimi
+crosses the small opening ramp in the full starting grid at 120 Hz.
 
 The earlier full Stretch Nimi qualification passed at 21/120 Hz in both physics
 modes. V22 route replanning regressed three full-stage timing checks; v23's

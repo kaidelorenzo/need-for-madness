@@ -281,7 +281,12 @@ impl Campaigns {
         }
         let mut defaults = defaults.clone();
         defaults.directory = Some(library.root.clone());
-        let options = campaign.race(index, &library.cars[selection.car].key, &defaults)?;
+        let player = &library.cars[selection.car].key;
+        let options = if choice.is_campaign() {
+            campaign.race(index, player, &defaults)?
+        } else {
+            campaign.practice_race(index, player, &defaults)?
+        };
         Ok(options)
     }
     pub fn save(&mut self) {

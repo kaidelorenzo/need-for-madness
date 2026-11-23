@@ -173,7 +173,9 @@ impl Profile {
             }
         }
         let mut ambush = Ambush::default();
-        ambush.attack.target_group = TargetGroup::PreferHumans;
+        // Checkpoint traps can intercept rivals from the infield. Standings
+        // rank the threat without requiring it to be ahead on our own leg.
+        ambush.attack.target = TargetRule::Leader;
         profile.goals.insert(2, Goal::Ambush(ambush));
         profile
     }

@@ -22,7 +22,7 @@ pub struct RoutePosition {
 pub struct RoadAhead {
     pub position: [f32; 3],
     pub tangent: [f32; 3],
-    /// Raw authored hint (`pt`, `pr`, `ph`, checkpoint); no invented road width.
+    /// Authored racing hint (`pt`, `pr`, checkpoint).
     pub kind: i8,
     pub checkpoint: bool,
 }
@@ -45,7 +45,7 @@ impl RouteMap {
             .racing_route()
             .iter()
             .enumerate()
-            .filter(|(_, p)| p.kind != -3)
+            .filter(|(_, point)| point.guides_racing())
             .map(|(i, p)| {
                 (
                     world::position(p.position).map(|v| v as f32),

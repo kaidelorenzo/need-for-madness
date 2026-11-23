@@ -103,13 +103,14 @@ fn advance(
         tracing::trace_span!(target: crate::ai::diagnostics::TARGET, "clearance", plan=?plan, tick=ctx.progress.elapsed_ticks, player=ctx.me.id.0, steps=tracing::field::Empty, outcome=tracing::field::Empty),
     );
     let damage = ctx.prediction?.dynamics.hitmag;
-    let retain = driving
-        .prediction
-        .as_ref()
-        .filter(|p| p.model == crate::ai::config::GroundModel::Planar)
-        .map_or(0, |p| {
-            crate::ai::ticks(p.replan_ms, ctx.hz).max(ctx.planning_lead)
-        });
+    let retain = match &driving.prediction {
+        // Share exact clearance with the fast controller between plans.
+        None => ctx.planning_lead,
+        Some(prediction) if prediction.model == crate::ai::config::GroundModel::Planar => {
+            crate::ai::ticks(prediction.replan_ms, ctx.hz).max(ctx.planning_lead)
+        }
+        Some(_) => 0,
+    };
     let mut commands = Vec::new();
     let mut passage = ctx
         .track

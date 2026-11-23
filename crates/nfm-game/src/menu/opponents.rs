@@ -37,7 +37,13 @@ pub(super) fn finalize(options: &mut RaceOptions) -> nfm_content::Result<()> {
                 .expect("validated car selection")
                 .as_str()
         });
-        options.ai = nfm_content::ai_assignment::profiles(&catalog, &roles, cars, options.seed)?;
+        options.ai = nfm_content::ai_assignment::profiles(
+            &catalog,
+            &roles,
+            encounter.ambusher_car.as_deref(),
+            cars,
+            options.seed,
+        )?;
     }
     Ok(())
 }
@@ -89,6 +95,7 @@ mod tests {
             ..Default::default()
         };
         finalize(&mut options).unwrap();
+        assert_eq!(options.ai[1], Profile::advanced_ambusher());
         for bot in [0, 2] {
             assert!(
                 [Profile::advanced_racer(), Profile::focused_racer()].contains(&options.ai[bot])

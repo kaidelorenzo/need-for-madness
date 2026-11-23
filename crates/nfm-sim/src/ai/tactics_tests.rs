@@ -6,7 +6,7 @@ use crate::{
     car::CarDefinition,
     definition::RaceDefinition,
     input::Input,
-    race::{Axis, Checkpoint, PlayerId, Simulation, Snapshot, Track},
+    race::{AmbushTrap, Axis, Checkpoint, PlayerId, Simulation, Snapshot, Track},
     rollback::SyncTest,
 };
 fn definition(profile: Profile, humans: usize, hz: u32) -> RaceDefinition {
@@ -769,6 +769,63 @@ fn human_target_groups_handle_multiple_humans_and_ai_slots() {
                 .iter()
                 .all(|car| car.human == (car.id.0 < 2))
         );
+    }
+}
+
+#[test]
+fn checkpoint_ambushes_rank_humans_and_bots_using_the_configured_group() {
+    for (group, slot, expected) in [
+        (TargetGroup::Any, None, 1),
+        (TargetGroup::Humans, None, 0),
+        (TargetGroup::PreferHumans, None, 0),
+        (TargetGroup::Any, Some(0), 0),
+    ] {
+        let profile = ambush_profile(Ambush {
+            attack: Combat {
+                target: TargetRule::Leader,
+                target_group: group,
+                target_player: slot,
+                ..Combat::default()
+            },
+            ..Ambush::default()
+        });
+        let mut track = definition(profile.clone(), 1, 21).track().clone();
+        track.ambush_traps = vec![AmbushTrap {
+            position: [0, 0, 0],
+            setup_after: 0,
+            launch_after: 1,
+            launch_near: [0, -3000],
+            launch_radius: 3000,
+        }];
+        let definition = RaceDefinition::new(track, vec![CarDefinition::tornado(); 3], 0)
+            .unwrap()
+            .with_bots(2)
+            .unwrap()
+            .with_ai_profiles(&[Profile::focused_racer(), profile])
+            .unwrap()
+            .with_tick_hz(21)
+            .unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        let mut setup = sim.snapshot();
+        place(&mut setup, 0, -1200., 3500., 0.);
+        place(&mut setup, 1, 0., 2400., 0.);
+        place(&mut setup, 2, 0., 0., 0.);
+        setup.race.standings = vec![PlayerId(1), PlayerId(0), PlayerId(2)];
+        for (progress, expected_goal) in [
+            (0, GoalKind::Ambush(PlayerId(expected))),
+            (1, GoalKind::Combat(PlayerId(expected))),
+        ] {
+            let mut state = setup.clone();
+            for car in &mut state.cars[..2] {
+                car.progress.next_checkpoint = progress;
+            }
+            sim.restore(&state);
+            let mut replay = replay(&sim, &definition);
+            sim.step([Input::NEUTRAL]);
+            replay.step([Input::NEUTRAL]).unwrap();
+            assert_eq!(sim.snapshot(), replay.snapshot());
+            assert_eq!(goal(&sim), Some(expected_goal), "{group:?} {slot:?}");
+        }
     }
 }
 

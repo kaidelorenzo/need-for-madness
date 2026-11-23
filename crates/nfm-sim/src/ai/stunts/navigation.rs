@@ -91,7 +91,7 @@ pub(super) fn landing_control(
     if direction * (deviation + stopping) >= 45.0 {
         return baseline;
     }
-    super::input(
+    let candidate = super::input(
         (baseline.bits() & !(Input::LEFT | Input::RIGHT))
             | Input::HANDBRAKE
             | if direction > 0.0 {
@@ -99,7 +99,22 @@ pub(super) fn landing_control(
             } else {
                 Input::RIGHT
             },
-    )
+    );
+    let hold = (landing.seconds - f32::from(config.landing_margin_ms) / 1000.0).min(0.25);
+    let preserves_gate = |control| {
+        super::super::checkpoint::flight_is_preserved(
+            ctx,
+            goal.kind,
+            control,
+            hold,
+            landing.seconds,
+        )
+    };
+    if preserves_gate(candidate) || !preserves_gate(baseline) {
+        candidate
+    } else {
+        baseline
+    }
 }
 
 /// Compare brief pitch holds with the existing control. Up+Down can
@@ -244,6 +259,72 @@ fn improves(ctx: &Context<'_>, goal: DriveGoal, baseline: Landing, candidate: La
 mod tests {
     use super::*;
     use crate::{definition::RaceDefinition, race::Simulation, roster::PlayerCount};
+
+    #[test]
+    fn a_lateral_landing_correction_respects_the_required_gate() {
+        use crate::{
+            ai::perception::TrackIndex,
+            race::{Axis, Checkpoint, Track},
+        };
+        let mut sim = Simulation::default();
+        sim.step([Input::NEUTRAL; 2]);
+        let state = sim.snapshot();
+        let mut me = sim.ai_observations()[0].clone();
+        me.position = [600.0, 400.0, 0.0];
+        me.pose.yaw = 0.0;
+        me.velocity = [0.0, 0.0, -100.0];
+        me.attitude = [0.0; 2];
+        me.air_control = [0.0; 4];
+        me.handling.airc = 80;
+        me.radius = 100.0;
+        let track = Track {
+            checkpoints: vec![Checkpoint {
+                x: 0,
+                y: 250,
+                z: 350,
+                axis: Axis::Z,
+            }],
+            route: vec![],
+            ..Track::default()
+        };
+        let index = TrackIndex::new(&track);
+        let ctx = Context {
+            planning_lead: 0,
+            prediction: None,
+            progress: &state.cars[0].progress,
+            track: &track,
+            index: &index,
+            hz: 120,
+            me: &me,
+            cars: &[],
+            race: &state.race,
+        };
+        let landing = ctx.geometry().landing(&me);
+        assert!(landing.is_some());
+        let stunts = Stunts {
+            landing_margin_ms: 100,
+            ..Default::default()
+        };
+        let goal = DriveGoal {
+            approach: None,
+            target: [1600, 0, -1500],
+            next: None,
+            speed_limit: None,
+            kind: GoalKind::Power(0),
+        };
+        assert_eq!(
+            landing_control(&ctx, &stunts, Some(goal), landing, Input::NEUTRAL),
+            Input::NEUTRAL,
+        );
+        let inside = DriveGoal {
+            target: [0, 0, -1500],
+            ..goal
+        };
+        assert_ne!(
+            landing_control(&ctx, &stunts, Some(inside), landing, Input::NEUTRAL),
+            Input::NEUTRAL,
+        );
+    }
 
     #[test]
     fn interception_can_choose_forward_or_lift_without_the_other() {

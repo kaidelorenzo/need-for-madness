@@ -78,7 +78,7 @@ impl StageMetadata {
         let metadata: Self = toml::from_str(source).map_err(|error| error.to_string())?;
         metadata.music.validate()?;
         if !metadata.ai.valid() {
-            return Err("track AI supports at most 16 roles and 64 ambush spots".into());
+            return Err("invalid track AI roles, ambusher car key, or ambush locations".into());
         }
         Ok(metadata)
     }

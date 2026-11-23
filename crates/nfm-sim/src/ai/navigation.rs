@@ -59,7 +59,7 @@ pub(super) fn goal(ctx: &Context<'_>, config: &super::config::Racing) -> DriveGo
     let approach = route_index.and_then(|route_index| {
         (1..=route.len())
             .map(|offset| (route_index + route.len() - offset) % route.len())
-            .find(|&index| route[index].kind != -3)
+            .find(|&index| route[index].guides_racing())
             .map(|index| crate::world::position(route[index].position))
     });
     // A route's outgoing leg is only useful after its gate is collected.
@@ -110,7 +110,7 @@ fn preview_ms(ctx: &Context<'_>, config: &super::config::Racing, corner: Option<
     };
     let previous = (1..route.len())
         .map(|d| (corner + route.len() - d) % route.len())
-        .find(|&i| route[i].kind != -3)
+        .find(|&i| route[i].guides_racing())
         .unwrap_or(corner);
     let at = crate::world::position(route[corner].position);
     let before = crate::world::position(route[previous].position);

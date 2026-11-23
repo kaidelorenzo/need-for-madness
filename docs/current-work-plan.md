@@ -3351,6 +3351,15 @@ sooner but took damage later in the opening pack. The reproducible case is
 for testing a qualified ramp approach that retains obstacle and traffic
 protection.
 
+The obstacle planner's simulated ramp clearance could succeed, then the
+basic controller would apply the flat braking probe again between plans.
+It now reuses the existing checked-command path for that interval. Changed
+motion, checkpoint progress, or live traffic inputs still invalidate the
+commands. In the regression, Nimi clears the first small ramp without
+damage and is moving about 18 m/s after three seconds, with either a parked
+or accelerating player. Before the fix it was still approaching at
+roughly 2.6 m/s.
+
 ### Menu boot and grid arrival
 
 The opening menu requests its selected car and track preview. Browsing
@@ -3366,3 +3375,25 @@ reached the first Wayland presentation in 397–398 ms before the change and
 no boot-time gain in this sample. The first long render schedule took
 94–205 ms across the four launches and ended with 36–37 pipelines pending.
 The next boot investigation is the work on that first render schedule.
+
+### Four Dimensional Vertigo racing line
+
+In the 120 Hz seed-0 basic pack, Radical One spent over 40 seconds near the
+half-pipe turn before checkpoint 7. Its target pointed toward the half pipe
+beside the road. Java selects half-pipe markers for specific maneuvers. The
+racing planner now passes these markers and keeps the checkpoint as the
+required destination. With the new line, Radical One took about eight seconds
+between checkpoints 6 and 7 in the same pack.
+
+The lower lane now connects checkpoints 12 and 13 in the stage's guidance.
+In an A/B run with the same driver code and seed, Radical One took about
+32 seconds on the upper loop and 8.25 seconds on the lower lane. The course
+still has 14 required gates. Two basic opponents and five advanced racers
+completed a lap within 210 seconds in seed 0. Three basic opponents
+completed a lap in seed 7. Formula 7 and El King were wrecked in the opening
+pack with the basic profile in seed 0.
+
+Heuristic airborne steering now preserves a valid estimated gate crossing
+when a lateral correction would move the car outside the opening. The
+regression tests exercise both Stage 26 turns at 21 and 120 Hz with rollback,
+and a lateral correction near a gate before touchdown.

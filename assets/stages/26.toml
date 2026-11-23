@@ -3,8 +3,16 @@ music = 26
 
 [ai]
 roles = ["ambusher", "focused_racer", "racer", "focused_racer", "hunter", "aggressive"]
-# Waiting locations adapted from Control.java L1639; available to every ambusher.
-ambush_spots = [
-    [-14000, 0, -48000], [-5600, 0, -8000], [-12700, 0, -14000],
-    [-35350, 0, -6650], [-42700, 0, -41000], [-1750, 0, 15750],
+ambusher_car = "masheen"
+# Positions and player approach windows adapted from Java Control.java.
+# Checkpoint counts are cumulative over both laps, and coordinates are world cm.
+# The inner and west-side traps launch farther down their approach lanes so
+# the human is within pursuit range when the bot leaves its waiting position.
+ambush_traps = [
+    { position = [-14000, 0, -48000], setup_after = 1, launch_after = 3, launch_near = [-5600, -47600], launch_radius = 29665 },
+    { position = [-5600, 0, -8000], setup_after = 1, launch_after = 2, launch_near = [-7350, 4550], launch_radius = 14832 },
+    { position = [-12700, 0, -14000], setup_after = 4, launch_after = 6, launch_near = [-11200, -5600], launch_radius = 10488 },
+    { position = [-35350, 0, -6650], setup_after = 14, launch_after = 16, launch_near = [-48300, -5600], launch_radius = 10488 },
+    { position = [-42700, 0, -41000], setup_after = 17, launch_after = 19, launch_near = [-40950, -49350], launch_radius = 8367 },
+    { position = [-1750, 0, 15750], setup_after = 21, launch_after = 27, launch_near = [-25900, 14000], launch_radius = 10488 },
 ]

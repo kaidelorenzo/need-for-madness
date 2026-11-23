@@ -449,12 +449,17 @@ impl AiState {
             let valid = match plan.movement.kind {
                 GoalKind::Repair(_) => ctx.me.damage > 0,
                 GoalKind::Combat(_) => pursuit.is_some(),
-                GoalKind::Ambush(id) => attack.is_some_and(|config| {
-                    super::targeting::available(ctx, config)
+                GoalKind::Ambush(id) => self.goal_owner.is_some_and(|owner| {
+                    let (Goal::Ambush(config), GoalState::Ambush(memory)) =
+                        (&profile.goals[owner], &self.goals[owner])
+                    else {
+                        return false;
+                    };
+                    super::targeting::available(ctx, &config.attack)
                         && ctx
                             .cars
                             .iter()
-                            .any(|car| car.id == id && super::targeting::eligible(ctx, config, car))
+                            .any(|car| car.id == id && memory.valid_target(ctx, config, car))
                 }),
                 _ => true,
             };

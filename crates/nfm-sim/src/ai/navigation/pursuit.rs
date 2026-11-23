@@ -14,7 +14,7 @@ pub(super) fn target(
     // bends, so passing a marker cannot suddenly reverse the steering target.
     let previous = (1..=points.len())
         .map(|offset| (route + points.len() - offset) % points.len())
-        .find(|&index| points[index].kind != -3)
+        .find(|&index| points[index].guides_racing())
         .unwrap_or(route);
     let previous = crate::world::position(points[previous].position);
     let route = segment_end(track, route);
@@ -48,7 +48,7 @@ pub(super) fn target(
         }
         index = (index + 1) % points.len();
         let point = &points[index];
-        if point.kind == -3 {
+        if !point.guides_racing() {
             continue;
         }
         let next = crate::world::position(point.position);
@@ -77,7 +77,7 @@ pub(in crate::ai) fn segment_end(track: &Track, route: usize) -> usize {
     let points = track.racing_route();
     let previous = (1..=points.len())
         .map(|offset| (route + points.len() - offset) % points.len())
-        .find(|&index| points[index].kind != -3)
+        .find(|&index| points[index].guides_racing())
         .unwrap_or(route);
     let start = crate::world::position(points[previous].position);
     let end = crate::world::position(points[route].position);
@@ -98,7 +98,7 @@ fn straight_end(track: &Track, route: usize, incoming: [i32; 2]) -> usize {
         }
         let Some(next) = (1..points.len())
             .map(|offset| (end + offset) % points.len())
-            .find(|&index| points[index].kind != -3)
+            .find(|&index| points[index].guides_racing())
         else {
             break;
         };
@@ -161,7 +161,7 @@ pub(super) fn continuation(track: &Track, route: usize) -> Option<[i32; 3]> {
     let points = track.racing_route();
     (1..points.len())
         .map(|offset| (route + offset) % points.len())
-        .find(|&index| points[index].kind != -3)
+        .find(|&index| points[index].guides_racing())
         .map(|index| crate::world::position(points[index].position))
 }
 

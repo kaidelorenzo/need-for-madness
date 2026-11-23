@@ -206,7 +206,7 @@ impl AssetLoader for StageLoader {
                 message: "stage dependency was not loaded",
             })
         })?;
-        track.ambush_spots = metadata.ai.ambush_spots;
+        metadata.ai.apply_locations(&mut track);
         Ok(StageAsset {
             music,
             track,

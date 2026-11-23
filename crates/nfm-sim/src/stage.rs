@@ -24,6 +24,12 @@ pub struct RoutePoint {
     pub position: [i32; 3],
     pub kind: i8,
 }
+impl RoutePoint {
+    /// Off-route and half-pipe hints are available to tactics outside ordinary racing.
+    pub(crate) fn guides_racing(&self) -> bool {
+        !matches!(self.kind, -3 | -4)
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RepairStation {
     pub position: [i32; 3],

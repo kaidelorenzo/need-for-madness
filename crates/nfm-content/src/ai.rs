@@ -35,12 +35,30 @@ pub struct TrackAi {
     /// Desired automatic role mix. Campaigns reserve the final role for the
     /// boss; other assignments honor car preferences. Explicit profiles are exact.
     pub roles: Vec<Role>,
+    /// Car that fills the ambusher role when present among the automatic opponents.
+    pub ambusher_car: Option<String>,
     /// Canonical centimetres, shared by any ambusher using this track.
     pub ambush_spots: Vec<[i32; 3]>,
+    /// Progress-triggered ambushes in order of preference.
+    pub ambush_traps: Vec<nfm_sim::race::AmbushTrap>,
 }
 impl TrackAi {
     pub(crate) fn valid(&self) -> bool {
-        self.roles.len() <= 16 && self.ambush_spots.len() <= 64
+        self.roles.len() <= 16
+            && self
+                .ambusher_car
+                .as_deref()
+                .is_none_or(crate::safe_asset_key)
+            && self.ambush_spots.len() + self.ambush_traps.len() <= 64
+            && self
+                .ambush_traps
+                .iter()
+                .all(nfm_sim::race::AmbushTrap::valid)
+    }
+
+    pub fn apply_locations(self, track: &mut nfm_sim::race::Track) {
+        track.ambush_spots = self.ambush_spots;
+        track.ambush_traps = self.ambush_traps;
     }
     /// Shared desired encounter for menus and campaign stages. Resolved
     /// assignments depend on the chosen cars and retain a feasible role mix.
@@ -65,6 +83,17 @@ impl TrackAi {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nfm_sim::ai::config::{Goal, TargetGroup};
+
+    fn campaign_profile(role: Role) -> Profile {
+        let mut profile = role.profile();
+        for goal in &mut profile.goals {
+            if let Goal::Ambush(ambush) = goal {
+                ambush.attack.target_group = TargetGroup::Humans;
+            }
+        }
+        profile
+    }
     #[test]
     fn unannotated_tracks_share_a_racer_majority_and_authored_roles_stay_exact() {
         let defaults = TrackAi::default();
@@ -106,6 +135,38 @@ mod tests {
         }
     }
     #[test]
+    fn vertigo_campaign_reserves_the_ambush_for_masheen() {
+        for seed in 0..16 {
+            let race = crate::campaign::Edition::Nfm2
+                .race(
+                    15,
+                    "2000tornados",
+                    &crate::RaceOptions {
+                        seed,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            assert_eq!(race.stage, "26");
+            assert_eq!(race.cars[1], "masheen");
+            assert_eq!(race.ai[0], campaign_profile(Role::Ambusher));
+            let practice = crate::campaign::Edition::Nfm2
+                .definition()
+                .practice_race(
+                    15,
+                    "2000tornados",
+                    &crate::RaceOptions {
+                        seed,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            assert_eq!(practice.cars, race.cars);
+            assert_eq!(practice.ai[0], Profile::advanced_ambusher());
+        }
+    }
+
+    #[test]
     fn focused_role_keeps_racing_and_flight_skills_without_combat() {
         use nfm_sim::ai::config::{Controller, Goal};
         let profile = Role::FocusedRacer.profile();
@@ -142,7 +203,7 @@ mod tests {
                     for (car, profile) in race.cars[1..].iter().zip(&race.ai).take(ordinary) {
                         let role = Role::ALL
                             .into_iter()
-                            .find(|role| role.profile() == *profile)
+                            .find(|role| campaign_profile(*role) == *profile)
                             .unwrap();
                         assert!(
                             catalog
@@ -161,7 +222,10 @@ mod tests {
                             .unwrap()
                             .ai
                             .role_mix(race.ai.len());
-                        assert_eq!(race.ai.last().unwrap(), &roles.last().unwrap().profile());
+                        assert_eq!(
+                            race.ai.last().unwrap(),
+                            &campaign_profile(*roles.last().unwrap())
+                        );
                     }
                 }
             }
@@ -183,12 +247,12 @@ mod tests {
             .race(0, "2000tornados", &crate::RaceOptions::default())
             .unwrap();
         assert_eq!(race.cars, ["2000tornados", "masheen"]);
-        assert_eq!(race.ai, [Profile::advanced_ambusher()]);
-        campaign.stages[0].profiles = vec![Profile::focused_racer()];
+        assert_eq!(race.ai, [campaign_profile(Role::Ambusher)]);
+        campaign.stages[0].profiles = vec![Profile::advanced_ambusher()];
         let race = campaign
             .race(0, "2000tornados", &crate::RaceOptions::default())
             .unwrap();
-        assert_eq!(race.ai, [Profile::focused_racer()]);
+        assert_eq!(race.ai, [Profile::advanced_ambusher()]);
     }
 }
 

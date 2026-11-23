@@ -10,15 +10,29 @@ use crate::{ai::Role, car_metadata::RoleWeights};
 pub fn profiles<'a>(
     catalog: &crate::Catalog,
     roles: &[Role],
+    ambusher_car: Option<&str>,
     cars: impl IntoIterator<Item = &'a str>,
     seed: u64,
 ) -> crate::Result<Vec<nfm_sim::ai::config::Profile>> {
+    let mut reserve = ambusher_car.filter(|_| roles.contains(&Role::Ambusher));
     let weights = cars
         .into_iter()
         .map(|key| {
-            catalog
-                .car_metadata(key)
-                .map(|metadata| metadata.ai.role_weights)
+            catalog.car_metadata(key).map(|metadata| {
+                let weights = metadata.ai.role_weights;
+                if reserve == Some(key) && weights.ambusher != 0 {
+                    reserve = None;
+                    RoleWeights {
+                        racer: 0,
+                        focused_racer: 0,
+                        aggressive: 0,
+                        hunter: 0,
+                        ambusher: weights.ambusher,
+                    }
+                } else {
+                    weights
+                }
+            })
         })
         .collect::<crate::Result<Vec<_>>>()?;
     Ok(assign(roles, &weights, seed)

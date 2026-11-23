@@ -136,6 +136,24 @@ impl Default for StageScenery {
     }
 }
 
+/// A waiting position and a checkpoint-bounded approach that an ambusher covers.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AmbushTrap {
+    pub position: [i32; 3],
+    pub setup_after: u16,
+    pub launch_after: u16,
+    pub launch_near: [i32; 2],
+    pub launch_radius: u16,
+}
+
+impl AmbushTrap {
+    #[must_use]
+    pub fn valid(&self) -> bool {
+        self.setup_after <= self.launch_after && self.launch_radius > 0
+    }
+}
+
 #[derive(Resource, Clone, Debug)]
 pub struct Track {
     pub trackers: Vec<Tracker>,
@@ -146,6 +164,7 @@ pub struct Track {
     pub route: Vec<crate::stage::RoutePoint>,
     /// Track-authored tactical locations in canonical centimetres, usable by any car.
     pub ambush_spots: Vec<[i32; 3]>,
+    pub ambush_traps: Vec<AmbushTrap>,
     pub repairs: Vec<crate::stage::RepairStation>,
     pub grid: Vec<crate::stage::GridPosition>,
     pub repair_limit: Option<u8>,
@@ -234,6 +253,7 @@ impl Default for Track {
             objects: Vec::new(),
             route: Vec::new(),
             ambush_spots: Vec::new(),
+            ambush_traps: Vec::new(),
             repairs: Vec::new(),
             grid: Vec::new(),
             repair_limit: None,
