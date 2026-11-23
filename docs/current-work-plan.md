@@ -3299,6 +3299,38 @@ This reproduces the symptom on both presentation paths. The FIFO/Mailbox
 comparison lost window focus, so the brief traces did not establish a mode
 effect. The game continues to use FIFO.
 
+#### Focused presentation and fence traces
+
+With Stage 26 at native resolution and 120 Hz, a 41.87 ms racing frame
+included a 34.99 ms wait for a DRM timeline point. The client had
+committed the queued buffers and the newest acquire fence completed about
+31 ms before the release wait ended. The matching gap in Wayland's reported
+display timestamps was 41.68 ms.
+
+Two focused 12-second samples per presentation mode gave 7–9 estimated
+missed refreshes in FIFO and 6–7 in Mailbox. The longest displayed gaps
+were 41.68 ms and 42.57 ms respectively. Mesa requested presentation
+feedback in FIFO. A temporary client probe requested the same feedback in
+Mailbox. Both samples used the same fullscreen settings and stayed focused.
+
+A standalone Bevy scene with a rotating cube had 41.68 ms gaps in both
+FIFO samples. A separate Wayland EGL probe that just cleared its surface
+also reproduced the gaps. The periodic long gaps often aligned to the
+same phase of the host monotonic clock, ten seconds apart even across
+independent program launches. These results localize this hitch to a
+display path shared by the game and the probes on the GNOME Wayland session.
+
+In a GNOME Shell 50.6 Sysprof capture, one EGL gap took 43.11 ms.
+The KMS thread recorded the page-flip callback 41.59 ms before the
+compositor's frame-clock presentation callback. No compositor frame
+dispatch was marked in that interval.
+
+A separate main-thread sample caught three 41.67–42.73 ms presentation
+gaps, each ten seconds apart. During each gap, most samples were in
+SpiderMonkey garbage-collector marking and GJS wrapper tracing or
+finalization. The installed GJS 1.88.1 source schedules collection
+through a ten-second timer. [GJS 1.88.1 timer source](https://github.com/GNOME/gjs/blob/1.88.1/gjs/context.cpp#L808-L851)
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
