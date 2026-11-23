@@ -3397,3 +3397,24 @@ Heuristic airborne steering now preserves a valid estimated gate crossing
 when a lateral correction would move the car outside the opening. The
 regression tests exercise both Stage 26 turns at 21 and 120 Hz with rollback,
 and a lateral correction near a gate before touchdown.
+
+### Crossing traffic and contact selection
+
+Ground driving now checks an approaching sideways car before it enters the
+current lane when either its remaining damage capacity and handling make the
+exchange unfavorable or its current contact momentum is higher. A diverging
+car still leaves the route alone. Opportunistic pursuit and interception can
+take a near-term side opening against a stronger car when current speed,
+power and handling favor the attacker. An imminent losing head-on exchange
+declines the attack. Explicit pursuit and ambush setup retain their own
+admission rules.
+
+The seed-0 basic roster on Four Dimensional Vertigo had identical one-second
+samples through 55 seconds before and after this change. The opening trace
+in `report_vertigo_traffic` shows that the first Masheen / Formula 7 contact
+starts near 0.95 seconds with both moving in the same direction. Further
+contacts involve cars arriving at the same ramp from the air and from the
+ground. At roughly 3.4 seconds Formula 7 is moving sideways while the faster
+El King approaches from behind. The new crossing check targets a car closing
+ahead of the planned route. The opening pack needs a separate investigation
+of ramp sequencing and post-landing merges.

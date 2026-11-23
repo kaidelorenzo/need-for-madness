@@ -67,40 +67,33 @@ pub(super) fn apply(ctx: &Context<'_>, goal: DriveGoal, config: &Traffic, plan: 
         let blocked_lane = lateral.abs() < clearance
             && ahead <= clearance + closing.max(0.0) * horizon
             && (!car.active || !super::super::targeting::favorable_exchange(ctx.me, car));
-        if !oncoming && !blocked_lane {
+        // A car recovering sideways may start outside our lane and still
+        // reach it before we pass. Keep ordinary parallel pack traffic on
+        // the cheaper following path.
+        let crossing_threat = crossing.abs() > opposing.abs()
+            && (!super::super::targeting::favorable_exchange(ctx.me, car)
+                || super::super::targeting::contact_momentum(car)
+                    > super::super::targeting::contact_momentum(ctx.me));
+        let imminent = (oncoming || crossing_threat)
+            && approaching_contact(ctx.me, car, delta, horizon, clearance);
+        if !imminent && !blocked_lane {
             continue;
-        }
-        if oncoming {
-            let relative = [
-                f64::from(car.velocity[0] - ctx.me.velocity[0]),
-                f64::from(car.velocity[2] - ctx.me.velocity[2]),
-            ];
-            if delta[0] * relative[0] + delta[1] * relative[1] >= 0.0 {
-                continue;
-            }
-            let (_, separation) =
-                super::super::prediction::closest_approach(delta, relative, horizon);
-            if separation[0] * separation[0] + separation[1] * separation[1]
-                >= clearance * clearance
-            {
-                continue;
-            }
         }
         // A blocked lane remains blocked when following-speed control has
         // matched the other car. Do not abandon the passing path merely
         // because that braking removed the immediate closing velocity.
         if conflict.is_none_or(|(_, previous, _)| ahead < previous) {
-            conflict = Some((car, ahead, oncoming));
+            conflict = Some((car, ahead, imminent));
         }
     }
-    let Some((car, ahead, oncoming)) = conflict else {
+    let Some((car, ahead, imminent)) = conflict else {
         return;
     };
-    let Some(target) = passing_target(ctx, goal, config, plan, car, ahead, oncoming) else {
-        if oncoming {
+    let Some(target) = passing_target(ctx, goal, config, plan, car, ahead, imminent) else {
+        if imminent {
             plan.limit(0.0);
         }
-        return; // Keep the current lane; brake when no oncoming escape has room.
+        return; // Keep the current lane; brake when no imminent escape has room.
     };
     let resume = plan.arrival;
     plan.target = target;
@@ -112,6 +105,24 @@ pub(super) fn apply(ctx: &Context<'_>, goal: DriveGoal, config: &Traffic, plan: 
     plan.next = Some(resume);
 }
 
+fn approaching_contact(
+    me: &crate::ai::Observation,
+    car: &crate::ai::Observation,
+    delta: [f64; 2],
+    horizon: f64,
+    clearance: f64,
+) -> bool {
+    let relative = [
+        f64::from(car.velocity[0] - me.velocity[0]),
+        f64::from(car.velocity[2] - me.velocity[2]),
+    ];
+    if delta[0] * relative[0] + delta[1] * relative[1] >= 0.0 {
+        return false;
+    }
+    let (_, gap) = super::super::prediction::closest_approach(delta, relative, horizon);
+    gap[0] * gap[0] + gap[1] * gap[1] < clearance * clearance
+}
+
 fn passing_target(
     ctx: &Context<'_>,
     goal: DriveGoal,
@@ -119,7 +130,7 @@ fn passing_target(
     plan: &Plan,
     car: &crate::ai::Observation,
     ahead: f64,
-    oncoming: bool,
+    imminent: bool,
 ) -> Option<[i32; 2]> {
     let (forward, target_distance) = direction(ctx.me.position, plan.target);
     let right = [-forward[1], forward[0]];
@@ -142,7 +153,7 @@ fn passing_target(
             (f64::from(destination[0]) + right[0] * offset) as i32,
             (f64::from(destination[1]) + right[1] * offset) as i32,
         ];
-        passing_lane_clear(ctx, goal, config, plan, target, oncoming.then_some(car.id))
+        passing_lane_clear(ctx, goal, config, plan, target, imminent.then_some(car.id))
             .then_some(target)
     })
 }
@@ -188,7 +199,7 @@ fn passing_lane_clear(
         if gap >= initial.min(clearance * clearance) {
             return true;
         }
-        // When an oncoming impact is already inside the preferred envelope,
+        // When an imminent impact is already inside the preferred envelope,
         // do not replace a useful dodge with straight-line braking merely
         // because neither side promises full clearance. Require the escape
         // to improve the predicted miss distance over staying on this path.

@@ -161,3 +161,45 @@ fn linear_path_screen_includes_traffic_from_behind() {
         }
     }
 }
+
+#[test]
+fn a_strong_crossing_car_is_a_threat_before_it_enters_the_lane() {
+    let definition = RaceDefinition::practice(crate::roster::PlayerCount::new(2).unwrap());
+    let mut sim = Simulation::from_definition(&definition);
+    sim.step([Input::NEUTRAL; 2]);
+    let snapshot = sim.snapshot();
+    let mut cars = sim.ai_observations().to_vec();
+    cars[0].position = [0.0; 3];
+    cars[0].velocity = [0.0, 0.0, 150.0];
+    cars[0].damage = 60;
+    cars[1].position = [900.0, 0.0, 1000.0];
+    let track = definition.track();
+    let index = TrackIndex::new(track);
+    let goal = DriveGoal {
+        kind: GoalKind::Race,
+        target: [0, 0, 5000],
+        approach: None,
+        next: None,
+        speed_limit: None,
+    };
+    for (lateral, threatens) in [(-135.0, true), (135.0, false)] {
+        cars[1].velocity = [lateral, 0.0, 0.0];
+        let ctx = Context {
+            planning_lead: 0,
+            prediction: None,
+            progress: &snapshot.cars[0].progress,
+            track,
+            cars: &cars,
+            me: &cars[0],
+            hz: 120,
+            index: &index,
+            race: &snapshot.race,
+        };
+        let mut plan = Plan::new(&ctx, &Driving::default(), goal);
+        apply(&ctx, goal, &Traffic::default(), &mut plan);
+        assert_eq!(plan.traffic.is_some() || plan.speed <= 0.0, threatens);
+        if !threatens {
+            assert_eq!(plan.target, [0, 5000]);
+        }
+    }
+}

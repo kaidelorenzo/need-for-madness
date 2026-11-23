@@ -20,18 +20,35 @@ pub(super) fn opponent(ctx: &Context<'_>, config: &Combat, car: &Observation) ->
 }
 
 pub(super) fn eligible(ctx: &Context<'_>, config: &Combat, car: &Observation) -> bool {
+    in_reach(ctx, config, car) && viable_exchange(ctx, config, car, false)
+}
+
+pub(super) fn viable_exchange(
+    ctx: &Context<'_>,
+    config: &Combat,
+    car: &Observation,
+    starting: bool,
+) -> bool {
+    // A committed exchange can spend its configured damage budget without
+    // cancelling after each small scratch.
+    let damage = if starting { ctx.me.damage } else { 0 };
+    !matches!(
+        config.target,
+        TargetRule::Opportunity | TargetRule::RaceThreat
+    ) || exchange_with_damage(ctx.me, car, damage)
+}
+
+pub(super) fn in_reach(ctx: &Context<'_>, config: &Combat, car: &Observation) -> bool {
     opponent(ctx, config, car)
         && (car.position[1] - ctx.me.position[1]).abs() < MAX_HEIGHT_GAP
         && distance(ctx.me.position, [car.position[0], car.position[2]])
             <= f64::from(config.max_distance)
         && (config.target != TargetRule::RaceThreat || race_threat(ctx, car))
-        // A committed exchange can spend its configured damage budget.
-        // Reject an opponent that now outmatches even our undamaged capacity
-        // (e.g. after repair), without cancelling after each small scratch.
-        && (!matches!(
-            config.target,
-            TargetRule::Opportunity | TargetRule::RaceThreat
-        ) || exchange_with_damage(ctx.me, car, 0))
+}
+
+/// Same scalar comparison used to assign authority when a car pair first overlaps.
+pub(super) fn contact_momentum(car: &Observation) -> f32 {
+    (car.power * car.speed * car.handling.moment).abs()
 }
 
 /// A symmetric exchange estimate, not a collision forecast: remaining damage
@@ -71,17 +88,18 @@ pub(super) fn interceptible(ctx: &Context<'_>, config: &Combat, car: &Observatio
     }
 }
 pub(super) fn acquire(ctx: &Context<'_>, config: &Combat, car: &Observation) -> bool {
-    eligible(ctx, config, car)
-        && (!matches!(
-            config.target,
-            TargetRule::Opportunity | TargetRule::RaceThreat
-        ) || favorable_exchange(ctx.me, car))
-        && heading_error(
-            ctx.me.pose,
-            [car.position[0] as i32, car.position[2] as i32],
-        )
-        .unsigned_abs()
-            <= u32::from(config.attack_angle)
+    in_reach(ctx, config, car)
+        && viable_exchange(ctx, config, car, true)
+        && can_start(ctx, config, car)
+}
+
+pub(super) fn can_start(ctx: &Context<'_>, config: &Combat, car: &Observation) -> bool {
+    heading_error(
+        ctx.me.pose,
+        [car.position[0] as i32, car.position[2] as i32],
+    )
+    .unsigned_abs()
+        <= u32::from(config.attack_angle)
         && config.start_gap.as_ref().is_none_or(|range| {
             ctx.route_gap(car.id).is_some_and(|gap| {
                 range.min.is_none_or(|min| gap >= min as f32)

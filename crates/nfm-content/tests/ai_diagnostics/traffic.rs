@@ -339,3 +339,94 @@ fn report_racing_threat_pack() {
 
 #[path = "traffic/canyenaro.rs"]
 mod canyenaro;
+
+#[test]
+#[ignore = "compare the same Vertigo roster with and without traffic policy"]
+fn report_vertigo_traffic() {
+    for use_traffic in [true, false] {
+        let mut profile = Profile::default();
+        if !use_traffic {
+            for controller in &mut profile.controllers {
+                if let Controller::Drive(drive) = controller {
+                    drive
+                        .policies
+                        .retain(|p| !matches!(p, nfm_sim::ai::config::DrivingPolicy::Traffic(_)));
+                }
+            }
+        }
+        let def = RaceOptions {
+            stage: "26".into(),
+            bots: 6,
+            seed: 0,
+            tick_hz: 120,
+            cars: [
+                "2000tornados",
+                "masheen",
+                "nimi",
+                "formula7",
+                "king",
+                "radicalone",
+                "drmonster",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+            ai: vec![profile],
+            ..Default::default()
+        }
+        .load(PlayerCount::new(1).unwrap())
+        .unwrap();
+        let mut sim = Simulation::from_definition(&def);
+        let mut recent = [None; 7];
+        for tick in 1..=120 * 55 {
+            sim.step([Input::NEUTRAL]);
+            if tick <= 120 * 5 {
+                let state = sim.snapshot();
+                for (i, car) in state.cars.iter().enumerate().skip(1) {
+                    if let Some(credit) = car.progress.last_collision
+                        && recent[i] != Some(credit.player)
+                    {
+                        let cars = sim.ai_observations();
+                        let mover = &cars[i];
+                        let other = &cars[usize::from(credit.player.0)];
+                        println!(
+                            "VERTIGO_CONTACT traffic={use_traffic} tick={tick} car={i} other={} positions={:?}/{:?} velocities={:?}/{:?} speeds={:.1}/{:.1} inputs={}/{} damage={}",
+                            credit.player.0,
+                            mover.position,
+                            other.position,
+                            mover.velocity,
+                            other.velocity,
+                            mover.speed,
+                            other.speed,
+                            sim.last_inputs()[i].bits(),
+                            sim.last_inputs()[usize::from(credit.player.0)].bits(),
+                            car.physics.hitmag
+                        );
+                        recent[i] = Some(credit.player);
+                    }
+                }
+            }
+            if [120 * 5, 120 * 55].contains(&tick) {
+                let state = sim.snapshot();
+                let plans = sim.ai_plans();
+                for (i, car) in state.cars.iter().enumerate().skip(1) {
+                    let plan = plans
+                        .iter()
+                        .copied()
+                        .find(|(id, _)| *id == car.id)
+                        .and_then(|(_, plan)| plan);
+                    println!(
+                        "{use_traffic} {tick} {i} {} {:.0} {:.0} {:.0} {} {:?} {:?} {}",
+                        car.progress.next_checkpoint,
+                        car.body.x,
+                        car.body.z,
+                        car.physics.speed,
+                        car.physics.hitmag,
+                        car.progress.last_collision,
+                        plan.map(|p| p.movement.target),
+                        sim.last_inputs()[i].bits()
+                    );
+                }
+            }
+        }
+    }
+}

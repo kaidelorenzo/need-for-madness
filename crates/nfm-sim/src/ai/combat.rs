@@ -51,11 +51,7 @@ impl CombatMemory {
             let id = ctx
                 .cars
                 .iter()
-                .filter(|car| {
-                    targeting::acquire(ctx, config, car)
-                        && targeting::interceptible(ctx, config, car)
-                        && opportunity_open(ctx, config, car, aim(ctx, config, car))
-                })
+                .filter(|car| attack(ctx, config, car, true).is_some())
                 .min_by(|a, b| targeting::rank(ctx, config, a, b))?
                 .id;
             self.engage(id, config, ctx.hz);
@@ -104,11 +100,37 @@ impl CombatMemory {
 /// Refresh a committed opponent's movement intent without selecting a target,
 /// spending a pursuit budget again or starting a tactical planning job.
 pub(super) fn follow(ctx: &Context<'_>, config: &Combat, car: &Observation) -> Option<DriveGoal> {
-    if !targeting::available(ctx, config) || !targeting::eligible(ctx, config, car) {
+    attack(ctx, config, car, false)
+}
+
+fn attack(
+    ctx: &Context<'_>,
+    config: &Combat,
+    car: &Observation,
+    starting: bool,
+) -> Option<DriveGoal> {
+    if !targeting::available(ctx, config)
+        || !targeting::in_reach(ctx, config, car)
+        || (starting
+            && !(targeting::can_start(ctx, config, car)
+                && targeting::interceptible(ctx, config, car)))
+    {
         return None;
     }
     let target = aim(ctx, config, car);
-    if !opportunity_open(ctx, config, car, target) {
+    let normal_exchange = targeting::viable_exchange(ctx, config, car, starting);
+    let viable = if matches!(
+        config.target,
+        TargetRule::Opportunity | TargetRule::RaceThreat
+    ) && matches!(
+        config.tactic,
+        CombatTactic::Pursue | CombatTactic::Intercept
+    ) {
+        contact_viable(ctx, config, car, target, normal_exchange)
+    } else {
+        normal_exchange
+    };
+    if !viable || !opportunity_open(ctx, config, car, target) {
         return None;
     }
     let speed_limit = (config.tactic == CombatTactic::Block
@@ -121,6 +143,53 @@ pub(super) fn follow(ctx: &Context<'_>, config: &Combat, car: &Observation) -> O
         speed_limit,
         kind: GoalKind::Combat(car.id),
     })
+}
+
+/// Use observed momentum only when the current trajectories can meet soon.
+/// A healthy heavy car can still be vulnerable to a strong lateral hit, while
+/// approaching its front when it controls the exchange is a poor trade.
+fn contact_viable(
+    ctx: &Context<'_>,
+    config: &Combat,
+    car: &Observation,
+    target: [i32; 3],
+    normal_exchange: bool,
+) -> bool {
+    if !ctx.grounded() || !car.contact.supported() {
+        return normal_exchange;
+    }
+    let delta = [
+        f64::from(car.position[0] - ctx.me.position[0]),
+        f64::from(car.position[2] - ctx.me.position[2]),
+    ];
+    let relative = [
+        f64::from(car.velocity[0] - ctx.me.velocity[0]),
+        f64::from(car.velocity[2] - ctx.me.velocity[2]),
+    ];
+    let horizon = f64::from(config.lead_ms) * f64::from(LEGACY_UPDATES_PER_SECOND) / 1000.0;
+    let (time, gap) = super::prediction::closest_approach(delta, relative, horizon);
+    if time <= 0.0 || libm::hypot(gap[0], gap[1]) > f64::from(ctx.me.radius + car.radius) {
+        return normal_exchange;
+    }
+    let strike = [
+        f64::from(target[0]) - f64::from(ctx.me.position[0]),
+        f64::from(target[2]) - f64::from(ctx.me.position[2]),
+    ];
+    let length = libm::hypot(strike[0], strike[1]);
+    let speed = libm::hypot(f64::from(car.velocity[0]), f64::from(car.velocity[2]));
+    if length <= f64::EPSILON || speed <= f64::EPSILON {
+        return normal_exchange;
+    }
+    let alignment = (strike[0] * f64::from(car.velocity[0])
+        + strike[1] * f64::from(car.velocity[2]))
+        / (length * speed);
+    let ours = targeting::contact_momentum(ctx.me);
+    let theirs = targeting::contact_momentum(car);
+    if alignment < -std::f64::consts::FRAC_1_SQRT_2 && ours < theirs {
+        false
+    } else {
+        normal_exchange || (alignment.abs() < 0.5 && ours > theirs)
+    }
 }
 
 fn opportunity_open(
@@ -199,4 +268,69 @@ fn aim(ctx: &Context<'_>, config: &Combat, car: &Observation) -> [i32; 3] {
 #[allow(clippy::cast_possible_truncation)] // Explicitly saturated world coordinate.
 fn predicted_coordinate(position: i32, lead: f64) -> i32 {
     (f64::from(position) + lead).clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        ai::perception::TrackIndex, definition::RaceDefinition, input::Input, race::Simulation,
+        roster::PlayerCount,
+    };
+
+    #[test]
+    fn opportunistic_attack_takes_a_side_opening_but_declines_a_losing_head_on_trade() {
+        let definition = RaceDefinition::practice(PlayerCount::new(2).unwrap());
+        let mut sim = Simulation::from_definition(&definition);
+        sim.step([Input::NEUTRAL; 2]);
+        let snapshot = sim.snapshot();
+        let mut cars = sim.ai_observations().to_vec();
+        let track = definition.track();
+        let index = TrackIndex::new(track);
+        let config = Combat {
+            tactic: CombatTactic::Intercept,
+            target: TargetRule::Opportunity,
+            lead_ms: 1000,
+            ..Combat::default()
+        };
+        cars[0].position = [0.0; 3];
+        cars[0].contact.wheel_support = true;
+        cars[0].velocity = [0.0, 0.0, -150.0];
+        cars[0].speed = 150.0;
+        cars[0].power = 98.0;
+        cars[1].contact.wheel_support = true;
+        cars[1].power = 98.0;
+        for side in [true, false] {
+            cars[1].position = if side {
+                [-150.0, 0.0, -400.0]
+            } else {
+                [0.0, 0.0, -400.0]
+            };
+            cars[1].velocity = if side {
+                [55.0, 0.0, 0.0]
+            } else {
+                [0.0, 0.0, 180.0]
+            };
+            cars[1].speed = if side { 55.0 } else { 180.0 };
+            cars[1].handling.moment = if side {
+                cars[0].handling.moment * 1.5
+            } else {
+                cars[0].handling.moment
+            };
+            cars[1].damage = if side { 0 } else { 25 };
+            let ctx = Context {
+                planning_lead: 0,
+                prediction: None,
+                progress: &snapshot.cars[0].progress,
+                track,
+                cars: &cars,
+                me: &cars[0],
+                hz: 120,
+                index: &index,
+                race: &snapshot.race,
+            };
+            assert_eq!(targeting::favorable_exchange(ctx.me, &cars[1]), !side);
+            assert_eq!(attack(&ctx, &config, &cars[1], true).is_some(), side);
+        }
+    }
 }
