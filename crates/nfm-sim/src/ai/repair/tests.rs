@@ -131,14 +131,14 @@ fn no_plan_does_not_cool_down_a_newly_available_repair() {
             ..Repair::default()
         };
         let mut memory = RepairMemory::default();
-        assert!(memory.goal(&ctx, &config).is_none());
+        assert!(memory.goal(&ctx, &config, false).is_none());
         let mut nearby = car.clone();
         nearby.position[2] = -2000.0; // Moving into range, without any failed attempt.
         ctx.me = &nearby;
         let mut selected = false;
         for _ in 0..hz / 2 {
             memory.observe(&ctx, &config);
-            selected |= memory.goal(&ctx, &config).is_some();
+            selected |= memory.goal(&ctx, &config, false).is_some();
         }
         assert!(
             selected,
@@ -217,7 +217,8 @@ fn sustained_balanced_lift_can_admit_and_reach_a_repair() {
                     &Repair {
                         max_distance: 1000,
                         ..Repair::default()
-                    }
+                    },
+                    false,
                 )
                 .is_some(),
             "an achievable airborne repair is not bounded by the ground approach search radius"
@@ -566,5 +567,47 @@ fn alignment_progress_survives_a_detour_but_not_circling_or_a_missing_route() {
         );
         assert!(missing_route.attempt_expired(&ctx, &config));
         assert_eq!(missing_route.closest, best);
+    }
+}
+
+#[test]
+fn underpowered_damaged_car_repairs_earlier_in_threatening_traffic() {
+    let players = crate::roster::PlayerCount::new(2).unwrap();
+    let definition = RaceDefinition::practice(players);
+    let mut sim = Simulation::from_definition(&definition);
+    sim.step([Input::NEUTRAL; 2]);
+    let snapshot = sim.snapshot();
+    let mut cars = sim.ai_observations().to_vec();
+    cars[0].power = 40.0;
+    cars[0].damage = 70;
+    cars[1].power = 98.0;
+    let track = definition.track();
+    let config = Repair::default();
+    let index = TrackIndex::new(track);
+
+    for (separation, damage, expected) in [
+        (600.0, 0, true),
+        (600.0, 90, false),
+        (f32::from(config.opportunity_radius) + 1000.0, 0, false),
+    ] {
+        cars[1].position = cars[0].position;
+        cars[1].position[0] += separation;
+        cars[1].damage = damage;
+        let ctx = Context {
+            planning_lead: 0,
+            prediction: None,
+            me: &cars[0],
+            cars: &cars,
+            track,
+            progress: &snapshot.cars[0].progress,
+            race: &snapshot.race,
+            hz: 120,
+            index: &index,
+        };
+        assert_eq!(
+            urgent(&ctx, &config),
+            expected,
+            "distance={separation} damage={damage}"
+        );
     }
 }

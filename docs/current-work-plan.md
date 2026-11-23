@@ -3438,3 +3438,21 @@ The current rule preserves the two existing Nimi ramp regressions and has a
 focused test for usable ramp width, the edge of support, and traffic behind.
 The Garden low-power repair-before-waste diagnostic fails at the same tick on
 the preceding commit and remains separate.
+
+### Garden repair in faster traffic
+
+At 120 Hz the 70%-damaged Lead Oxide waited for a convenient repair and
+followed the first racing ramp. Its first damage came from the wall on
+touchdown at tick 684, before the pack made contact. Rejecting the optional
+power commitment still produced the same jump from the ordinary race line.
+A comparison prioritizing the reachable Fixit took a different run-up and
+repaired on the starting power.
+
+Repair now considers nearby active cars with greater power and pace that
+would also win the estimated damage exchange. This can advance an existing
+repair need before the fixed urgency threshold. A repair that has already
+started retains its run-up when those rivals move out of range. Existing
+geometry, strategic cost, and attempt expiry still apply. The mixed Garden
+fixture now asserts an actual repair and reaches it at tick 191 (21 Hz) and
+1034 (120 Hz). The separate wall-landing case remains relevant to cars
+that stay on the racing line.

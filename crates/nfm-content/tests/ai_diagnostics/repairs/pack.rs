@@ -336,26 +336,29 @@ fn report_low_power_repair_alignment() {
 }
 
 #[test]
-fn a_low_power_pack_racer_commits_to_repair_before_being_wasted() {
+fn a_low_power_pack_racer_repairs_before_being_wasted() {
     for hz in [21, 120] {
         let mut sim = garden(hz, 0, 6, 40.0, 70);
         let mut committed = false;
+        let mut repaired = false;
         for tick in 1..=hz * 30 {
             crate::traffic::advance(&mut sim);
             let state = sim.snapshot();
             let car = &state.cars[6];
             assert!(
                 car.progress.eliminated_at.is_none(),
-                "no repair commitment before elimination at {hz} Hz tick={tick}"
+                "wasted before reaching the Fixit at {hz} Hz tick={tick}"
             );
-            let ai = car.ai.as_ref().unwrap();
-            assert!(ai.repair_requested_at().is_some());
-            if matches!(ai.goal(), Some(GoalKind::Repair(_))) {
-                committed = true;
+            if car.progress.repair.repairs > 0 {
+                repaired = true;
+                println!("GARDEN_REPAIRED hz={hz} tick={tick}");
                 break;
             }
+            let ai = car.ai.as_ref().unwrap();
+            assert!(ai.repair_requested_at().is_some());
+            committed |= matches!(ai.goal(), Some(GoalKind::Repair(_)));
         }
-        assert!(committed, "admit a real repair at {hz} Hz");
+        assert!(committed && repaired, "reach the Fixit at {hz} Hz");
     }
 }
 

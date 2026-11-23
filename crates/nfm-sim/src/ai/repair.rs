@@ -127,7 +127,7 @@ impl RepairMemory {
             self.cooldown = ticks(config.cooldown_ms, ctx.hz);
         }
     }
-    pub fn goal(&mut self, ctx: &Context<'_>, config: &Repair) -> Option<DriveGoal> {
+    fn goal(&mut self, ctx: &Context<'_>, config: &Repair, urgent: bool) -> Option<DriveGoal> {
         if self.cooldown > 0 && ctx.grounded() {
             return None;
         }
@@ -180,14 +180,14 @@ impl RepairMemory {
                         if ctx.grounded() && distance > f64::from(config.max_distance) {
                             return None;
                         }
-                        return opportunity(ctx, position, config)
+                        return opportunity(ctx, position, config, urgent)
                             .then_some((index, None, distance));
                     }
                     if !ctx.grounded() {
                         return None;
                     }
                     let launch = repair_launch(ctx, position, config)?;
-                    if !opportunity(ctx, launch.entry.map(|v| v as i32), config) {
+                    if !opportunity(ctx, launch.entry.map(|v| v as i32), config, urgent) {
                         return None;
                     }
                     let cost = f64::from(launch.approach_distance);
@@ -364,11 +364,33 @@ impl RepairMemory {
     }
 }
 
-fn opportunity(ctx: &Context<'_>, entry: [i32; 3], config: &Repair) -> bool {
+/// A damaged car that cannot match the pace of nearby stronger rivals has
+/// less opportunity to wait for a convenient repair along the racing line.
+fn urgent(ctx: &Context<'_>, config: &Repair) -> bool {
+    if ctx.me.damage >= config.urgent_damage_percent {
+        return true;
+    }
+    if ctx.me.damage < config.damage_percent {
+        return false;
+    }
+    let own_speed = ctx.me.powered_speed();
+    ctx.cars.iter().any(|car| {
+        car.id != ctx.me.id
+            && car.active
+            && car.power > ctx.me.power
+            && (car.position[1] - ctx.me.position[1]).abs() < super::targeting::MAX_HEIGHT_GAP
+            && distance(ctx.me.position, [car.position[0], car.position[2]])
+                <= f64::from(config.opportunity_radius)
+            && !super::targeting::favorable_exchange(ctx.me, car)
+            && car.powered_speed() > own_speed
+    })
+}
+
+fn opportunity(ctx: &Context<'_>, entry: [i32; 3], config: &Repair, urgent: bool) -> bool {
     if !investment::worthwhile(ctx, entry, config.strategy) {
         return false;
     }
-    if !ctx.grounded() || ctx.me.damage >= config.urgent_damage_percent {
+    if !ctx.grounded() || urgent {
         return true;
     }
     let view = ctx.geometry();

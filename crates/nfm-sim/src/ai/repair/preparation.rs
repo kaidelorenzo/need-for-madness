@@ -1,7 +1,7 @@
 //! A repair can own a power-building task without suppressing its scoring flight.
 use super::{
     Context, DriveGoal, GoalKind, Repair, RepairMemory, distance, investment, opportunity,
-    repair_launch_with,
+    repair_launch_with, urgent,
 };
 use crate::ai::{config, power::PowerMemory};
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,16 +24,8 @@ impl RepairMemory {
         let _span =
             tracing::trace_span!(target: crate::ai::diagnostics::TARGET, "repair_goal").entered();
         let racing_goal = route.goal;
-        if ctx.grounded()
-            && let Some(station) = self
-                .target
-                .or_else(|| self.preparation.as_ref().map(|p| p.station))
-            && !investment::worthwhile(
-                ctx,
-                crate::world::position(ctx.track.repairs[station].position),
-                config.strategy,
-            )
-        {
+        let urgent = urgent(ctx, config);
+        if ctx.grounded() && !self.investment_is_affordable(ctx, config) {
             self.target = None;
             self.approach = None;
             self.preparation = None;
@@ -58,18 +50,19 @@ impl RepairMemory {
                 || crate::world::position(ctx.track.repairs[station].position),
                 super::Approach::entry,
             );
-            if !opportunity(ctx, point, config) {
+            if !opportunity(ctx, point, config, urgent) {
                 self.waiting = false;
                 self.target = None;
                 self.approach = None;
                 return None;
             }
         }
-        if self.preparation.as_ref().is_some_and(|p| {
-            ctx.me.power > f32::from_bits(p.starting_power)
-                || ctx.me.damage >= config.urgent_damage_percent
-        }) && ctx.grounded()
-            && let Some(goal) = self.goal(ctx, config)
+        if self
+            .preparation
+            .as_ref()
+            .is_some_and(|p| ctx.me.power > f32::from_bits(p.starting_power) || urgent)
+            && ctx.grounded()
+            && let Some(goal) = self.goal(ctx, config, urgent)
         {
             self.preparation = None;
             return Some(goal);
@@ -81,8 +74,9 @@ impl RepairMemory {
         if self.preparation.is_some() && ctx.me.power >= 98.0 {
             self.preparation = None;
         }
+        let committed = self.target.is_some() && !self.waiting;
         if self.preparation.is_none()
-            && let Some(goal) = self.goal(ctx, config)
+            && let Some(goal) = self.goal(ctx, config, urgent)
         {
             // A running approach steers at the crest. Strategic proximity is
             // instead measured to its stable entry: waiting for the crest
@@ -96,14 +90,20 @@ impl RepairMemory {
                 // Its entry recedes behind a committed driver; that is progress,
                 // not a reason to hand the ramp back to ordinary racing.
                 && self.approach.as_ref().is_none_or(|a| !a.is_running())
-                && ctx.me.damage < config.urgent_damage_percent
+                && !urgent
+                && !committed
                 && distance(ctx.me.position, [entry[0] as f32, entry[2] as f32])
                     > f64::from(config.opportunity_radius);
             if self.waiting {
                 self.stalled = 0;
                 return Some(racing_goal);
             }
-            if let Some(power_goal) = self.prepare_before(ctx, config, route, power, stunts) {
+            // A cleared pack is progress. Keep driving to the admitted ring
+            // instead of handing the route back as soon as pressure drops.
+            if !urgent
+                && !committed
+                && let Some(power_goal) = self.prepare_before(ctx, config, route, power, stunts)
+            {
                 return Some(power_goal);
             }
             return Some(goal);
@@ -118,7 +118,7 @@ impl RepairMemory {
         }
         let stunts = stunts?;
         if self.preparation.is_none() && search_due && ctx.grounded() {
-            self.find_preparation(ctx, config);
+            self.find_preparation(ctx, config, urgent);
         }
         self.preparation.as_ref()?;
         // Finish this preparatory flight and reassess after the real award.
@@ -135,7 +135,19 @@ impl RepairMemory {
         // must not suppress scoring while we are still acquiring its prerequisite.
         Some(racing_goal)
     }
-    fn find_preparation(&mut self, ctx: &Context<'_>, config: &Repair) {
+    fn investment_is_affordable(&self, ctx: &Context<'_>, config: &Repair) -> bool {
+        self.target
+            .or_else(|| self.preparation.as_ref().map(|p| p.station))
+            .is_none_or(|station| {
+                investment::worthwhile(
+                    ctx,
+                    crate::world::position(ctx.track.repairs[station].position),
+                    config.strategy,
+                )
+            })
+    }
+
+    fn find_preparation(&mut self, ctx: &Context<'_>, config: &Repair, urgent: bool) {
         let mut capable = ctx.me.clone();
         capable.power = 98.0;
         capable.speed = capable.powered_speed();
@@ -154,7 +166,7 @@ impl RepairMemory {
             .filter_map(|(i, ring)| {
                 let target = crate::world::position(ring.position);
                 let launch = repair_launch_with(ctx, &capable, target, config)?;
-                opportunity(ctx, launch.entry.map(|v| v as i32), config)
+                opportunity(ctx, launch.entry.map(|v| v as i32), config, urgent)
                     .then_some((i, f64::from(launch.approach_distance)))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
@@ -174,12 +186,6 @@ impl RepairMemory {
         power: &mut PowerMemory,
         stunts: Option<&config::Stunts>,
     ) -> Option<DriveGoal> {
-        // `goal` has already admitted this repair at the car's available power.
-        // Match the urgent-preparation override in `plan`: postponing it here
-        // would immediately undo that override on the next grounded tick.
-        if ctx.me.damage >= config.urgent_damage_percent {
-            return None;
-        }
         let stunts = stunts?;
         let approach = self.approach.as_ref()?;
         let settings = config::Power {
