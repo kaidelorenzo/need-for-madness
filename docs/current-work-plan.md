@@ -3741,6 +3741,75 @@ car-seconds. The number of drivers spending over a second below 80%
 increased from six to nine. Airborne peer collisions remain a separate
 problem.
 
+#### Max Revenge's final Garden ramp
+
+The 120 Hz seed-1 miss reproduces on driver v68 (`64c61c4`). Max Revenge
+reserved ramp 258 and captured its run-up at tick 4006. An isolated replay
+from tick 4080 reached the crest under neutral input without touching a
+wall. By tick 4140, the live driver had slowed from 134 to 92 source
+speed units and its steering target shifted about 1,070 cm sideways
+from the planned ramp line. From that later snapshot, neutral input hit
+the ramp face, while holding throttle still produced a wall-free
+takeoff. In the pack the car followed the side target, then crossed the
+crest plane grounded and roughly 7 m off line. It finished at 57.1 power.
+The isolated replays establish reachability from those states without
+peer interactions, through the crest.
+
+The same pack on driver v71 (`1b8e32d`) launches from ramp 258 at tick
+4067, refreshes its full-power protection after landing, and completes
+the lap at tick 4756 with 98 power. The recorded trace also matches
+driver v70 (`5b6c65a`); this comparison does not isolate an individual
+change within v70. The earlier jump on the third leg still hits a wall
+at tick 2720 before Max Revenge refills later on that leg.
+
+#### Max Revenge's third-leg wall contact
+
+The 120 Hz seed-1 trace reserves ramp 153 at tick 2419. At reservation,
+the exit screen's centerline road probe sees no wall. The car leaves the
+ramp at tick 2550 near the same centerline, with essentially zero lateral
+velocity. Its first airborne input is a left roll. By tick 2640, the
+chassis has moved about 7.8 m sideways from takeoff. At tick 2720 its
+offset is still about 6.8 m and a wheel hits the wall. Max Revenge earns
+no power before the hit and refills later on the third leg.
+
+An isolated production-physics replay of the recorded inputs hits the
+same wall on the same tick. A neutral replay from the exact takeoff
+clears it and reaches wheel support. Removing lateral buttons from the
+first 48 ticks of the recorded inputs also clears it; removing them for
+24 ticks still hits. Neither clean replay earns a refill over the
+recorded 300-tick window. The isolated replays establish that the
+airborne inputs turn a clear takeoff into a wall strike.
+
+From the same tick-2550 snapshot, changing only Max Revenge's allowed
+stunts to a backflip or front tabletop let it land and bank 98 power
+without wall contact, peer contact or added damage over the next 480
+ticks. They banked at ticks 2912 and 2919. Both rolls and both lateral
+tabletops hit walls in that window, as did the back tabletop. Suppressing
+new scoring attempts produced a clean landing without a refill.
+
+The existing predictive controller, with the three pitch maneuvers
+available, qualified a clean flight and banked 98 at tick 2915. With
+the full maneuver list it banked 98 without damage at tick 2856, then hit
+Formula 7 after landing. Both predictive cases stayed clear of walls.
+All variants replayed exactly from the saved takeoff. These were
+takeoff-local profile trials with the rest of the pack running normally.
+
+A disposable heuristic trial screened lateral candidates by feeding
+their estimated net input duration into the existing fixed-pose
+landing and wall forecast. From the unmodified tick-2550 state it
+rejected both rolls, then the normal ranking chose the front tabletop
+and banked 98 at tick 2919 with zero added damage. Replay was exact.
+Using the full maneuver duration as one directional hold missed the
+left-roll hazard and broke the 55-power Garden overflight. The
+net-duration lateral screen passed all 43 active AI diagnostics,
+including the 11 Garden checks and the Stage 1 crest regression.
+
+In three 4,800-tick Garden seed-1 pack runs per variant, release tick
+p99 was 2.83–3.15 ms with the screen off and 1.86–2.50 ms with it on.
+The screen changes earlier stunt decisions and thus the later pack
+workload, so this compares end-to-end runs rather than the isolated
+cost of a wall query. The default controller remains unchanged.
+
 #### Stage 1 opening-ramp traffic
 
 The 120 Hz seed-0 pack uses six advanced racers. The opening contacts were
