@@ -20,6 +20,23 @@ fn garden_with_profile(
     damage: i32,
     profile: Profile,
 ) -> nfm_sim::rollback::RollbackState {
+    let def = garden_definition(hz, seed, subject, profile);
+    garden_start(&def, subject, power, damage)
+}
+
+fn garden_start(
+    def: &RaceDefinition,
+    subject: usize,
+    power: f32,
+    damage: i32,
+) -> nfm_sim::rollback::RollbackState {
+    let mut start = Simulation::from_definition(def).snapshot();
+    start.cars[subject].physics.power = power;
+    start.cars[subject].physics.hitmag = def.cars()[subject].maximum_damage() * damage / 100;
+    crate::traffic::restored(def, start)
+}
+
+fn garden_definition(hz: u32, seed: u64, subject: usize, profile: Profile) -> RaceDefinition {
     let mut profiles = vec![Profile::advanced_racer(); 6];
     profiles[subject - 1] = profile;
     let base = RaceOptions {
@@ -36,19 +53,20 @@ fn garden_with_profile(
     .unwrap();
     let mut track = base.track().clone();
     track.grid[0].x = 100_000;
-    let def = RaceDefinition::new(track, base.cars().to_vec(), seed)
+    RaceDefinition::new(track, base.cars().to_vec(), seed)
         .unwrap()
         .with_bots(6)
         .unwrap()
         .with_ai_profiles(&profiles)
         .unwrap()
         .with_tick_hz(hz)
-        .unwrap();
-    let mut start = Simulation::from_definition(&def).snapshot();
-    start.cars[subject].physics.power = power;
-    start.cars[subject].physics.hitmag = def.cars()[subject].maximum_damage() * damage / 100;
-    crate::traffic::restored(&def, start)
+        .unwrap()
 }
+
+#[path = "garden_rates.rs"]
+mod garden_rates;
+#[path = "garden_tuning.rs"]
+mod garden_tuning;
 
 #[test]
 #[ignore = "mixed Garden repair episodes: strategic waiting, power preparation, run-up, flight and outcome"]
@@ -423,5 +441,127 @@ fn a_committed_low_power_repair_routes_around_obstacles_and_replays() {
             repaired && replayed,
             "finish and replay the repair at {hz} Hz"
         );
+    }
+}
+
+#[test]
+#[ignore = "compare Garden racing-ramp controls and observe the next checkpoint"]
+fn report_garden_racing_ramp() {
+    for hz in [21, 120] {
+        for predict_maneuvers in [false, true] {
+            garden_racing_ramp(hz, predict_maneuvers);
+        }
+    }
+}
+
+fn racing_ramp_profile(predict_maneuvers: bool) -> Profile {
+    let mut profile = Profile::advanced_racer();
+    for goal in &mut profile.goals {
+        if let nfm_sim::ai::config::Goal::Repair(repair) = goal {
+            // Keep the initial repair detour from diverting this investigation.
+            repair.opportunity_radius = 1;
+        }
+    }
+    for controller in &mut profile.controllers {
+        if let Controller::Stunts(stunts) = controller {
+            stunts.predict_maneuvers = predict_maneuvers;
+        }
+    }
+
+    profile
+}
+
+fn garden_racing_ramp(hz: u32, predict_maneuvers: bool) {
+    const DRIVER: usize = 6;
+    let mut sim = garden_with_profile(
+        hz,
+        0,
+        DRIVER,
+        40.0,
+        70,
+        racing_ramp_profile(predict_maneuvers),
+    );
+    let mut takeoff = None;
+    let mut landing = None;
+    let mut first_wall = None;
+    let mut recorded = Vec::new();
+    for tick in 1..=hz * 30 {
+        crate::traffic::advance(&mut sim);
+        let snapshot = sim.snapshot();
+        let car = &snapshot.cars[DRIVER];
+        let supported = car.physics.wtouch || car.physics.mtouch;
+        if takeoff.is_some() {
+            recorded.push(sim.simulation().last_inputs()[DRIVER]);
+            if supported {
+                landing.get_or_insert((tick, car.world_pose().position, car.physics.hitmag));
+            }
+        } else if tick > hz * 2 && !supported {
+            takeoff = Some(snapshot.clone());
+        }
+        if let Some(wall) = car.wall_contact() {
+            first_wall.get_or_insert((tick, wall, car.physics.hitmag));
+        }
+        if car.progress.next_checkpoint > 0
+            || car.progress.eliminated_at.is_some()
+            || tick == hz * 30
+        {
+            let launch = takeoff.as_ref().map(|state| {
+                let car = &state.cars[DRIVER];
+                (state.frame, car.world_pose().position)
+            });
+            println!(
+                "GARDEN_RAMP hz={hz} predictive={predict_maneuvers} launch={launch:?} landing={landing:?} wall={first_wall:?} end_tick={tick} checkpoint={} eliminated={}",
+                car.progress.next_checkpoint,
+                car.progress.eliminated_at.is_some(),
+            );
+            break;
+        }
+    }
+    if predict_maneuvers {
+        return;
+    }
+
+    let takeoff = takeoff.expect("first ramp takeoff");
+    let launch_tick = takeoff.frame;
+    let frame = i32::try_from(launch_tick).unwrap();
+    let cell = ggrs::GameStateCell::default();
+    cell.save(frame, Some(takeoff), None);
+    sim.apply(vec![ggrs::GgrsRequest::LoadGameState { cell, frame }])
+        .unwrap();
+    let forecast = sim
+        .simulation()
+        .forecast(nfm_sim::race::PlayerId(6))
+        .unwrap();
+    for branch in ["recorded", "neutral", "release_final_boost"] {
+        let mut motion = forecast.clone();
+        let mut landed = false;
+        for (offset, &input) in recorded.iter().enumerate() {
+            let input = match branch {
+                "neutral" => Input::NEUTRAL,
+                // Keep the recorded roll and pitch corrections. Replace only
+                // the combined pitch hold without roll input during recovery.
+                "release_final_boost"
+                    if input.bits() == Input::HANDBRAKE | Input::UP | Input::DOWN =>
+                {
+                    Input::from_bits(Input::HANDBRAKE).unwrap()
+                }
+                _ => input,
+            };
+            motion.step(input);
+            let supported = motion.dynamics().wtouch || motion.dynamics().mtouch;
+            let wall = motion.wall_contact();
+            if (supported && !landed) || wall {
+                let tick = launch_tick + u32::try_from(offset).unwrap() + 1;
+                println!(
+                    "GARDEN_RAMP_REPLAY hz={hz} branch={branch} tick={tick} pos={:?} damage={} wall={wall}",
+                    motion.position(),
+                    motion.dynamics().hitmag,
+                );
+            }
+            if wall || (supported && branch != "recorded") {
+                break;
+            }
+            landed |= supported;
+        }
     }
 }

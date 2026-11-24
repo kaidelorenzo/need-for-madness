@@ -3442,9 +3442,9 @@ the preceding commit and remains separate.
 ### Garden repair in faster traffic
 
 At 120 Hz the 70%-damaged Lead Oxide waited for a convenient repair and
-followed the first racing ramp. Its first damage came from the wall on
-touchdown at tick 684, before the pack made contact. Rejecting the optional
-power commitment still produced the same jump from the ordinary race line.
+followed the first racing ramp. Its first damage came from the wall at
+tick 684, just after touchdown and before the pack made contact. Rejecting the
+optional power commitment still produced the same jump from the ordinary race line.
 A comparison prioritizing the reachable Fixit took a different run-up and
 repaired on the starting power.
 
@@ -3456,3 +3456,166 @@ geometry, strategic cost, and attempt expiry still apply. The mixed Garden
 fixture now asserts an actual repair and reaches it at tick 191 (21 Hz) and
 1034 (120 Hz). The separate wall-landing case remains relevant to cars
 that stay on the racing line.
+
+### Garden racing ramp and the following wall
+
+The seed-0 Lead Oxide reproduction starts at 40 power and 70% damage in the
+six-bot pack. A diagnostic-only repair opportunity radius of one source unit
+keeps the car on its initial racing line. The front face of the next ramp
+blocks that line at authored z = 19030.
+
+| Rate and stunt controller | Takeoff tick | First wheel support | First wall contact | First checkpoint |
+| --- | ---: | ---: | ---: | ---: |
+| 21 Hz, heuristic | 80 | 117 | 124 | Wasted before collection |
+| 21 Hz, predictive | 80 | 111 | None before collection | 202 |
+| 120 Hz, heuristic | 457 | 683 | 684 | Wasted before collection |
+| 120 Hz, predictive | 457 | 667 | 664 | Wasted before collection |
+
+At 120 Hz the heuristic and predictive variants have the same centered
+takeoff. In a single-car replay from that exact state, neutral controls reach
+first support at authored z = 17201, about 1624 source units short of the
+recorded touchdown. The recorded flight uses balanced lift during a sideways
+tabletop and then applies forward boost during leveling. Replacing only the
+final combined Up+Down command with handbrake lets the car touch down cleanly
+at tick 681, but the isolated replay ends at that first support.
+
+In a live trial, ending the heuristic's extra lift during the landing margin
+also gave a clean first touchdown at tick 681. The car still hit the wall at
+687 and was wasted. A separate trial suppressed scoring and forward racing
+assist. It reached clean support at tick 646 but still hit the wall at 684.
+Removing the optional power goal alone reproduced the original 120 Hz
+takeoff, touchdown and first impact. These comparisons isolate both the
+effect of airborne controls and the unresolved wall approach after landing.
+The 21 Hz heuristic pack lands cleanly and takes car contact damage before
+the wall encounter, so its failure has a different sequence.
+
+The bounded follow-up is to qualify the route through stable support and
+past the next obstacle, with an earlier speed or line decision when the exit
+is blocked. Validate actual first-checkpoint collection at both rates.
+The trial controller changes were discarded.
+
+```sh
+cargo test --locked -p nfm-content --test ai_diagnostics report_garden_racing_ramp -- --ignored --nocapture
+```
+
+The later Four Dimensional Vertigo wreck is a separate case. In the seed-0
+basic pack at 120 Hz, Dr Monstaa took 16,907 damage across ticks 1239–1243
+while airborne. Collision credit named Masheen on each of those ticks, with
+no wall contact. Dr Monstaa was eliminated before the next recorded wall hit.
+
+### Garden tick-rate comparison
+
+The live runs diverge on the ramp. At 21 Hz the ground lookahead flags traffic
+and selects braking from ticks 75 through 79. Its baseline is throttle and its
+terrain sweep is clear. At 120 Hz with the automatic six-tick planning period,
+the car holds throttle. Takeoff forward and upward velocities are 147.3 and
+74.3 at 21 Hz, versus 179.0 and 87.6 at 120 Hz, in source units per authored
+update. Both launches are centered.
+
+Holding 120 Hz physics fixed and planning every tick restores braking and
+lowers forward launch velocity to 169.0. Planning every three ticks also
+brakes and launches at 171.0. Both heuristic runs collect the first
+checkpoint, while the automatic-period run is wasted. At 21 Hz, changing the
+period from one to two ticks removes the brake and changes the race outcome
+as well.
+
+In pipelined planning, the subject car is forecast to the application tick
+while the planar traffic check starts from peers' observations at the earlier
+capture tick. A disposable trial advanced the peers at observed velocity by
+the planning lead inside the slow steering forecast. At 120 Hz with the same
+six-tick period it restored ramp braking and lowered forward launch velocity
+to 156.5. The heuristic run still hit trouble before the checkpoint. The
+predictive run reached the checkpoint at tick 3319. This demonstrates the
+effect of mismatched observation times on the brake decision in this case.
+Both the lead adjustment and the runtime tracing were removed after the trial.
+
+Matched-state throttle replays also expose a remaining ramp physics
+difference. Each row starts both rates from the same captured state shortly
+before the ramp, then holds throttle through the first unsupported tick.
+
+| Entry snapshot from | 21 Hz launch (forward, up) | 120 Hz launch (forward, up) |
+| --- | ---: | ---: |
+| 21 Hz | (162.0, 83.2) | (179.5, 88.3) |
+| 120 Hz | (181.0, 90.3) | (179.0, 87.6) |
+
+With the 120 Hz entry snapshot, disabling retained contact history changes
+the 120 Hz launch to (187.0, 74.1), with little effect at 21 Hz. The matched
+approaches depend on entry state and retained contacts. The tests leave the
+captured wheel state and contact history intact when swapping the clock.
+
+Once airborne, neutral replays from the same launch reach first support
+within 13 track units longitudinally across rates. With the slower launch,
+both stay clear of the wall for the following half second. With the faster
+launch, both hit it during that window. The predictive 21 Hz input sequence
+likewise stays clear with the slower launch at either rate and hits with the
+faster launch at either rate. These input replays stop shortly after first
+support. They do not make live steering decisions or establish checkpoint
+completion.
+
+```sh
+cargo test --locked -p nfm-content --test ai_diagnostics report_garden_racing_ramp_rates -- --ignored --nocapture
+cargo test --locked -p nfm-content --test ai_diagnostics report_garden_ramp_planning_period -- --ignored --nocapture
+```
+
+### Garden AI tuning at 120 Hz
+
+Physics stayed at 120 Hz with the default planning period. Each variant used
+the same Lead Oxide, 70% starting damage, and diagnostic repair setting. The
+six seed-0 cases combine 40 or 55 starting power with the stock pack, staggered
+grid positions, or the other cars moved out of interaction range.
+
+| Driving variant | First checkpoint | First checkpoint with no wall contact | First checkpoint with no added damage |
+| --- | ---: | ---: | ---: |
+| Default | 4/6 | 2/6 | 1/6 |
+| Run-up speed cap only | 6/6 | 5/6 | 4/6 |
+| 600 ms ground lookahead | 6/6 | 1/6 | 0/6 |
+| 750 ms ground lookahead | 4/6 | 2/6 | 0/6 |
+| 900 ms ground lookahead | 5/6 | 3/6 | 1/6 |
+
+For the original 40-power pack case, the run-up cap of 150 reduces forward
+takeoff velocity from 179.0 to 135.5 in source units per authored update. The
+car touches down at z = 16226, about 2804 units before the wall face. It uses
+that road to steer left, passes the face on the ground at x = -970, and
+collects the checkpoint at tick 1255 with zero added damage. Seed 7 repeats
+the clean pass at tick 1252. Applying the same cap only after first support
+reproduces the baseline impact at tick 684 and the loss before the checkpoint.
+With the pack moved away, the baseline still hits the wall but recovers and
+collects the checkpoint. The pack makes the original wall strike more costly.
+
+At 55 power in the stock pack, the default already crosses above the wall
+and collects cleanly at tick 993. The run-up cap can also get there cleanly,
+at tick 1235 with less remaining power. In the staggered 40-power pack it
+still hits the wall and reaches the checkpoint after a repair. Longer ground
+lookahead alone changes the traffic response without reliably preventing wall
+contact. A separate stunt-margin sweep moved some landings earlier, but every
+tested margin still hit the wall in the original case.
+
+The next AI change to qualify is a ramp-exit decision made before the crest.
+Use the landing line and remaining supported road to decide whether the car
+can clear the obstacle at current pace or needs an earlier slowdown and a
+ground route around it. Keep the higher-speed pass as a counterexample. The
+local speed limit in the report is a diagnostic profile swap keyed to the
+run-up region. The experiments make no runtime changes.
+
+```sh
+cargo test --locked -p nfm-content --test ai_diagnostics report_garden_ai_tuning -- --ignored --nocapture
+```
+
+#### Angled power jumps (driver v68)
+
+Reserved power ramps now screen the predicted flight and the road beyond
+the landing. A clear overflight keeps the straight run-up. For a blocked
+straight jump the planner tests diagonal entries, checks usable width and
+crest support, and projects the same heading through the flight and past the
+obstacle. The airborne controller keeps the side exit as its landing aim.
+A detected obstruction with no viable diagonal drops the optional power attempt.
+
+The 120 Hz Garden regression takes the diagonal at 40 power and banks a
+stunt reward. A neutral replay from the exact takeoff coasts past the same
+side of the wall. The 55-power and full-power runs clear the face in the air.
+All three collect the first checkpoint with zero added damage. The diagonal
+also replays exactly from a saved run-up state. Admission uses static
+geometry estimates. Live traffic and stunt motion can change the result.
+With the other cars moved out of interaction range, the 40-power run also
+passes cleanly and banks power. The 55-power isolated run still clips the
+ramp during landing, as it did before the diagonal change.

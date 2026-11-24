@@ -4,10 +4,13 @@
 use super::{Context, DriveGoal, GoalKind, approach::Approach, config, ticks};
 use crate::digest::Digest;
 
+mod exit;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct PowerMemory {
     approach: Option<Approach>,
     flight: Option<usize>,
+    bypass: Option<[i32; 3]>,
     remaining: u32,
     cooldown: u32,
     search_in: u32,
@@ -21,8 +24,8 @@ impl PowerMemory {
             .map(GoalKind::Power)
     }
     pub fn observe_elapsed(&mut self, ctx: &Context<'_>, config: &config::Power, elapsed: u32) {
-        if ctx.grounded() {
-            self.flight = None;
+        if ctx.grounded() && self.flight.take().is_some() {
+            self.bypass = None;
         }
         if !ctx.grounded()
             && let Some(approach) = &self.approach
@@ -33,6 +36,7 @@ impl PowerMemory {
         let leg = (ctx.progress.completed_laps, ctx.progress.next_checkpoint);
         if self.leg != Some(leg) {
             self.leg = Some(leg);
+            self.bypass = None;
             self.attempted.clear();
             self.approach = None;
             self.cooldown = 0;
@@ -42,6 +46,9 @@ impl PowerMemory {
         self.search_in = self.search_in.saturating_sub(elapsed);
         if self.approach.is_some() && (self.flight.is_some() || self.remaining == 0) {
             self.approach = None;
+            if self.flight.is_none() {
+                self.bypass = None;
+            }
             self.cooldown = ticks(config.cooldown_ms, ctx.hz);
         }
     }
@@ -56,7 +63,7 @@ impl PowerMemory {
             tracing::trace_span!(target: super::diagnostics::TARGET, "power_goal").entered();
         let stunts = stunts?;
         if self.flight.is_some() {
-            return Some(route.goal);
+            return Some(self.flight_goal(ctx, route.goal));
         }
         let detour = needed(ctx, config, stunts);
         // Protection maintenance uses on-route jumps proactively. Waiting for
@@ -76,6 +83,7 @@ impl PowerMemory {
             .is_some_and(|a| a.passed(ctx.me.position))
         {
             self.approach = None;
+            self.bypass = None;
             self.remaining = 0;
             self.cooldown = ticks(config.cooldown_ms, ctx.hz);
             return None;
@@ -147,9 +155,7 @@ impl PowerMemory {
                 self.search_in = ticks(100, ctx.hz);
                 return None;
             };
-            self.attempted.insert(launch.ramp);
-            self.approach = Some(Approach::new(launch, ctx.me.position));
-            self.remaining = ticks(config.timeout_ms, ctx.hz);
+            self.reserve(ctx, config, stunts, launch)?;
         }
         let approach = self.approach.as_mut()?;
         approach.advance(ctx);
@@ -161,21 +167,49 @@ impl PowerMemory {
         }
         Some(approach.goal(ctx.me, GoalKind::Power(approach.ramp), None))
     }
+
+    fn reserve(
+        &mut self,
+        ctx: &Context<'_>,
+        config: &config::Power,
+        stunts: &config::Stunts,
+        launch: super::perception::Launch,
+    ) -> Option<()> {
+        self.attempted.insert(launch.ramp);
+        let (launch, bypass) = match exit::alternative(ctx, &launch, stunts) {
+            Some(exit::Alternative::Angled(angled, target)) => (angled, Some(target)),
+            Some(exit::Alternative::Skip) => {
+                self.search_in = ticks(100, ctx.hz);
+                return None;
+            }
+            None => (launch, None),
+        };
+        self.bypass = bypass;
+        self.approach = Some(Approach::new(launch, ctx.me.position));
+        self.remaining = ticks(config.timeout_ms, ctx.hz);
+        Some(())
+    }
+
     /// A newly banked refill can satisfy this goal before its selected runway
     /// is used. Expiring protection may reconsider it on this checkpoint leg.
     fn release_reservation(&mut self) {
         if let Some(approach) = self.approach.take() {
+            self.bypass = None;
             self.attempted.remove(&approach.ramp);
         }
     }
     /// Follow an already selected launch without searching for new opportunities.
     pub fn follow(&mut self, ctx: &Context<'_>, route: DriveGoal) -> Option<DriveGoal> {
         if self.flight.is_some() {
-            return Some(route);
+            return Some(self.flight_goal(ctx, route));
         }
         let approach = self.approach.as_mut()?;
         if approach.departed(ctx.me) {
-            return Some(route);
+            return Some(if ctx.grounded() {
+                route
+            } else {
+                bypass_goal(self.bypass, approach.ramp, route)
+            });
         }
         if approach.passed(ctx.me.position) {
             return None;
@@ -189,8 +223,21 @@ impl PowerMemory {
             },
         )
     }
+    fn flight_goal(&self, ctx: &Context<'_>, route: DriveGoal) -> DriveGoal {
+        match self.flight {
+            Some(ramp) if !ctx.grounded() => bypass_goal(self.bypass, ramp, route),
+            _ => route,
+        }
+    }
+
     pub fn digest(&self, d: &mut Digest) {
         d.u64(self.flight.map_or(u64::MAX, |id| id as u64));
+        d.flag(self.bypass.is_some());
+        if let Some(target) = self.bypass {
+            for coordinate in target {
+                d.i32(coordinate);
+            }
+        }
         d.flag(self.approach.is_some());
         if let Some(a) = &self.approach {
             a.digest(d);
@@ -208,6 +255,16 @@ impl PowerMemory {
         d.u32(self.cooldown);
         d.u32(self.search_in);
     }
+}
+
+fn bypass_goal(target: Option<[i32; 3]>, ramp: usize, route: DriveGoal) -> DriveGoal {
+    target.map_or(route, |target| DriveGoal {
+        kind: GoalKind::Power(ramp),
+        target,
+        approach: None,
+        next: None,
+        speed_limit: None,
+    })
 }
 
 /// A top-up must use a launch lane that already contains the authored racing

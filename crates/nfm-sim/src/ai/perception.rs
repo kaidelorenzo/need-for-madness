@@ -431,6 +431,18 @@ impl<'a> TrackView<'a> {
             .terrain
             .visible_launches(self.track, car, range, alignment)
     }
+    pub(in crate::ai) fn angled_launch(
+        self,
+        car: &Observation,
+        launch: &Launch,
+        line: [f32; 3],
+        direction: [f32; 2],
+    ) -> Option<Launch> {
+        self.index
+            .terrain
+            .angled_launch(self.track, car, launch, line, direction)
+    }
+
     /// Swept segment clearance against finite walls, including changing height;
     /// distance is horizontal. Ramps remain support surfaces.
     #[must_use]

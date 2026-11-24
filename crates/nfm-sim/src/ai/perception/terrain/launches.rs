@@ -27,6 +27,86 @@ enum ApproachSearch {
 }
 
 impl TerrainIndex {
+    /// Recheck the same ramp with a different takeoff heading and line.
+    pub fn angled_launch(
+        &self,
+        track: &Track,
+        car: &Observation,
+        launch: &Launch,
+        line: [f32; 3],
+        direction: [f32; 2],
+    ) -> Option<Launch> {
+        // Leave room to settle on the diagonal heading before ramp contact
+        // constrains grip.
+        const SETTLE_DISTANCE: f32 = 2000.0;
+        let run =
+            self.navigation
+                .ramp_run(launch.ramp, launch.tracker, line, direction, car.radius)?;
+        let base = run.points[0];
+        let crest = *run.points.last()?;
+        let along =
+            |a: [f32; 3], b: [f32; 3]| (b[0] - a[0]) * direction[0] + (b[2] - a[2]) * direction[1];
+        let forward = launch.velocity[0].hypot(launch.velocity[2]);
+        let original = [launch.velocity[0] / forward, launch.velocity[2] / forward];
+        let lost_crest = (launch.origin[0] - crest[0]) * original[0]
+            + (launch.origin[2] - crest[2]) * original[1];
+        if along(base, crest) < car.wheelbase || lost_crest > car.wheelbase {
+            return None;
+        }
+        let setback = crate::ai::motion::alignment_distance(
+            car,
+            direction,
+            self.grip_at(track, car.position),
+        )
+        .max(car.wheelbase)
+            + SETTLE_DISTANCE;
+        let entry = [
+            base[0] - direction[0] * setback,
+            base[1] + car.wheel_offset,
+            base[2] - direction[1] * setback,
+        ];
+        if along(car.position, entry) <= 0.0
+            || self
+                .navigation
+                .clearance(track, car.position, entry, car.radius)
+                .is_some()
+        {
+            return None;
+        }
+        let support = self.below(track, entry)?;
+        if (entry[1] - car.wheel_offset - support.position[1]).abs() > car.wheel_offset {
+            return None;
+        }
+        let supported = run.approach_from(entry, car.wheel_offset, direction)?;
+        if supported.windows(2).any(|p| {
+            self.navigation
+                .clearance(track, p[0], p[1], car.radius)
+                .is_some()
+        }) {
+            return None;
+        }
+        let grade = -(run.normal[0] * direction[0] + run.normal[2] * direction[1]) / run.normal[1];
+        let planar = car.speed / libm::sqrtf(1.0 + grade * grade);
+        let velocity = [direction[0] * planar, grade * planar, direction[1] * planar];
+        let origin = [crest[0], crest[1] + car.wheel_offset, crest[2]];
+        let landing = self.landing(track, origin, velocity, car.wheel_offset)?;
+        let exit = [
+            origin[0] + direction[0] * car.radius * 2.0,
+            origin[1],
+            origin[2] + direction[1] * car.radius * 2.0,
+        ];
+        Some(Launch {
+            entry,
+            origin,
+            velocity,
+            exit,
+            landing,
+            approach_distance: (entry[0] - car.position[0]).hypot(entry[2] - car.position[2]),
+            lateral_clearance: run.lateral_clearance,
+            ..*launch
+        })
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "One bounded geometry query keeps ramp admission and launch estimates together"

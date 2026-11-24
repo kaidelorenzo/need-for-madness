@@ -665,6 +665,14 @@ the racing corridor and advance the current checkpoint leg. Each launch is tried
 at most once per leg, with bounded search and cooldown. A useful approach survives
 an objective change: repair preparation reuses the same power memory.
 
+Power approaches also check the road beyond the ramp. A natural or boosted
+overflight keeps its line when the estimated arc clears the obstacle. If
+the straight jump falls short, the planner checks diagonal run-ups on both
+sides of the ramp. The selected line must have a supported climb, a clear
+flight and a clear continuation along its takeoff direction past the wall.
+The stunt controller uses the side line as its landing target. An obstructed
+opportunity with no qualifying line is skipped.
+
 
 ### Driving
 
