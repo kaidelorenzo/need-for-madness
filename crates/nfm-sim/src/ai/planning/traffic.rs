@@ -6,6 +6,19 @@ pub(super) fn apply(ctx: &Context<'_>, goal: DriveGoal, config: &Traffic, plan: 
         matches!(goal.kind, GoalKind::Repair(_) | GoalKind::Power(_)).then(|| config.clone());
     let obstacle_corner =
         (plan.arrival != [goal.target[0], goal.target[2]]).then_some(plan.arrival);
+    if matches!(goal.kind, GoalKind::Power(_))
+        && let Some((peer, target, speed)) = crest_pass(ctx, config, plan)
+    {
+        plan.traffic = Some(TrafficGuidance {
+            maneuver: TrafficManeuver::Avoid(peer),
+            obstacle_corner,
+        });
+        plan.next = None;
+        plan.arrival = target;
+        plan.target = target;
+        plan.limit(speed);
+        return;
+    }
     if let Some(lane) = parallel_lane(ctx, goal, config, plan) {
         let shift = [lane[0] - plan.arrival[0], lane[1] - plan.arrival[1]];
         plan.next = plan
@@ -103,6 +116,84 @@ pub(super) fn apply(ctx: &Context<'_>, goal: DriveGoal, config: &Traffic, plan: 
     });
     plan.arrival = plan.target;
     plan.next = Some(resume);
+}
+
+/// An uphill driver can converge with a car already higher on the launch
+/// path. Check relative motion in three dimensions before steering off line.
+fn crest_pass(
+    ctx: &Context<'_>,
+    config: &Traffic,
+    plan: &Plan,
+) -> Option<(crate::race::PlayerId, [i32; 2], f32)> {
+    let (forward, distance) = direction(ctx.me.position, plan.target);
+    let geometry = ctx.geometry();
+    let surface = geometry.surface_below(ctx.me.position)?;
+    if f64::from(surface.normal[0]) * forward[0] + f64::from(surface.normal[2]) * forward[1] >= 0.0
+    {
+        return None;
+    }
+    let right = [-forward[1], forward[0]];
+    let horizon = f64::from(config.horizon_ms) * f64::from(LEGACY_UPDATES_PER_SECOND) / 1000.0;
+    let (peer, ahead, lateral) = ctx
+        .cars
+        .iter()
+        .filter(|car| car.id != ctx.me.id && car.active)
+        .filter_map(|car| {
+            let delta = std::array::from_fn::<_, 3, _>(|axis| {
+                f64::from(car.position[axis] - ctx.me.position[axis])
+            });
+            let relative = std::array::from_fn::<_, 3, _>(|axis| {
+                f64::from(car.velocity[axis] - ctx.me.velocity[axis])
+            });
+            let ahead = delta[0] * forward[0] + delta[2] * forward[1];
+            let lateral = delta[0] * right[0] + delta[2] * right[1];
+            let clearance = f64::from(ctx.me.radius + car.radius) + f64::from(config.clearance);
+            let closing = -(relative[0] * forward[0] + relative[2] * forward[1]);
+            if ahead <= 0.0
+                || delta[1] <= f64::from(car.wheel_offset)
+                || lateral.abs() > clearance
+                || closing <= 0.0
+            {
+                return None;
+            }
+            let speed_squared = relative.iter().map(|v| v * v).sum::<f64>();
+            let dot = delta.iter().zip(relative).map(|(a, b)| a * b).sum::<f64>();
+            let time = (-dot / speed_squared).clamp(0.0, horizon);
+            let gap = delta
+                .iter()
+                .zip(relative)
+                .map(|(a, b)| (a + time * b).powi(2))
+                .sum::<f64>();
+            (time > 0.0 && gap < clearance * clearance).then_some((car, ahead, lateral))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))?;
+    let side = if lateral.abs() > f64::from(ctx.me.radius) {
+        -lateral.signum()
+    } else {
+        1.0
+    };
+    let footprint = f64::from(ctx.me.radius + peer.radius);
+    // A small heading change continues across the crest with the car's
+    // momentum. Keep the offset within the ramp footprint until departure.
+    let offset = footprint * 0.8;
+    let base = aim(
+        ctx.me.position,
+        forward,
+        distance.max(f64::from(ctx.me.wheelbase)),
+    );
+    let speed = f64::from(peer.velocity[0]) * forward[0]
+        + f64::from(peer.velocity[2]) * forward[1]
+        + (ahead - footprint).max(0.0) / horizon;
+    [side, -side].into_iter().find_map(|side| {
+        let target = std::array::from_fn(|axis| {
+            (f64::from(base[axis]) + right[axis] * side * offset) as i32
+        });
+        let (lane, reach) = direction(ctx.me.position, target);
+        geometry
+            .navigation()
+            .has_ramp_lane(ctx.track, ctx.me, lane.map(|v| v as f32), reach as f32)
+            .then_some((peer.id, target, speed as f32))
+    })
 }
 
 fn approaching_contact(

@@ -222,3 +222,46 @@ fn report_pack_takeoff_coast() {
         }
     }
 }
+
+#[test]
+fn stage_one_racer_clears_crest_traffic_and_refills_with_rollback() {
+    use crate::traffic::{advance, restored};
+    use nfm_sim::rollback::RollbackState;
+
+    const CANYENARO: usize = 2;
+    const HZ: u32 = 120;
+    const RUN_UP_FRAME: u32 = 420;
+    let definition = crate::definition(1, HZ, 0, 6, true);
+    let mut sim = RollbackState::new(Simulation::from_definition(&definition));
+    while sim.frame() < RUN_UP_FRAME {
+        advance(&mut sim);
+    }
+    let run_up = sim.snapshot();
+    let mut power = run_up.cars[CANYENARO].physics.power;
+    let mut refilled = false;
+    while sim.frame() < HZ * 7 {
+        advance(&mut sim);
+        let state = sim.snapshot();
+        let car = &state.cars[CANYENARO];
+        assert!(
+            car.progress.last_collision.is_none(),
+            "peer contact at {}",
+            state.frame
+        );
+        assert!(!car.touching_wall(), "wall contact at {}", state.frame);
+        assert_eq!(car.physics.hitmag, 0, "damage at {}", state.frame);
+        refilled |= car.physics.power > power;
+        power = car.physics.power;
+    }
+    assert!(refilled, "the clean approach should still earn stunt power");
+    while sim.frame() < HZ * 12 && sim.snapshot().cars[CANYENARO].progress.next_checkpoint == 0 {
+        advance(&mut sim);
+    }
+    let finish = sim.snapshot();
+    assert!(finish.cars[CANYENARO].progress.next_checkpoint > 0);
+    let mut replay = restored(&definition, run_up);
+    while replay.frame() < finish.frame {
+        advance(&mut replay);
+    }
+    assert_eq!(replay.snapshot(), finish);
+}

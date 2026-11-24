@@ -3740,3 +3740,46 @@ from 39.0 to 37.1 seconds and total time below 80% fell from 56.3 to 48.1
 car-seconds. The number of drivers spending over a second below 80%
 increased from six to nine. Airborne peer collisions remain a separate
 problem.
+
+#### Stage 1 opening-ramp traffic
+
+The 120 Hz seed-0 pack uses six advanced racers. The opening contacts were
+between racers pursuing power, so elimination totals do not identify whether
+either approach decision was poor.
+
+Canyenaro was already braking near the crest. In the observation used for
+tick 420, LeScrab was about 467 cm ahead and 250 cm above, with the forward
+gap closing. Holding the observed relative velocity constant for one
+second gives a closest center separation of about 218 cm. This is a
+warning from the available motion, not a prediction of the exact contact.
+Canyenaro took off on tick 445 and first touched LeScrab on tick 461
+without earning a refill. From snapshot frame 420, holding brake and
+steering right for 24 ticks allowed the car to pass without peer contact,
+wall strikes or damage, earn a refill, and make more progress by tick 840.
+The other drivers continued to react, and Canyenaro resumed ordinary
+control after the brief override.
+
+Nimi took off on tick 396 and first contacted Formula 7 on tick 459.
+Their passive forward speeds were nearly equal after takeoff. A straight
+extrapolation of their observed velocities during the early flight did not
+show their actual convergence under stunt inputs. A brief neutral interval
+during flight avoided contact and preserved a refill in this replay.
+A different pre-crest line also worked, but these trials did not identify
+a reliable pre-crest warning for Nimi. It is a separate case for flight
+control.
+
+Driver v71 checks for convergence in three dimensions when a power
+run-up is already climbing toward a higher car. The traffic policy
+tries a heading away from the other car and requires a supported,
+wall-clear ramp path before using it. The speed limit preserves headway
+based on the cars' combined footprint. The existing traffic policy
+handles cases without a qualified side path.
+
+In the seed-0 regression the AI clears the approach without contact or
+damage, banks a refill to 98, and collects the first checkpoint. The
+test checks exact rollback from the run-up. The verified Garden
+diagonal and straight overflight cases also pass.
+
+```sh
+cargo test --locked -p nfm-content --test ai_diagnostics stage_one_racer_clears_crest_traffic_and_refills_with_rollback
+```
