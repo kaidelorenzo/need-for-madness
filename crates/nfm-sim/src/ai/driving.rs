@@ -274,19 +274,39 @@ pub(super) fn control(
     memory: &mut DrivingMemory,
     goal: DriveGoal,
 ) -> Input {
+    ground_control(ctx, config, memory, goal, planning::Evaluation::Live)
+}
+
+/// Per-tick feedback follows retained geometry and makes only cheap live checks.
+pub(super) fn fast_control(
+    ctx: &Context<'_>,
+    config: &Driving,
+    memory: &mut DrivingMemory,
+    goal: DriveGoal,
+) -> Input {
+    ground_control(ctx, config, memory, goal, planning::Evaluation::Follow)
+}
+
+fn ground_control(
+    ctx: &Context<'_>,
+    config: &Driving,
+    memory: &mut DrivingMemory,
+    goal: DriveGoal,
+    evaluation: planning::Evaluation,
+) -> Input {
     memory.observe(ctx, config, Some(goal));
     if let Some(control) = checked_control(ctx, config, memory, goal) {
         return control;
     }
     memory.checked = None;
-    let Some((mut plan, baseline)) = refine(ctx, config, memory, goal, planning::Evaluation::Live)
-    else {
+    let Some((mut plan, baseline)) = refine(ctx, config, memory, goal, evaluation) else {
         return Input::NEUTRAL;
     };
     if goal.speed_limit == Some(0) && ctx.me.speed.abs() <= 3.0 {
         return baseline;
     }
-    if let Some(mut commands) = plan.checked.take() {
+    let qualify = evaluation == planning::Evaluation::Live;
+    if qualify && let Some(mut commands) = plan.checked.take() {
         match commands.next(ctx) {
             Ok(control) if control == baseline => {
                 super::diagnostics::decision(ctx, "ground_prefix", "retained");
@@ -320,7 +340,7 @@ pub(super) fn control(
             Err(reason) => super::diagnostics::decision(ctx, "ground_prefix", reason.reason()),
         }
     }
-    steer(ctx, config, memory, goal, &plan, baseline, true)
+    steer(ctx, config, memory, goal, &plan, baseline, qualify)
 }
 
 fn steer(
@@ -376,28 +396,6 @@ fn steer(
     })
 }
 
-/// Per-tick feedback follows retained geometry and makes only cheap live checks.
-pub(super) fn fast_control(
-    ctx: &Context<'_>,
-    config: &Driving,
-    memory: &mut DrivingMemory,
-    goal: DriveGoal,
-) -> Input {
-    memory.observe(ctx, config, Some(goal));
-    if let Some(control) = checked_control(ctx, config, memory, goal) {
-        return control;
-    }
-    memory.checked = None;
-    let Some((plan, baseline)) = refine(ctx, config, memory, goal, planning::Evaluation::Follow)
-    else {
-        return Input::NEUTRAL;
-    };
-    if goal.speed_limit == Some(0) && ctx.me.speed.abs() <= 3.0 {
-        return baseline;
-    }
-    steer(ctx, config, memory, goal, &plan, baseline, false)
-}
-
 impl DrivingMemory {
     pub(super) fn install_plan(&mut self, ctx: &Context<'_>, planned: &Self, motion_matches: bool) {
         let same_owner = self.owner == planned.owner;
@@ -405,11 +403,16 @@ impl DrivingMemory {
         self.owner = planned.owner;
         self.last_target = planned.last_target;
         if motion_matches {
-            self.predicted = planned.predicted.map(|mut prediction| {
-                prediction.plan.rewind();
-                prediction.next_tick = ctx.progress.elapsed_ticks;
-                prediction
-            });
+            // Matching our predicted pose says nothing about where the other
+            // cars are now. Let live feedback reconsider a traffic-only stop.
+            self.predicted = planned
+                .predicted
+                .filter(|prediction| !prediction.plan.brakes_for_traffic())
+                .map(|mut prediction| {
+                    prediction.plan.rewind();
+                    prediction.next_tick = ctx.progress.elapsed_ticks;
+                    prediction
+                });
         } else if !same_owner {
             self.predicted = None;
         }
@@ -657,6 +660,94 @@ mod tests {
             speed_limit: Some(100),
             ..goal
         }));
+    }
+
+    #[test]
+    fn deferred_traffic_braking_uses_current_peer_motion() {
+        use crate::ai::config::{Lookahead, Traffic};
+        use crate::forecast::MotionSource;
+
+        let sim = Simulation::default();
+        let state = sim.snapshot();
+        let car = &state.cars[0];
+        let track = Track::default();
+        let index = super::super::perception::TrackIndex::new(&track);
+        let mut me = observation();
+        me.position = [0.0, 44.0, 0.0];
+        me.pose.position = me.position;
+        me.speed = 150.0;
+        me.velocity = [0.0, 0.0, -150.0];
+        let mut peer = me.clone();
+        peer.id = PlayerId(2);
+        peer.position = [0.0, 44.0, -900.0];
+        peer.velocity = [0.0; 3];
+        peer.active = false;
+        let frozen = [me.clone(), peer.clone()];
+        let ctx = Context {
+            planning_lead: 0,
+            prediction: Some(MotionSource {
+                body: &car.body,
+                dynamics: &car.physics,
+                integration: &car.integration,
+                random: &state.random,
+                timing: sim.motion_timing(),
+            }),
+            me: &me,
+            cars: &frozen,
+            track: &track,
+            index: &index,
+            hz: 120,
+            progress: &car.progress,
+            race: &state.race,
+        };
+        let config = Driving {
+            prediction: Some(Lookahead::default()),
+            ..Driving::default()
+        };
+        let goal = DriveGoal {
+            kind: GoalKind::Power(0),
+            ..race_goal()
+        };
+        let mut path = planning::Plan::new(&ctx, &config, goal);
+        path.traffic_screen = Some(Traffic::default());
+        let accelerate = input(Input::UP);
+        let mut live = DrivingMemory::new(&config);
+        peer.velocity[0] = 250.0;
+        let cleared = [me.clone(), peer];
+        let clear = Context {
+            cars: &cleared,
+            ..ctx
+        };
+        for lead in [2, 6, 12] {
+            let frozen = Context {
+                planning_lead: lead,
+                ..ctx
+            };
+            let mut planned = DrivingMemory::new(&config);
+            let issued = steer(
+                &frozen,
+                &config,
+                &mut planned,
+                goal,
+                &path,
+                accelerate,
+                true,
+            );
+            assert!(issued.pressed(Input::DOWN));
+            assert!(planned.predicted.unwrap().plan.brakes_for_traffic());
+
+            live.install_plan(&clear, &planned, true);
+            assert!(
+                steer(&clear, &config, &mut live, goal, &path, accelerate, false)
+                    .pressed(Input::UP)
+            );
+
+            live.install_plan(&ctx, &planned, true);
+            assert!(
+                steer(&ctx, &config, &mut live, goal, &path, accelerate, false)
+                    .pressed(Input::DOWN)
+            );
+        }
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! Ordinary ramp approaches shared by power gathering and repair interception.
-use super::{Landing, SurfaceKind, TerrainIndex, Track, sample};
+use super::{Landing, SurfaceKind, TerrainIndex, Track, navigation::RampRun, sample};
 use crate::ai::Observation;
 
 #[derive(Clone, Copy, Debug)]
@@ -73,6 +73,30 @@ impl TerrainIndex {
         {
             return None;
         }
+        self.launch_from_run(
+            track,
+            car,
+            [launch.ramp, launch.tracker],
+            run,
+            direction,
+            (
+                entry,
+                (entry[0] - car.position[0]).hypot(entry[2] - car.position[2]),
+            ),
+        )
+    }
+
+    /// A reachable entry and supported, unobstructed climb are prerequisites
+    /// for estimating a launch, regardless of who chose the line.
+    fn launch_from_run(
+        &self,
+        track: &Track,
+        car: &Observation,
+        [ramp, tracker]: [usize; 2],
+        run: RampRun,
+        direction: [f32; 2],
+        (entry, approach_distance): ([f32; 3], f32),
+    ) -> Option<Launch> {
         let support = self.below(track, entry)?;
         if (entry[1] - car.wheel_offset - support.position[1]).abs() > car.wheel_offset {
             return None;
@@ -88,6 +112,7 @@ impl TerrainIndex {
         let grade = -(run.normal[0] * direction[0] + run.normal[2] * direction[1]) / run.normal[1];
         let planar = car.speed / libm::sqrtf(1.0 + grade * grade);
         let velocity = [direction[0] * planar, grade * planar, direction[1] * planar];
+        let crest = *run.points.last()?;
         let origin = [crest[0], crest[1] + car.wheel_offset, crest[2]];
         let landing = self.landing(track, origin, velocity, car.wheel_offset)?;
         let exit = [
@@ -96,14 +121,15 @@ impl TerrainIndex {
             origin[2] + direction[1] * car.radius * 2.0,
         ];
         Some(Launch {
+            ramp,
+            tracker,
             entry,
             origin,
             velocity,
             exit,
             landing,
-            approach_distance: (entry[0] - car.position[0]).hypot(entry[2] - car.position[2]),
+            approach_distance,
             lateral_clearance: run.lateral_clearance,
-            ..*launch
         })
     }
 
@@ -286,7 +312,6 @@ impl TerrainIndex {
                 let run = self
                     .navigation
                     .ramp_run(feature, index, line, direction, car.radius)?;
-                let crest = *run.points.last()?;
                 // The tangent launch model assumes both axles can be supported
                 // on the climb. A short prop/edge may kick one wheel, but is
                 // not evidence of the full-speed takeoff predicted below.
@@ -305,40 +330,14 @@ impl TerrainIndex {
                 {
                     return None;
                 }
-                let support = self.below(track, join)?;
-                if (join[1] - car.wheel_offset - support.position[1]).abs() > car.wheel_offset {
-                    return None;
-                }
-                let position = [crest[0], crest[1] + car.wheel_offset, crest[2]];
-                let supported = run.approach_from(join, car.wheel_offset, direction)?;
-                if supported.windows(2).any(|pair| {
-                    self.navigation
-                        .clearance(track, pair[0], pair[1], car.radius)
-                        .is_some()
-                }) {
-                    return None;
-                }
-                let grade =
-                    -(run.normal[0] * direction[0] + run.normal[2] * direction[1]) / run.normal[1];
-                let planar = car.speed / libm::sqrtf(1.0 + grade * grade);
-                let velocity = [direction[0] * planar, grade * planar, direction[1] * planar];
-                let landing = self.landing(track, position, velocity, car.wheel_offset)?;
-                let exit = [
-                    position[0] + direction[0] * car.radius * 2.0,
-                    position[1],
-                    position[2] + direction[1] * car.radius * 2.0,
-                ];
-                Some(Launch {
-                    ramp: feature,
-                    tracker: index,
-                    entry: join,
-                    approach_distance,
-                    lateral_clearance: run.lateral_clearance,
-                    exit,
-                    origin: position,
-                    velocity,
-                    landing,
-                })
+                self.launch_from_run(
+                    track,
+                    car,
+                    [feature, index],
+                    run,
+                    direction,
+                    (join, approach_distance),
+                )
             })
             .collect()
     }

@@ -3619,3 +3619,124 @@ geometry estimates. Live traffic and stunt motion can change the result.
 With the other cars moved out of interaction range, the 40-power run also
 passes cleanly and banks power. The 55-power isolated run still clips the
 ramp during landing, as it did before the diagonal change.
+
+#### Ground steering and the planning clock
+
+Planning and live steering now share one ground-control path for refreshing
+driver memory, reusing checked controls, applying driving policies and
+honoring a deliberate stop. The planner can still qualify a new approach
+through physics. Live steering can reuse that proof and apply its ordinary
+feedback.
+
+A trial gave both the ground traffic policy and steering lookahead peer
+positions advanced at their observed velocity to the subject car's
+forecast frame. The trial used the frozen source frame during the lead
+rollout and the actual application frame for the final plan. With both
+consumers aligned, the stock 40-power Garden run lost its verified
+power-building diagonal. The 55-power run hit the front wall. Aligning
+either consumer alone also failed the existing diagonal regression. Leaving
+traffic decisions entirely to live feedback let the takeoff coast hit the
+wall. The runtime retains its original traffic timing.
+
+A separate 120 Hz flat-road probe held the subject state fixed and scripted
+the peer's motion across 45 starting offsets. Planned and live steering
+chose the same first input in every case when they used the same peer
+sample. Using frozen peer positions one, six and twelve ticks older caused
+2, 7 and 13 disagreements respectively. The controlled result isolates the
+timing issue from the feedback between cars in a pack. The shared
+ground-control refactor preserved the Garden launch and checkpoint traces
+at all six sampled rate and planning-period combinations.
+
+#### Traffic braking at plan application (driver v69)
+
+Steering lookahead records when it chose to brake for predicted traffic
+without a wall contact or checkpoint bypass in the same score. A deferred
+result carrying that brake is discarded at application, even when the
+driver's predicted motion matches. The live controller then evaluates the
+current peer positions and velocities. A scripted case exercises planning
+leads of two, six and twelve ticks with the same driver motion and checks
+that braking continues if the lane is still blocked and releases if the
+peer starts moving clear.
+
+Discarding every deferred traffic-screened trajectory made the 40-power
+Garden takeoff coast hit the wall. Discarding suggested steering maneuvers
+when the baseline forecast saw traffic also changed a verified Garden
+overflight. The handoff change is scoped to traffic braking. The planner
+still supplies steering candidates ranked against its captured peers, and
+live feedback still refreshes them when current lane guidance changes.
+The 120 Hz Garden regression still passes for the diagonal and both
+overflights. The separate cadence report reached the first checkpoint
+without elimination in all six combinations at 21 and 120 Hz.
+
+#### First-lap power in mixed packs
+
+Stage 1 and Garden each ran at 120 Hz with six advanced racers for seeds 0,
+1 and 2. The neutral human started off course. Sampling stopped per car at
+its first lap, elimination or 90 seconds. The report counts time below
+78.4 raw power (80% of 98), records the longest uninterrupted dip, and uses
+peak damage so later repairs cannot hide earlier impacts.
+
+| Track | First laps | Eliminations | Drivers with over a second below 80% | Lead Oxide minimum |
+| --- | ---: | ---: | ---: | ---: |
+| Stage 1 | 12/18 | 6 | 6 | 86.1 |
+| Garden | 18/18 | 0 | 6 | 84.5 |
+
+Lead Oxide completed each lap without damage in 15.8–15.9 seconds on Stage 1
+and 28.1–28.9 seconds on Garden. The traced deficits differed:
+
+- Stage 1 Nimi and Canyenaro reserved and launched from the opening ramp.
+  In seed 0 both hit peers in the air and banked no power there. Neutral
+  continuations from their exact takeoffs landed without wall contact.
+  They repaired later and refilled on the return straight. Across the
+  seeds their longest low-power runs were about 14.0 and 12.8 seconds.
+- Garden LeScrab took off at 78.0 power, landed before the first wall, and
+  hit the face on its center line. A peer-free neutral continuation from
+  the actual takeoff also landed short and hit the wall. The driver banked
+  a refill 3.6 seconds after launch, with damage already incurred. A
+  disposable reservation trace confirmed that the straight line was
+  approved at an assumed speed of 288 legacy units. Actual takeoff speed
+  was 167.
+- Garden seed 0 Nimi banked 98 on the opening jump. Its later jump on the
+  third leg at 77.1 yielded no refill. It recovered to 98 on the final leg
+  after 8.75 continuous seconds below 80%.
+- Garden seed 1 Max Revenge reserved the final-leg ramp after an earlier
+  jump yielded no award. It passed the ramp grounded and finished at
+  57.1 power. The final-leg approach and the failed third-leg stunt are
+  separate from the opening wall contact.
+
+The sampled runs support investigating shared takeoff-lane conflicts on
+Stage 1 and straight-line clearance at reachable crest speeds on Garden.
+The trace samples geometric launch estimates once per second. These are
+opportunity estimates. The logged objective and movement show what the
+driver actually chose.
+
+```sh
+cargo test --locked -p nfm-content --test ai_diagnostics report_pack_ -- --ignored --nocapture --test-threads=1
+```
+
+#### Review straight overflights during the run-up (driver v70)
+
+A reserved straight overflight gets one more clearance check once the
+captured runway is within one second of the crest at the driver's current
+pace. The planner uses the observed speed to check the flight and can
+replace the straight line with a supported diagonal when one still fits.
+It keeps the current approach if it cannot qualify a replacement. The
+pending review belongs to the runway reservation and survives rollback.
+
+In all three 120 Hz Garden packs LeScrab took the diagonal past the first
+wall without damage and banked a refill to 98. The new regression also
+checks that a neutral continuation from the exact takeoff passes the wall,
+the live driver collects the first checkpoint, and a saved pre-review
+run-up replays exactly. The existing Lead Oxide diagonal and both straight
+overflights still pass. A disposable earlier review using a five-second
+run-up and projected traffic improved LeScrab's line but introduced a pack
+collision in the verified 40-power Lead Oxide approach.
+
+LeScrab's three first-lap times improved from 46.2, 44.3 and 44.8 seconds
+to 30.5, 34.7 and 41.0 seconds. Its longest first-lap power dip fell to
+3.5 seconds in seeds 0 and 1. In seed 2 a later dip lasted 8.6 seconds
+following the clean opening. Across all 18 Garden laps, mean time fell
+from 39.0 to 37.1 seconds and total time below 80% fell from 56.3 to 48.1
+car-seconds. The number of drivers spending over a second below 80%
+increased from six to nine. Airborne peer collisions remain a separate
+problem.

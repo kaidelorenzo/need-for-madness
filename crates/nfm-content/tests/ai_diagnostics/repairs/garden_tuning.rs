@@ -187,7 +187,7 @@ fn garden_racer_chooses_an_angled_power_jump_or_a_clean_overflight() {
             if !launched && car.body.z > 11_500.0 && !supported {
                 launched = true;
                 if bypass {
-                    takeoff_side = Some(coast_past_garden_wall(&sim));
+                    takeoff_side = Some(coast_past_garden_wall(&sim, car.id));
                 }
             }
             awarded |= launched && car.physics.power > previous_power;
@@ -225,11 +225,56 @@ fn garden_racer_chooses_an_angled_power_jump_or_a_clean_overflight() {
     }
 }
 
-fn coast_past_garden_wall(sim: &nfm_sim::rollback::RollbackState) -> f32 {
-    let mut motion = sim
-        .simulation()
-        .forecast(nfm_sim::race::PlayerId(u8::try_from(DRIVER).unwrap()))
-        .unwrap();
+#[test]
+fn garden_crab_rechecks_the_straight_jump_before_the_crest() {
+    const CRAB: usize = 3;
+    let definition = garden_definition(HZ, 0, CRAB, Profile::advanced_racer());
+    let mut sim = garden_start(&definition, CRAB, 98.0, 0);
+    let mut saved = None;
+    let mut takeoff_side = None;
+    let mut crossed = false;
+    let mut awarded = false;
+    let mut previous_power = 98.0;
+    let finish = (0..HZ * 15)
+        .find_map(|_| {
+            crate::traffic::advance(&mut sim);
+            let state = sim.snapshot();
+            let car = &state.cars[CRAB];
+            assert!(!car.touching_wall() && car.progress.eliminated_at.is_none());
+            assert_eq!(car.physics.hitmag, 0, "damage at tick {}", state.frame);
+            if saved.is_none() && car.body.z > 4_500.0 {
+                saved = Some(state.clone());
+            }
+            if takeoff_side.is_none()
+                && car.body.z > 11_500.0
+                && !car.physics.wtouch
+                && !car.physics.mtouch
+            {
+                takeoff_side = Some(coast_past_garden_wall(&sim, car.id));
+            }
+            if !crossed && car.body.z >= 19_030.0 {
+                assert!(car.body.x.abs() > 800.0 && takeoff_side == Some(car.body.x.signum()));
+                crossed = true;
+            }
+            awarded |= takeoff_side.is_some() && car.physics.power > previous_power;
+            previous_power = car.physics.power;
+            (car.progress.next_checkpoint > 0).then_some(state)
+        })
+        .expect("collect the first Garden checkpoint");
+    assert!(crossed && awarded);
+    let mut replay =
+        crate::traffic::restored(&definition, saved.expect("save the straight run-up"));
+    while replay.frame() < finish.frame {
+        crate::traffic::advance(&mut replay);
+    }
+    assert_eq!(replay.snapshot(), finish);
+}
+
+fn coast_past_garden_wall(
+    sim: &nfm_sim::rollback::RollbackState,
+    driver: nfm_sim::race::PlayerId,
+) -> f32 {
+    let mut motion = sim.simulation().forecast(driver).unwrap();
     for _ in 0..HZ * 4 {
         motion.step(Input::NEUTRAL);
         assert!(!motion.wall_contact(), "takeoff must coast past the wall");

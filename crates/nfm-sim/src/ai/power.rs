@@ -11,6 +11,7 @@ pub(super) struct PowerMemory {
     approach: Option<Approach>,
     flight: Option<usize>,
     bypass: Option<[i32; 3]>,
+    overflight_tracker: Option<usize>,
     remaining: u32,
     cooldown: u32,
     search_in: u32,
@@ -38,14 +39,14 @@ impl PowerMemory {
             self.leg = Some(leg);
             self.bypass = None;
             self.attempted.clear();
-            self.approach = None;
+            self.clear_approach();
             self.cooldown = 0;
         }
         self.remaining = self.remaining.saturating_sub(elapsed);
         self.cooldown = self.cooldown.saturating_sub(elapsed);
         self.search_in = self.search_in.saturating_sub(elapsed);
         if self.approach.is_some() && (self.flight.is_some() || self.remaining == 0) {
-            self.approach = None;
+            self.clear_approach();
             if self.flight.is_none() {
                 self.bypass = None;
             }
@@ -82,7 +83,7 @@ impl PowerMemory {
             .as_ref()
             .is_some_and(|a| a.passed(ctx.me.position))
         {
-            self.approach = None;
+            self.clear_approach();
             self.bypass = None;
             self.remaining = 0;
             self.cooldown = ticks(config.cooldown_ms, ctx.hz);
@@ -157,6 +158,7 @@ impl PowerMemory {
             };
             self.reserve(ctx, config, stunts, launch)?;
         }
+        self.review_overflight(ctx, config, stunts);
         let approach = self.approach.as_mut()?;
         approach.advance(ctx);
         // Before capture an existing racing line can supply the run-up. Once
@@ -176,7 +178,12 @@ impl PowerMemory {
         launch: super::perception::Launch,
     ) -> Option<()> {
         self.attempted.insert(launch.ramp);
-        let (launch, bypass) = match exit::alternative(ctx, &launch, stunts) {
+        let upper_speed = ctx.me.powered_speed().max(ctx.me.speed);
+        let (launch, bypass) = match exit::alternative(ctx, &launch, stunts, upper_speed) {
+            Some(exit::Alternative::Overflight) => {
+                self.overflight_tracker = Some(launch.tracker);
+                (launch, None)
+            }
             Some(exit::Alternative::Angled(angled, target)) => (angled, Some(target)),
             Some(exit::Alternative::Skip) => {
                 self.search_in = ticks(100, ctx.hz);
@@ -190,12 +197,56 @@ impl PowerMemory {
         Some(())
     }
 
+    fn review_overflight(
+        &mut self,
+        ctx: &Context<'_>,
+        config: &config::Power,
+        stunts: &config::Stunts,
+    ) {
+        let (Some(tracker), Some(approach)) = (self.overflight_tracker, self.approach.as_ref())
+        else {
+            return;
+        };
+        let [x, _, z] = approach.checkpoint().map(|axis| axis as f32);
+        // Let the run-up reveal its actual pace before reconsidering the
+        // overflight. Still leave room for a supported diagonal entry.
+        let one_second = ctx.me.speed * crate::race::LEGACY_UPDATES_PER_SECOND;
+        if !approach.is_running()
+            || super::distance(ctx.me.position, [x, z]) > f64::from(one_second)
+        {
+            return;
+        }
+        self.overflight_tracker = None;
+        let launch = ctx
+            .geometry()
+            .visible_launches(
+                ctx.me,
+                f32::from(config.max_distance),
+                approach.entry().map(|v| v as f32),
+            )
+            .into_iter()
+            .find(|launch| launch.tracker == tracker);
+        if let Some(launch) = launch
+            && let Some(exit::Alternative::Angled(angled, target)) =
+                exit::alternative(ctx, &launch, stunts, ctx.me.speed)
+        {
+            self.approach = Some(Approach::new(angled, ctx.me.position));
+            self.bypass = Some(target);
+        }
+    }
+
+    fn clear_approach(&mut self) {
+        self.approach = None;
+        self.overflight_tracker = None;
+    }
+
     /// A newly banked refill can satisfy this goal before its selected runway
     /// is used. Expiring protection may reconsider it on this checkpoint leg.
     fn release_reservation(&mut self) {
-        if let Some(approach) = self.approach.take() {
-            self.bypass = None;
+        if let Some(approach) = &self.approach {
             self.attempted.remove(&approach.ramp);
+            self.clear_approach();
+            self.bypass = None;
         }
     }
     /// Follow an already selected launch without searching for new opportunities.
@@ -232,6 +283,7 @@ impl PowerMemory {
 
     pub fn digest(&self, d: &mut Digest) {
         d.u64(self.flight.map_or(u64::MAX, |id| id as u64));
+        d.u64(self.overflight_tracker.map_or(u64::MAX, |id| id as u64));
         d.flag(self.bypass.is_some());
         if let Some(target) = self.bypass {
             for coordinate in target {

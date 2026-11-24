@@ -4,6 +4,7 @@ mod run;
 mod wall_groups;
 use super::{SurfaceKind, Track, WallHit};
 use geometry::{connections, patch};
+pub(super) use run::RampRun;
 use std::collections::BTreeMap;
 
 /// A finite supporting polygon, in canonical world coordinates.

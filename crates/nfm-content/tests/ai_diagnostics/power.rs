@@ -4,6 +4,8 @@ use super::*;
 mod execution;
 #[path = "power/maintenance.rs"]
 mod maintenance;
+#[path = "power/pack.rs"]
+mod pack;
 #[path = "power/partial.rs"]
 mod partial;
 #[path = "power/walls.rs"]

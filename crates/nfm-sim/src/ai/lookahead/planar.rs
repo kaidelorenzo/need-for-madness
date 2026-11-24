@@ -289,6 +289,7 @@ fn predict(
     }
     // Slow down for a predicted physical hazard or a gate bypass, not merely
     // because a short horizon rewards parking instead of beginning a turn.
+    let traffic_brake = score.traffic_only();
     for candidate in candidates(baseline, first, horizon, kind)
         .into_iter()
         .filter(|p| p.brake_first)
@@ -319,11 +320,13 @@ fn predict(
         kind,
         &environment,
     )?;
-    Some(if stopped.better(score) {
+    let mut selected = if stopped.better(score) {
         braking
     } else {
         moving
-    })
+    };
+    selected.traffic_brake = selected.brake_first && traffic_brake;
+    Some(selected)
 }
 
 /// Coupled terrain qualification is only available in the planning loop.

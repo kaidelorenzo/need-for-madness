@@ -3,6 +3,7 @@ use super::{Context, config};
 use crate::{ai::perception::Launch, input::Input, race::LEGACY_UPDATES_PER_SECOND};
 
 pub(super) enum Alternative {
+    Overflight,
     Angled(Launch, [i32; 3]),
     Skip,
 }
@@ -11,11 +12,11 @@ pub(super) fn alternative(
     ctx: &Context<'_>,
     launch: &Launch,
     stunts: &config::Stunts,
+    speed: f32,
 ) -> Option<Alternative> {
     let view = ctx.geometry();
     let gate = ctx.track.next_checkpoint(ctx.progress)?;
     let target = crate::world::position([gate.x, gate.y, gate.z]).map(|v| v as f32);
-    let speed = ctx.me.powered_speed().max(ctx.me.speed);
     let tangent = launch.velocity.map(|v| v / ctx.me.speed);
     let horizontal = tangent[0].hypot(tangent[2]);
     let braking = ctx.me.braking();
@@ -61,7 +62,7 @@ pub(super) fn alternative(
     if available(direct.surface.position) < 0.0
         && view.flight_is_clear(&car, Input::NEUTRAL, 0.0, direct.seconds, margin)
     {
-        return None;
+        return Some(Alternative::Overflight);
     }
     // Keep a viable fast launch if an ordinary boost can carry it over the face.
     let lift_budget = (direct.seconds - f32::from(stunts.landing_margin_ms) / 1000.0)
@@ -72,7 +73,7 @@ pub(super) fn alternative(
         && available(lifted.surface.position) < 0.0
         && view.flight_is_clear(&car, boosted, lift_budget, lifted.seconds, margin)
     {
-        return None;
+        return Some(Alternative::Overflight);
     }
     let pass_distance = (wall.distance + 3.0 * margin).min(along(road, target));
     Some(

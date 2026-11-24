@@ -13,6 +13,7 @@ pub(super) struct ControlPlan {
     switch_after: u32,
     elapsed: u32,
     brake_first: bool,
+    traffic_brake: bool,
 }
 impl ControlPlan {
     fn new(first: Input, later: Input, switch_after: u32) -> Self {
@@ -22,10 +23,14 @@ impl ControlPlan {
             switch_after,
             elapsed: 0,
             brake_first: false,
+            traffic_brake: false,
         }
     }
     pub fn rewind(&mut self) {
         self.elapsed = self.elapsed.saturating_sub(1);
+    }
+    pub fn brakes_for_traffic(self) -> bool {
+        self.traffic_brake
     }
     pub fn take(&mut self, speed: f32, limit: f32) -> Input {
         let control = if self.elapsed < self.switch_after {
@@ -56,8 +61,10 @@ impl ControlPlan {
         d.u32(self.switch_after);
         d.u32(self.elapsed);
         d.flag(self.brake_first);
+        d.flag(self.traffic_brake);
     }
 }
+
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 struct Hazards {
     contact: bool,
@@ -79,6 +86,9 @@ struct Score {
     distance: f64,
 }
 impl Score {
+    fn traffic_only(self) -> bool {
+        self.hazards.traffic && !self.hazards.contact && !self.bypassed_gate
+    }
     fn safety(self) -> (bool, i32) {
         (self.hazards.contact || self.hazards.traffic, self.damage)
     }
@@ -203,6 +213,7 @@ pub(super) fn control(
     let brake = input(Input::DOWN | (baseline.bits() & (Input::LEFT | Input::RIGHT)));
     let mut braking = ControlPlan::new(brake, brake, horizon);
     braking.brake_first = true;
+    braking.traffic_brake = score.traffic_only();
     let Some(stopped) = evaluate(
         &initial,
         braking,
