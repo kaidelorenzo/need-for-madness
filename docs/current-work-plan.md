@@ -3780,6 +3780,21 @@ damage, banks a refill to 98, and collects the first checkpoint. The
 test checks exact rollback from the run-up. The verified Garden
 diagonal and straight overflight cases also pass.
 
+The same change resolves the recorded Nimi–Formula 7 encounter. In a
+paired Stage 1 replay with the crest policy disabled, the frame-421
+forecast held the last applied input for each driver over 48 ticks. It
+predicted a minimum center gap of 238 cm, compared with 364 cm if only
+Nimi coasted. Holding both cars neutral showed no convergence in that
+forecast. Live contact occurred at frame 458. Giving Nimi 24 neutral
+ticks from frame 421 in the full pack avoided damage and earned 98 power.
+The forecast used the simulation's recorded inputs and isolated motion,
+so the gaps describe that trial rather than a general contact threshold.
+
+With the crest policy enabled, Formula 7 is farther behind in flight
+and the same held-input forecast bottoms out at 455 cm from frame 421.
+Nimi earns 98 power at tick 746 with no peer contact or damage and no
+input override. This case does not require an airborne policy change.
+
 ```sh
 cargo test --locked -p nfm-content --test ai_diagnostics stage_one_racer_clears_crest_traffic_and_refills_with_rollback
 ```
