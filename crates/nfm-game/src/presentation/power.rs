@@ -110,9 +110,10 @@ pub(super) fn update(
     let viewed = race.viewed_player(camera.spectated_player);
     let car = &race.current.cars[viewed];
     let power = car.physics.power.clamp(0.0, 98.0) / 98.0;
-    let damage = (car.physics.damage_magnitude() as f32
-        / race.definition.cars()[viewed].maximum_damage() as f32)
-        .clamp(0.0, 1.0);
+    let damage_limit = race.definition.cars()[viewed].maximum_damage();
+    let damage_amount = car.physics.damage_magnitude().clamp(0, damage_limit);
+    let damage = damage_amount as f32 / damage_limit as f32;
+    let damage_percent = i64::from(damage_amount) * 100 / i64::from(damage_limit);
     let seconds = car.power_reserve_seconds();
     // Java awards 100 or 200 reference updates of protection after a full-power trick.
     let capacity_seconds = 200.0 / nfm_sim::race::LEGACY_UPDATES_PER_SECOND;
@@ -128,10 +129,11 @@ pub(super) fn update(
         }
     }
     for (mut text, label) in &mut labels {
-        let caption = if matches!(label.0, Gauge::Reserve) {
-            format!("{}  {seconds:.1}s", label.0.label())
-        } else {
-            format!("{}  {:.0}%", label.0.label(), value(label.0) * 100.0)
+        let name = label.0.label();
+        let caption = match label.0 {
+            Gauge::Reserve => format!("{name}  {seconds:.1}s"),
+            Gauge::Power => format!("{name}  {:.0}%", power * 100.0),
+            Gauge::Damage => format!("{name}  {damage_percent}%"),
         };
         text.set_if_neq(Text::new(caption));
     }
@@ -216,5 +218,21 @@ mod tests {
         world.run_system_once(update).unwrap();
         assert_eq!(world.get::<Node>(reserve).unwrap().display, Display::None);
         assert_eq!(world.query::<&Fill>().iter(&world).count(), 3);
+
+        let damage_limit = world.resource::<Race>().definition.cars()[0].maximum_damage();
+        for (damage, expected) in [
+            (damage_limit - 1, "DAMAGE  99%"),
+            (damage_limit, "DAMAGE  100%"),
+        ] {
+            world.resource_mut::<Race>().current.cars[0].physics.hitmag = damage;
+            world.run_system_once(update).unwrap();
+            let caption = world
+                .query::<(&Text, &Label)>()
+                .iter(&world)
+                .find(|(_, label)| matches!(label.0, Gauge::Damage))
+                .unwrap()
+                .0;
+            assert_eq!(caption.0, expected);
+        }
     }
 }
