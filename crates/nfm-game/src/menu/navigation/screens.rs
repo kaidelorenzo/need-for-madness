@@ -491,6 +491,14 @@ impl Context<'_> {
                         nfm_config::MsaaSamples::Four => "4x",
                     }
                 ),
+                Row::Fps => format!(
+                    "FPS counter: {}",
+                    if self.values.display.show_fps {
+                        "On"
+                    } else {
+                        "Off"
+                    }
+                ),
                 Row::Music => format!("Music volume: {:.0}%", self.values.music_volume() * 100.0),
                 Row::Effects => {
                     format!(
@@ -499,7 +507,7 @@ impl Context<'_> {
                     )
                 }
             };
-            if matches!(row, Row::Fullscreen | Row::Hdr | Row::Msaa) {
+            if matches!(row, Row::Fullscreen | Row::Hdr | Row::Msaa | Row::Fps) {
                 specs.push(Spec::new(label, Intent::Setting(row, true)));
             } else {
                 for (suffix, next) in [("-", false), ("+", true)] {

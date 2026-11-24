@@ -94,9 +94,9 @@ pub(super) fn pacing(
     }
 }
 
-pub(super) fn setup(mut commands: Commands) {
-    commands.spawn((
-        crate::presentation::AuxiliaryHud,
+pub(super) fn spawn(parent: &mut ChildSpawnerCommands) {
+    parent.spawn((
+        bevy::picking::Pickable::IGNORE,
         FrameRate,
         Text::new("FPS: -- | -- ms"),
         TextFont {
@@ -105,19 +105,28 @@ pub(super) fn setup(mut commands: Commands) {
         },
         TextColor(Color::WHITE),
         Node {
-            position_type: PositionType::Absolute,
-            bottom: px(12),
-            right: px(12),
             padding: UiRect::all(px(6)),
             ..default()
         },
         BackgroundColor(Color::srgba(0.02, 0.03, 0.04, 0.65)),
-        GlobalZIndex(50),
     ));
 }
 
 #[derive(Component)]
 pub(super) struct FrameRate;
+
+pub(super) fn visibility(
+    values: Option<Res<crate::menu::settings::Values>>,
+    mut counters: Query<&mut Node, With<FrameRate>>,
+) {
+    let show = values.is_none_or(|values| values.display.show_fps);
+    let display = if show { Display::Flex } else { Display::None };
+    for mut node in &mut counters {
+        if node.display != display {
+            node.display = display;
+        }
+    }
+}
 
 /// Opt into CPU or GPU profiling only when its dedicated debug target is enabled.
 pub(super) fn configure_profiling(app: &mut App) {

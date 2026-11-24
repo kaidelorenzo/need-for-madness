@@ -8,16 +8,11 @@ pub(super) struct Label;
 #[derive(Component)]
 pub(super) struct Status;
 
-pub(super) fn spawn(mut commands: Commands) {
-    commands
+pub(crate) fn spawn(parent: &mut ChildSpawnerCommands) {
+    parent
         .spawn((
-            crate::presentation::AuxiliaryHud,
             Pickable::IGNORE,
             Node {
-                position_type: PositionType::Absolute,
-                right: px(12),
-                bottom: px(48),
-                max_width: percent(50),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::End,
                 row_gap: px(2),
@@ -26,7 +21,6 @@ pub(super) fn spawn(mut commands: Commands) {
                 ..default()
             },
             BackgroundColor(Color::srgba(0.02, 0.03, 0.04, 0.65)),
-            GlobalZIndex(90),
         ))
         .with_children(|parent| {
             parent.spawn((

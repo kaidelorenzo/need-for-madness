@@ -799,7 +799,9 @@ mod status_tests {
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<crate::input::ControllerInput>()
         .init_resource::<crate::race::RaceUi>();
-        app.world_mut().run_system_once(now_playing::spawn).unwrap();
+        app.world_mut()
+            .run_system_once(crate::display::status_hud)
+            .unwrap();
         app.add_systems(
             Update,
             (super::super::mute, super::mute, now_playing::status).chain(),

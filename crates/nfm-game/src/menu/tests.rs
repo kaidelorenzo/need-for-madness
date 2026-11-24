@@ -2830,6 +2830,11 @@ fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_futur
         &mut app,
         navigation::Intent::Setting(settings::Row::Msaa, true),
     );
+    let fps = navigation::Intent::Setting(settings::Row::Fps, true);
+    activate(&mut app, fps);
+    assert!(!app.world().resource::<settings::Values>().display.show_fps);
+    activate(&mut app, fps);
+    assert!(app.world().resource::<settings::Values>().display.show_fps);
     let camera = app
         .world_mut()
         .query_filtered::<Entity, With<crate::presentation::RaceCamera>>()

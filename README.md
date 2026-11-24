@@ -191,7 +191,9 @@ Ground handbraking retains normal acceleration/braking.
 | Left / right trigger (LT/RT, L2/R2) | Hold to look left/right in races |
 | Left / right stick click | Toggle music / effects mute in races |
 
-The current song is shown below the FPS counter, including its muted state.
+The current song and mute status sit at the bottom right. The FPS counter sits
+above them and can be turned off in Settings or with `display.show_fps = false`
+in `menu.toml`.
 Original modules use their embedded song titles; other custom recordings use
 their filenames.
 
@@ -580,6 +582,7 @@ width = 1280
 height = 720
 fullscreen = true
 hdr = true # Set false for the faster LDR target.
+show_fps = true
 camera_view = "chase" # "chase", "orbit", or "trackside"; V cycles at runtime.
 ```
 

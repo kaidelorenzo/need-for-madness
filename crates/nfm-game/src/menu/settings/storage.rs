@@ -69,6 +69,7 @@ mod tests {
         edited.display.hdr = false;
         edited.display.fullscreen = false;
         edited.display.msaa = nfm_config::MsaaSamples::Off;
+        edited.display.show_fps = false;
         edited.music.volume = 0.2;
         edited.music.main_menu = nfm_config::MenuTrack::Nfm1Cars;
         edited.navigation = nfm_config::Navigation::Opponent;

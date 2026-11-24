@@ -35,7 +35,7 @@ impl Plugin for DisplayPlugin {
         app.init_resource::<performance::FramePacing>()
             .add_systems(Last, performance::pacing)
             .add_plugins(bevy::diagnostic::FrameTimeDiagnosticsPlugin::default())
-            .add_systems(Startup, (setup, performance::setup))
+            .add_systems(Startup, (setup, status_hud))
             .add_systems(
                 Update,
                 performance::update.run_if(bevy::time::common_conditions::on_real_timer(
@@ -44,7 +44,7 @@ impl Plugin for DisplayPlugin {
             )
             .add_systems(
                 PostUpdate,
-                adapt
+                (adapt, performance::visibility)
                     .before(bevy::camera::CameraUpdateSystems)
                     .before(bevy::ui::UiSystems::Prepare),
             )
@@ -56,6 +56,30 @@ impl Plugin for DisplayPlugin {
 }
 #[derive(Component)]
 struct TooSmall;
+
+pub(crate) fn status_hud(mut commands: Commands) {
+    commands
+        .spawn((
+            AuxiliaryHud,
+            bevy::picking::Pickable::IGNORE,
+            Node {
+                position_type: PositionType::Absolute,
+                right: px(12),
+                bottom: px(12),
+                max_width: percent(50),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::End,
+                row_gap: px(4),
+                ..default()
+            },
+            GlobalZIndex(90),
+        ))
+        .with_children(|stack| {
+            performance::spawn(stack);
+            crate::audio::spawn_now_playing(stack);
+        });
+}
+
 fn setup(mut commands: Commands) {
     commands
         .spawn((
@@ -346,6 +370,59 @@ mod tests {
         window.resolution.set_scale_factor(1.0);
         assert!(!too_small(&window));
     }
+    #[test]
+    fn fps_preference_hides_only_the_counter_in_the_bottom_right_stack() {
+        use crate::menu::settings::Values;
+
+        let mut app = App::new();
+        app.insert_resource(Values::new(nfm_config::Settings::default()))
+            .add_systems(Startup, status_hud)
+            .add_systems(Update, (adapt, performance::visibility));
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        app.update();
+
+        let (stack, children) = app
+            .world_mut()
+            .query_filtered::<(Entity, &Children), With<AuxiliaryHud>>()
+            .single(app.world())
+            .unwrap();
+        let [fps, music] = **children else {
+            panic!("expected the FPS counter above music status");
+        };
+        assert!(app.world().get::<performance::FrameRate>(fps).is_some());
+        assert_eq!(app.world().get::<Node>(stack).unwrap().bottom, px(12));
+        assert_eq!(app.world().get::<Node>(fps).unwrap().display, Display::Flex);
+
+        app.world_mut().resource_mut::<Values>().display.show_fps = false;
+        app.update();
+        assert_eq!(app.world().get::<Node>(fps).unwrap().display, Display::None);
+        assert_eq!(
+            app.world().get::<Node>(music).unwrap().display,
+            Display::Flex
+        );
+
+        for size in [(800, 500), (1280, 720)] {
+            app.world_mut()
+                .get_mut::<Window>(window)
+                .unwrap()
+                .resolution
+                .set_physical_resolution(size.0, size.1);
+            app.update();
+        }
+        assert_eq!(
+            app.world().get::<Node>(stack).unwrap().display,
+            Display::Flex
+        );
+        assert_eq!(app.world().get::<Node>(fps).unwrap().display, Display::None);
+
+        app.world_mut().resource_mut::<Values>().display.show_fps = true;
+        app.update();
+        assert_eq!(app.world().get::<Node>(fps).unwrap().display, Display::Flex);
+    }
+
     #[test]
     fn undersized_window_hides_race_and_restores_it_on_resize() {
         let mut app = App::new();

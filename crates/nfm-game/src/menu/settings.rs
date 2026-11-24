@@ -36,6 +36,7 @@ impl Values {
         match row {
             Row::Fullscreen => self.display.fullscreen = !self.display.fullscreen,
             Row::Hdr => self.display.hdr = !self.display.hdr,
+            Row::Fps => self.display.show_fps = !self.display.show_fps,
             Row::Msaa => {
                 use nfm_config::MsaaSamples::{Four, Off, Two};
                 self.display.msaa = match self.display.msaa {
@@ -63,14 +64,16 @@ pub(super) enum Row {
     Fullscreen,
     Hdr,
     Msaa,
+    Fps,
     Music,
     Effects,
 }
 impl Row {
-    pub(super) const ALL: [Self; 5] = [
+    pub(super) const ALL: [Self; 6] = [
         Self::Fullscreen,
         Self::Hdr,
         Self::Msaa,
+        Self::Fps,
         Self::Music,
         Self::Effects,
     ];

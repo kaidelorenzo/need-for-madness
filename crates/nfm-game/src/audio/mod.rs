@@ -9,6 +9,7 @@ mod effect_asset;
 mod gain_tests;
 mod metadata;
 mod now_playing;
+pub(crate) use now_playing::spawn as spawn_now_playing;
 mod tracker;
 use crate::race::{Race, RacePhase, RaceSettings};
 use bevy::{
@@ -147,7 +148,6 @@ impl Plugin for MusicPlugin {
                 .chain()
                 .in_set(PlaybackUpdate),
         )
-        .add_systems(Startup, now_playing::spawn)
         .add_systems(
             Update,
             (now_playing::update, now_playing::status).after(PlaybackUpdate),
@@ -581,7 +581,9 @@ mod tests {
             }
         }
         let mut app = menu_music_app();
-        app.world_mut().run_system_once(now_playing::spawn).unwrap();
+        app.world_mut()
+            .run_system_once(crate::display::status_hud)
+            .unwrap();
         app.add_systems(Update, now_playing::update.after(start));
         app.update();
         assert_eq!(

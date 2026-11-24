@@ -112,6 +112,7 @@ pub struct Display {
     /// Use a floating-point scene target with a display tonemapping pass.
     pub hdr: bool,
     pub msaa: MsaaSamples,
+    pub show_fps: bool,
     pub camera_view: CameraView,
 }
 impl Default for Display {
@@ -122,6 +123,7 @@ impl Default for Display {
             fullscreen: true,
             hdr: true,
             msaa: MsaaSamples::default(),
+            show_fps: true,
             camera_view: CameraView::default(),
         }
     }
