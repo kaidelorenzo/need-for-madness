@@ -1,5 +1,5 @@
 //! Goal-sized stunt decisions from motion estimates, followed by live feedback.
-//! No vehicle forecasts, contact solver, hypothetical race ticks or candidate grids.
+//! No coupled-physics forecasts, hypothetical race ticks or candidate grids.
 use super::{
     Context, FlightState, Input, LEGACY_UPDATES_PER_SECOND, Maneuver, StuntMemory, Stunts, axis,
     input, pitch_control, pitch_projection, upright_errors,
@@ -157,6 +157,19 @@ fn best_candidate(
         // Opposite loops can erase an earned rotation. Never trade that reward
         // away merely to correct an advisory landing line.
         if reward <= ctx.me.stunt.pending_power() {
+            continue;
+        }
+        if !config.predict_maneuvers
+            && maneuver.roll()
+            && super::stable_flight(ctx, 15.0, 0.5)
+            && !super::obstacles::lateral_maneuver_is_clear(
+                ctx,
+                sign,
+                estimate.input_seconds,
+                preparation,
+                roll_lift,
+            )
+        {
             continue;
         }
         let candidate = Candidate {

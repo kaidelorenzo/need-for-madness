@@ -1,7 +1,35 @@
-//! Keep a natural jump clear of solid walls using pitch lift/boost.
-//! No ground jump, extra impulse, attitude teleport or full-pose rollout.
+//! Screen ballistic stunt paths against solid walls and guide clear natural jumps.
 use super::super::{Context, config::Stunts, input};
 use crate::input::Input;
+
+pub(super) fn lateral_maneuver_is_clear(
+    ctx: &Context<'_>,
+    direction: i32,
+    input_seconds: f64,
+    preparation: f64,
+    lift: bool,
+) -> bool {
+    let roll = if direction > 0 {
+        Input::LEFT
+    } else {
+        Input::RIGHT
+    };
+    // Countersteering during the return reduces the net displacement. A
+    // single hold for the full rotation would aim past some obstacles.
+    let boost = Input::UP | Input::DOWN;
+    let (buttons, hold) = if preparation > 0.0 {
+        (boost, preparation)
+    } else {
+        (roll | if lift { boost } else { 0 }, input_seconds.max(0.0))
+    };
+    let control = input(Input::HANDBRAKE | buttons);
+    let hold = hold as f32;
+    let view = ctx.geometry();
+    let margin = ctx.me.radius.max(ctx.me.wheel_offset);
+    view.landing_with_air_input(ctx.me, control, hold)
+        .filter(|landing| landing.seconds > 0.0)
+        .is_none_or(|landing| view.flight_is_clear(ctx.me, control, hold, landing.seconds, margin))
+}
 
 pub(super) fn control(
     ctx: &Context<'_>,

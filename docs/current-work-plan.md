@@ -3808,7 +3808,21 @@ In three 4,800-tick Garden seed-1 pack runs per variant, release tick
 p99 was 2.83–3.15 ms with the screen off and 1.86–2.50 ms with it on.
 The screen changes earlier stunt decisions and thus the later pack
 workload, so this compares end-to-end runs rather than the isolated
-cost of a wall query. The default controller remains unchanged.
+cost of a wall query.
+
+Driver v72 uses the net-duration screen for lateral maneuvers in the
+heuristic controller within the existing attitude and angular-rate
+limits for fixed-pose wall avoidance. A candidate that forecasts a
+wall intersection yields to another eligible maneuver or ordinary
+landing feedback. The broader screen changed a steep Stage 7 takeoff
+and caused Formula 7 to miss the first checkpoint.
+
+The regression runs the seed-1 Garden pack and checks for full power
+with renewed protection, no wall contact or added damage, and exact
+rollback through the refill. It saves the live takeoff to retain the
+pack, actuator state, and AI planning history. In the separate replay
+from the v71 takeoff, the restricted screen still chose the front
+tabletop and banked 98 at tick 2919 without added damage.
 
 #### Stage 1 opening-ramp traffic
 

@@ -265,3 +265,58 @@ fn stage_one_racer_clears_crest_traffic_and_refills_with_rollback() {
     }
     assert_eq!(replay.snapshot(), finish);
 }
+
+#[test]
+fn max_revenge_scores_without_hitting_the_garden_wall() {
+    use crate::traffic::{advance, restored};
+    use nfm_sim::rollback::RollbackState;
+
+    const MAX_REVENGE: usize = 5;
+    const HZ: u32 = 120;
+    let definition = crate::definition(17, HZ, 1, 6, true);
+    let mut sim = RollbackState::new(Simulation::from_definition(&definition));
+    let takeoff = (0..HZ * 25)
+        .find_map(|_| {
+            advance(&mut sim);
+            let state = sim.snapshot();
+            let car = &state.cars[MAX_REVENGE];
+            (car.progress.next_checkpoint == 2
+                && (21_000.0..22_500.0).contains(&car.body.z)
+                && !car.physics.wtouch
+                && !car.physics.mtouch)
+                .then_some(state)
+        })
+        .expect("take off from the third-leg ramp in the seed-1 pack");
+    let damage = takeoff.cars[MAX_REVENGE].physics.hitmag;
+    let reserve = takeoff.cars[MAX_REVENGE].physics.xtpower;
+    let finish = (0..HZ * 4)
+        .find_map(|_| {
+            advance(&mut sim);
+            let state = sim.snapshot();
+            let car = &state.cars[MAX_REVENGE];
+            assert!(
+                !car.touching_wall(),
+                "wall contact at frame {}",
+                state.frame
+            );
+            assert_eq!(
+                car.physics.hitmag, damage,
+                "damage at frame {}",
+                state.frame
+            );
+            if car.physics.xtpower > reserve {
+                assert!(car.physics.wtouch || car.physics.mtouch);
+                assert!(!car.physics.capsized);
+                assert_eq!(car.physics.power, 98.0);
+                Some(state)
+            } else {
+                None
+            }
+        })
+        .expect("bank the recorded Garden jump");
+    let mut replay = restored(&definition, takeoff);
+    while replay.frame() < finish.frame {
+        advance(&mut replay);
+    }
+    assert_eq!(replay.snapshot(), finish);
+}
