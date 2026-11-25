@@ -3922,3 +3922,115 @@ seed-0 LeScrab, which took 14.90 s longer.
 ```sh
 cargo test --locked --release -p nfm-content --test ai_diagnostics report_pack_lap_power -- --ignored --nocapture --test-threads=1
 ```
+
+#### Stage 7 Formula 7 elimination starts before the gate
+
+The 120 Hz v72 pack trace reproduced the same encounter in seeds 0–2.
+Formula 7 was grounded and undamaged before colliding with the descending
+Canyenaro at tick 775. Its damage passed Formula 7's 4,200 limit by tick
+781 and reached 4,847–5,054 by tick 786. It collected gate 1 at tick 816
+and was eliminated at tick 826 or 827 when the destruction timer expired.
+The trace showed no wall contact through the elimination.
+
+Same-input replays retained each car's saved motion, progress and the race
+random state, then fed all seven recorded input streams into the normal
+simulation. Formula 7's body, dynamics, integration and progress matched
+the AI-driven pack on every tick. The ordinary AI also replayed exactly
+from the original rollback states. Moving the other cars out of reach from
+frame 774 yielded zero damage through the original elimination tick in
+all three seeds. The recorded inputs in that branch still had to cover
+more ground to reach the gate, since they no longer had the impact's speed
+gain. Moving the peers away one tick before gate collection was too late:
+the destruction timer was already running and expired on the original tick.
+
+A disposable live-pack experiment replaced only Formula 7's input after the
+AI selected controls. Holding brake and left for 24 ticks from frame 724
+or 736, then handing control back to the AI, avoided both car and wall
+contact and collected the gate at tick 915 or 914 respectively in all
+three seeds. Formula 7 took zero damage through tick 1100. The same
+24-tick input from frame 748 still touched Canyenaro but reduced damage to
+381–420 and survived. Brake alone in the seed-0 sweep still collided and
+was eliminated at every tested start (frames 700–774) and hold (12, 24
+or 36 ticks).
+
+The observations available to Formula 7 showed a descending peer close
+to its route. At the start of tick 756, Canyenaro was about 7 m above,
+1.7 m to the side, and 0.5 m behind along the straight. The ordinary
+traffic policy evaluates peers within 4 m vertically and ahead of the
+current aim. The specialized three-dimensional crest check applies to
+power approaches, while Formula 7 was following its race route on the
+ground. A follow-up should qualify when an airborne peer is likely to
+enter the grounded driver's path, including a clear overhead pass as a
+counterexample. The successful inputs establish room to maneuver in this
+pack. The trigger and side choice still need qualification.
+
+#### Predicting descending traffic before choosing a lane
+
+A disposable policy estimated when a falling peer would enter the shared
+height band, using observed vertical speed and authored gravity. It checked
+the minimum horizontal gap during that interval, including peers slightly
+behind. Five controlled cases distinguished the Stage 7 geometry from a
+peer crossing the line while still high, remaining overhead, rising, or
+descending outside the lane.
+
+The initial response reused the ordinary traffic detour and following speed.
+Formula 7's damage, gate progress and elimination tick were identical to v72
+in all three Stage 7 packs. Stage 1, Garden and Stage 7 retained their first-lap
+completion counts, but the Garden Max Revenge stunt regression hit a wall at
+frame 2521. The prototype was kept out of the driver.
+
+On the final approach in seed 0, the live detector flagged Canyenaro at
+frame 719, 56 ticks before contact. At frame 736, one of the successful
+manual intervention frames, it projected a conflict about 26 ticks ahead.
+The ordinary passing planner returned no target at either
+frame, and it kept rejecting both sides through the encounter. Its two
+candidates are fixed 600 cm lateral offsets and must pass the full
+straight-line lane screen. The manual replay established that a short
+steering input could work within that same time window. These results
+support comparing reachable short steering arcs at the projected conflict
+time before widening the detection rule. Such a comparison should include
+static wall checks, other nearby peers, and a clear overhead pass.
+
+#### Short steering arcs at the predicted contact
+
+From the saved Stage 7 pack, disposable rollouts used the production
+single-vehicle physics for Formula 7 and each nearby car. For the initial
+comparison Formula 7 returned to its recorded inputs after the short hold.
+Peers coasted, held their last applied inputs, or used their recorded
+inputs as a reference. The rollouts screened walls and measured minimum
+three-dimensional centre separation. They did not resolve car-to-car
+contact, so the distances are comparative estimates.
+
+| Canyenaro inputs, frame 736 | Recorded Formula 7 line | 24 ticks of brake and left | 24 ticks of brake and right |
+| --- | ---: | ---: | ---: |
+| Neutral | 314 cm | 380 cm | 127 cm |
+| Last applied input held | 163 cm | 495 cm | 287 cm |
+| Recorded inputs | 192 cm | 467 cm | 208 cm |
+
+Every branch in the table stayed clear of walls over the 72-tick forecast.
+Brake and left increased separation in every peer-input model, and a
+36-tick hold could bring Formula 7 closer to LeScrab later in the window.
+This is a short steering decision through traffic with different arrival
+times, rather than a choice of a permanent lane.
+
+A live-pack probe then selected controls using only observations and the
+last applied inputs. It forecast the straight continuation and two 24-tick
+brake-and-steer candidates, discarded wall strikes and paths that entered
+the clearance envelope of any active peer, then ran the selected hold in
+the actual pack. All bots resumed ordinary AI control after the hold. The
+72-tick version selected brake and left at frame 720 in all three Stage 7
+seeds, avoided Canyenaro and collected the first gate at tick 908. It hit
+LeScrab at tick 881, taking 307–319 damage, and survived to tick 1100.
+
+Nine forecast horizons between 36 and 72 ticks selected starts at frames
+720, 732 or 744. All 27 Stage 7 trials avoided Canyenaro, stayed clear of
+walls and collected the gate. Each still contacted LeScrab, 114–137 ticks
+after the end of its steering hold. The earlier manual intervention from
+frame 736 cleared both cars. The result supports qualifying the return to
+the racing line against live traffic, since the later encounter is beyond
+the initial forecast and changing its length did not remove the contact.
+
+The Garden seed-1 holdout selected no overrides at any tested horizon.
+Max Revenge still refilled at tick 2919 with no wall contact or added
+damage during the jump. These probes use 120 Hz and one lineup per track.
+The selector and its hold timers stayed in the disposable experiment.

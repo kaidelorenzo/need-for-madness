@@ -114,6 +114,10 @@ This is the foundation for every objective and must precede more elaborate tacti
 - Preserve useful detour commitment and replan when the path actually changes.
   Treat rails as solid obstacles and other cars as moving traffic. Avoid immediate
   threats without making racers abandon their line around every slower car.
+- Steer early around traffic and obstacles. Look ahead for a reachable line
+  that clears the hazard, stays on usable road and collects the next checkpoint
+  at speed. If steering alone cannot create enough room, try lifting off the
+  throttle. Use the brakes when the available lines still require slowing.
 - Qualify launch alignment and landing corridors using the shared approach and
   flight controllers. Unsupported geometry queries must produce an explicit
   fallback, not an invented reachable path.

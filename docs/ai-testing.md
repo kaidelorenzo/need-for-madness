@@ -23,6 +23,12 @@ Do not require every metric to improve, or tune policy just to meet those quotas
 Keep progress, damage, power, outcomes and individual traces together, then
 investigate concrete poor decisions or execution failures.
 
+Treat avoidable braking as a candidate driving failure. Start the replay when
+the driver could first observe the hazard, then compare braking with earlier
+steering at speed and with steering while coasting. Check clearance from the
+hazard and nearby cars, checkpoint collection, and pace through the next
+segment. Include a nearby case where slowing is necessary.
+
 The former grid-health, mixed-pack finisher, full-pool pace and lap-power quotas
 are optional reports, not acceptance gates. Their commands are documented in
 [tactical opportunity qualification](ai-tactical-opportunities.md). Controlled
