@@ -46,7 +46,7 @@ impl PackLap {
 fn report_pack_lap_power() {
     const HZ: u32 = 120;
     const LIMIT: u32 = HZ * 90;
-    for stage in [1, 17] {
+    for stage in [1, 17, 7] {
         for seed in [0, 1, 2] {
             let definition = crate::definition(stage, HZ, seed, 6, true);
             let mut sim = Simulation::from_definition(&definition);

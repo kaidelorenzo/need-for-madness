@@ -3881,3 +3881,44 @@ input override. This case does not require an airborne policy change.
 ```sh
 cargo test --locked -p nfm-content --test ai_diagnostics stage_one_racer_clears_crest_traffic_and_refills_with_rollback
 ```
+
+#### Mixed-pack first-lap recheck (drivers v70 and v72)
+
+The first-lap report reran `3504e4b` (v70, including the straight-overflight
+review) and `98e9789` (v72) in release builds at 120 Hz. Each track used the
+same six advanced racers in the same lineup for seeds 0, 1 and 2. Stage 7
+was the holdout. Sampling ended at the first lap, elimination, or 90 seconds.
+The [per-car results](measurements/ai-mixed-packs-v70-v72-2026-11-25.csv)
+include peak damage and uninterrupted time below 78.4 power. The lap-time
+change is the median of the paired differences among cars that finished at
+both revisions.
+
+| Track | First laps (v70 → v72) | Eliminations | Drivers with a dip over 1 s | Paired lap-time change |
+| --- | ---: | ---: | ---: | ---: |
+| Stage 1 | 12 → 18 | 6 → 0 | 6 → 6 | −0.62 s (12 pairs) |
+| Garden (Stage 17) | 18 → 18 | 0 → 0 | 9 → 9 | +0.37 s (18 pairs) |
+| Stage 7 | 15 → 15 | 3 → 3 | 14 → 15 | +0.28 s (15 pairs) |
+
+On Stage 1, Formula 7 and LeScrab went from elimination before the first gate
+to finishing in every seed. Nimi and Canyenaro no longer dropped below 78.4
+power. The six remaining dips over one second belong to Formula 7 and LeScrab,
+which previously went out too early to record those dips.
+
+Garden seed-0 Nimi stayed above 84 power on both revisions. In v72 it banked a
+30-point surf award on the earlier third-leg flight at tick 2941 and took off
+from the next rise at tick 3106 with 98 power and 76 reserve units. It landed
+upright and banked zero from that second flight. Its earlier refill kept it
+at 98 through the landing. It finished in 37.45 s in v72, down from 43.93 s
+in v70. The 8.75-second dip from the pre-overflight-review run did not recur.
+Garden still had individual setbacks. For example, seed-2 Canyenaro lost
+9.13 s and its longest dip grew from 5.26 s to 9.45 s.
+
+On Stage 7, Formula 7 collected the first gate in each pack and was eliminated
+at ticks 826–827, with identical timing, progress and peak damage at both
+revisions. This is a repeatable post-gate case for a separate traffic and
+contact trace. The holdout also exposed slower surviving cars, including
+seed-0 LeScrab, which took 14.90 s longer.
+
+```sh
+cargo test --locked --release -p nfm-content --test ai_diagnostics report_pack_lap_power -- --ignored --nocapture --test-threads=1
+```
