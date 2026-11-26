@@ -9,7 +9,7 @@ use bevy::{
     window::ExitCondition,
 };
 
-pub(super) fn app(material_install: fn(&mut App)) -> App {
+pub(crate) fn app(material_install: fn(&mut App)) -> App {
     static LOG: std::sync::Once = std::sync::Once::new();
     let mut app = App::new();
     app.add_plugins(
@@ -49,7 +49,7 @@ pub(super) fn app(material_install: fn(&mut App)) -> App {
 #[derive(Resource, Default)]
 struct Capture(Option<Image>);
 
-pub(super) fn capture(app: &mut App, target: Handle<Image>) -> Image {
+pub(crate) fn capture(app: &mut App, target: Handle<Image>) -> Image {
     for frame in 0..1000 {
         app.update();
         if frame == 100 {

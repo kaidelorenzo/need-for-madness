@@ -22,7 +22,7 @@ mod ground_relief;
 mod mesh_audit;
 mod model_mesh;
 #[cfg(test)]
-mod render_test_support;
+pub(crate) mod render_test_support;
 mod road_material;
 use model_mesh::{ModelSurface, car_mesh, has_surface};
 mod track_geometry;

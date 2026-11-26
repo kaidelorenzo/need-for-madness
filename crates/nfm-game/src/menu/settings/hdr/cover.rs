@@ -3,22 +3,28 @@ use super::Transition;
 use crate::{menu::settings::Panel, presentation::RaceCamera};
 use bevy::{
     camera::{CameraOutputMode, ClearColorConfig, visibility::RenderLayers},
-    core_pipeline::schedule::camera_driver,
+    core_pipeline::{
+        core_2d::prepare_core_2d_depth_textures, schedule::camera_driver, upscaling::upscaling,
+    },
+    ecs::schedule::ScheduleLabel,
     prelude::*,
     render::{
         Render, RenderSystems,
-        camera::{ExtractedCamera, SortedCameras},
+        camera::{CameraRenderGraph, ExtractedCamera, SortedCameras},
         render_resource::{BlendState, PipelineCache, SpecializedRenderPipelines},
         renderer::RenderGraph,
         view::ExtractedView,
     },
-    ui_render::{UiAntiAlias, UiCameraView, UiPipeline, UiPipelineKey},
+    ui_render::{UiAntiAlias, UiCameraView, UiPipeline, UiPipelineKey, ui_pass},
 };
 
 pub(super) const ORDER: isize = 10;
 
 #[derive(Component)]
 struct CoverCamera;
+
+#[derive(ScheduleLabel, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct SettingsUi;
 
 type SceneCamera<'w, 's> = Single<
     'w,
@@ -35,15 +41,40 @@ pub(super) fn install(app: &mut App) {
             .before(bevy::camera::CameraUpdateSystems)
             .before(bevy::ui::UiSystems::Prepare),
     );
+    configure_render(app);
+}
+
+fn configure_render(app: &mut App) {
     app.sub_app_mut(bevy::render::RenderApp)
+        .add_systems(
+            Render,
+            skip_cover_depth
+                .in_set(RenderSystems::PrepareResources)
+                .before(prepare_core_2d_depth_textures),
+        )
+        .add_systems(SettingsUi, (ui_pass, upscaling).chain())
         .add_systems(Render, queue_scene_ui.in_set(RenderSystems::Queue))
         .add_systems(RenderGraph, select_draw.before(camera_driver));
+}
+
+fn skip_cover_depth(
+    mut commands: Commands,
+    cameras: Query<(Entity, &ExtractedCamera), With<Camera2d>>,
+) {
+    // UI extraction uses Camera2d in the main world. The cover's render
+    // schedule only draws UI and blits it to the output.
+    for (entity, camera) in &cameras {
+        if camera.schedule == SettingsUi.intern() {
+            commands.entity(entity).remove::<Camera2d>();
+        }
+    }
 }
 
 fn spawn(mut commands: Commands) {
     commands.spawn((
         CoverCamera,
         Camera2d,
+        CameraRenderGraph::new(SettingsUi),
         Camera {
             is_active: false,
             order: ORDER,
@@ -140,6 +171,66 @@ fn select_draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a graphics adapter; software Vulkan is supported"]
+    fn settings_ui_matches_the_standard_2d_output() {
+        use crate::presentation::render_test_support::{app, capture};
+        use bevy::{
+            camera::RenderTarget, core_pipeline::Core2d, render::render_resource::TextureFormat,
+        };
+
+        let mut app = app(configure_render);
+        app.insert_resource(ClearColor(Color::srgb(0.1, 0.3, 0.5)));
+        let world = app.world_mut();
+        let target = world
+            .resource_mut::<Assets<Image>>()
+            .add(Image::new_target_texture(
+                32,
+                32,
+                TextureFormat::Rgba8UnormSrgb,
+                None,
+            ));
+        let camera = world
+            .spawn((
+                Camera2d,
+                Msaa::Off,
+                RenderTarget::Image(target.clone().into()),
+            ))
+            .id();
+        world.spawn((
+            Node {
+                width: px(16),
+                height: px(16),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.6, 0.4, 0.2)),
+            UiTargetCamera(camera),
+        ));
+        let reference = capture(&mut app, target.clone())
+            .try_into_dynamic()
+            .unwrap()
+            .into_rgba8();
+        assert_ne!(reference.get_pixel(8, 8), reference.get_pixel(24, 24));
+
+        app.world_mut()
+            .entity_mut(camera)
+            .insert(CameraRenderGraph::new(SettingsUi));
+        let covered = capture(&mut app, target.clone())
+            .try_into_dynamic()
+            .unwrap()
+            .into_rgba8();
+        assert_eq!(covered, reference);
+
+        app.world_mut()
+            .entity_mut(camera)
+            .insert(CameraRenderGraph::new(Core2d));
+        let returned = capture(&mut app, target)
+            .try_into_dynamic()
+            .unwrap()
+            .into_rgba8();
+        assert_eq!(returned, reference);
+    }
 
     #[test]
     fn settings_camera_keeps_the_window_during_destination_preparation() {
