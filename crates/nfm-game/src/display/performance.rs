@@ -1,5 +1,6 @@
 //! Render-frame diagnostics, independent of the fixed simulation rate.
 mod cpu;
+mod gpu;
 use bevy::{
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     log::tracing,
@@ -24,7 +25,7 @@ pub(super) struct FramePacing {
     reported_at: f64,
 }
 
-/// Report actual missed-frame budgets, without continuously logging healthy play.
+/// Report app frame intervals as context for the preparation timings.
 pub(super) fn pacing(
     time: Res<Time<Real>>,
     windows: Query<(&Window, Option<&bevy::window::OnMonitor>), With<bevy::window::PrimaryWindow>>,
@@ -61,7 +62,7 @@ pub(super) fn pacing(
                 .as_ref()
                 .and_then(|race| race.background_performance())
                 .unwrap_or_default();
-            warn!(
+            debug!(
                 queued_commands = background.queued_commands,
                 simulation_work_ms = background.last_work_ms,
                 snapshot_age_ms = background.snapshot_age_ms,
@@ -73,7 +74,7 @@ pub(super) fn pacing(
                 worst_frame_ms = pacing.worst_ms,
                 largest_simulation_frame_advance = pacing.largest_frame_advance,
                 budget_ms,
-                "render frame pacing degraded"
+                "long app frame intervals"
             );
         } else {
             debug!(
@@ -82,7 +83,7 @@ pub(super) fn pacing(
                 physical_width = window.physical_width(),
                 physical_height = window.physical_height(),
                 budget_ms,
-                "render frame pacing healthy"
+                "app frame intervals"
             );
         }
         pacing.frames = 0;
@@ -134,56 +135,8 @@ pub(super) fn configure_profiling(app: &mut App) {
         cpu::install(app);
     }
     if tracing::enabled!(target: "nfm_game::display::performance::gpu", tracing::Level::DEBUG) {
-        app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin)
-            .add_systems(
-                Update,
-                log_render_timings.run_if(bevy::time::common_conditions::on_real_timer(
-                    std::time::Duration::from_secs(2),
-                )),
-            );
-    }
-}
-
-fn log_render_timings(diagnostics: Res<DiagnosticsStore>) {
-    let mut passes = std::collections::BTreeMap::new();
-    for diagnostic in diagnostics.iter() {
-        let path = diagnostic.path().as_str();
-        if !path.starts_with("render/")
-            || diagnostic
-                .measurement()
-                .is_none_or(|sample| sample.time.elapsed().as_secs_f32() > 4.0)
-        {
-            continue;
-        }
-        let (pass, gpu) = if let Some(pass) = path.strip_suffix("/elapsed_gpu") {
-            (pass, true)
-        } else if let Some(pass) = path.strip_suffix("/elapsed_cpu") {
-            (pass, false)
-        } else {
-            continue;
-        };
-        let entry = passes.entry(pass).or_insert((None, None));
-        if gpu {
-            entry.1 = diagnostic.smoothed();
-        } else {
-            entry.0 = diagnostic.smoothed();
-        }
-    }
-    let mut passes = passes.into_iter().collect::<Vec<_>>();
-    passes.sort_by(|(_, (a_cpu, a_gpu)), (_, (b_cpu, b_gpu))| {
-        b_gpu
-            .or(*b_cpu)
-            .unwrap_or_default()
-            .total_cmp(&a_gpu.or(*a_cpu).unwrap_or_default())
-    });
-    for (pass, (cpu_ms, gpu_ms)) in passes.into_iter().take(8) {
-        debug!(
-            target: "nfm_game::display::performance::gpu",
-            pass,
-            cpu_encode_ms = cpu_ms,
-            gpu_ms,
-            "render pass timing"
-        );
+        app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
+        gpu::install(app);
     }
 }
 

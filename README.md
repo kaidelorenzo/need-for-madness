@@ -615,19 +615,31 @@ The frame time reported at resize is the
 previous frame's interval, not a measurement of GPU presentation or compositor
 animation. Visual confirmation on the affected desktop is still needed.
 
-Enable the CPU timing target to log individual slow frames from startup.
+Enable the CPU and GPU timing targets to see where slow frames spend time.
+Either target can also run on its own.
 
 ```sh
-RUST_LOG=warn,nfm_game::display::performance::cpu=debug cargo run --release -p nfm-game -- examples/races/offline.toml
+RUST_LOG=warn,nfm_game::display::performance::cpu=debug,nfm_game::display::performance::gpu=debug \
+  cargo run --release -p nfm-game
 ```
 
-Each slow-frame record includes the scene, window focus, reported monitor
-refresh rate, display budget, main schedule
-timings, and the longest render schedule that completed during that interval.
-The render data includes swapchain acquisition, the render submission schedule,
-and the count of pending render pipelines. Main and render schedules can
-overlap. Enable `nfm_game::display::performance::gpu=debug` for separate
-GPU pass summaries.
+Search for `slow app frame` and `slow render frame`. The frame ID connects
+each main-world sample to its extracted render frame. Main and render
+schedules can overlap. The render record includes three measurements.
+
+- `readiness_ms` estimates preparation and command recording plus the time
+  to finish and submit the command buffers. The estimate subtracts surface
+  preparation, including any work that overlapped it.
+- `surface_ms` includes acquisition of an available swapchain image.
+- `after_graph_ms` includes finalization, readbacks, and the present call.
+  Display delivery time requires compositor presentation feedback.
+
+`GPU frame timing` reports p95, p99, the maximum, and the number of sampled
+render-graph durations above the working target and refresh interval.
+At 120 Hz those thresholds are 7.00 ms and 8.33 ms. The busiest passes come
+from the same GPU sample as the maximum. Set the GPU target to `trace` to
+see individual samples that exceeded the refresh interval. Timestamp
+queries require GPU support and add some profiling cost.
 
 The 3D view fills the window and follows the operating system's scaling setting,
 with a softer response than the UI. Effective optical zoom is
