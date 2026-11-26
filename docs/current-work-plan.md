@@ -3397,6 +3397,43 @@ The first Settings open still had a 10.79–15.50 ms readiness spike
 in the reservation runs while the cover's color targets were prepared.
 The temporary reservation, replay, and fixed-threshold hooks were removed.
 
+#### Warming the Settings cover before the first submission
+
+Nine release replays compared first-time Settings opens at 2880×1920
+with 4× MSAA and fixed 120 Hz. Two runs per variant started in HDR.
+The variants used on-demand preparation, startup texture reservation,
+or startup reservation plus Bevy's UI and output pipeline preparation.
+Three further runs started in SDR and used the previously tested HDR
+scene reservation to exercise the actual switch.
+
+| Preparation for a first open from HDR | Render overruns in the first 250 ms | Main-world overruns |
+| --- | --- | --- |
+| On demand | 11.83 and 18.61 ms | 9.37 and 8.55 ms |
+| Textures only | 8.47 and 12.39 ms in one run, 14.85 ms in the other | 9.89 ms in one run |
+| Textures and pipelines | None in either run | 8.73 and 8.65 ms |
+
+The warmed runs created no cover textures on opening. Preparing the
+two pipeline variants early reduced the number of new native pipeline
+calls at open from four to two in the HDR comparisons. The two
+remaining main-world overruns each spent about 5.9 ms in PostUpdate.
+The trace did not resolve individual systems within that interval.
+Wayland gave no presentation feedback for the warmed HDR-menu trials.
+
+The warm and fresh-cache SDR-to-HDR replays with both preparations
+displayed every refresh in the first 250 ms of Settings and during
+the HDR cover. Neither interval recorded a CPU or GPU budget overrun.
+The warm replay also kept cadence through the first 250 ms after the
+reveal. The fresh-cache replay missed refreshes there and recorded
+10.12 ms in surface preparation, with no sampled CPU readiness or
+GPU overrun. The SDR texture-only comparison still recorded a
+9.21 ms preparation frame at open.
+
+Texture and pipeline preparation took 4.67–6.44 ms before the first
+present call in the warmed runs and 26.94 ms in the fresh-cache
+control. In the HDR comparison, the median total resident graphics
+memory rose by about 64 MiB while the unused cover textures were
+held. The temporary warmup and replay code were removed.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
