@@ -3434,6 +3434,53 @@ control. In the HDR comparison, the median total resident graphics
 memory rose by about 64 MiB while the unused cover textures were
 held. The temporary warmup and replay code were removed.
 
+#### Text preparation on the first Settings frame
+
+Six release replays at native 2880×1920, 100% scaling, fixed 120 Hz
+and 4× MSAA used the experimental Mailbox handoff and prewarmed cover
+from the previous test. Two opened Settings from HDR without toggling.
+Four opened from SDR and switched to HDR with the alternate scene targets
+reserved at startup. Two of those four started with a fresh shader cache.
+
+All six displayed every refresh in the first 250 ms after opening Settings.
+The opening frame took 4.23–7.86 ms on the app thread, including 2.56–5.30 ms
+in PostUpdate. The earlier 8.65–8.73 ms app overrun did not recur. Timers
+bracketing Bevy's scheduled work showed the larger opening-frame increase
+around text preparation.
+
+| PostUpdate work | First Settings frame | Following frame |
+| --- | ---: | ---: |
+| Camera update | 0.37–0.88 ms | 0.32–0.81 ms |
+| Text measurement | 0.41–0.87 ms | 0.17–0.29 ms |
+| UI layout | 0.38–0.60 ms | 0.21–0.40 ms |
+| Text layout and glyph preparation after UI layout | 0.60–1.61 ms | 0.09–0.17 ms |
+
+These are elapsed scheduler spans. They can include scheduling waits
+and overlap other systems, so they do not sum to PostUpdate. The menu
+creates the Settings controls and their text when its view changes.
+The next comparison is to prepare and retain those controls and their
+text metrics before opening Settings, then check whether that reduces
+the first-open cost.
+
+The loading cover stayed up for 232–245 ms with a warm shader cache and
+386–415 ms with a fresh cache. No app, render readiness, or GPU sample
+exceeded 8.33 ms between the toggle and returning to the menu in any
+switch. Fresh-cache pipeline creation calls took up to 74.65 ms while
+the cover continued drawing. One fresh-cache run showed a 16.67 ms
+presentation interval during the cover without a measured budget overrun.
+
+In the first 250 ms back in the 3D menu after a switch, one warm run
+showed a 16.66 ms presentation interval without a measured overrun.
+One fresh-cache run displayed every refresh and reported one 8.39 ms
+GPU sample. The other two switches showed neither. The previous
+10.12 ms surface-preparation spike did not recur. Its native trace
+shows 9.89 ms in swapchain image acquisition. In the HDR-start
+comparisons, one run returned to the menu with four 8.46–8.57 ms GPU
+samples while still presenting every refresh. The return to 3D still
+has little GPU margin.
+
+The replay and timing probes were removed after the measurements.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
