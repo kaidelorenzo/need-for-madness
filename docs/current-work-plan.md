@@ -3481,6 +3481,48 @@ has little GPU margin.
 
 The replay and timing probes were removed after the measurements.
 
+#### Prebuilding the Settings controls
+
+Four matched release pairs ran at 2880×1920, 100% scale, 120 Hz and 4×
+MSAA with the same experimental Mailbox handoff and cover preparation.
+One release binary either built Settings controls on demand or created
+them at startup in a hidden UI tree. The prebuilt tree participated in
+Bevy's layout and text preparation. Its widgets joined input navigation
+when Settings opened, and the tree retained the current labels on close.
+
+| Replay | First open on demand | First open with prebuilt controls |
+| --- | ---: | ---: |
+| HDR menu, warm A | 11.68 ms | 6.63 ms |
+| HDR menu, warm B | 8.72 ms | 7.46 ms |
+| SDR menu, warm, followed by three HDR changes | 6.17 ms | 4.27 ms |
+| SDR menu, fresh shader cache, followed by SDR-to-HDR | 5.86 ms | 5.31 ms |
+
+First-open app time dropped by 0.56–5.05 ms. Both HDR-menu misses of
+the 8.33 ms CPU budget cleared. The scheduled span around final text
+preparation fell from 1.05–3.13 ms to 0.21–0.33 ms, and UI layout
+fell from 0.56–1.04 ms to 0.27–0.38 ms. Text measurement varied
+more and was slightly higher in one pair. On the two warm reopens,
+the existing path took 5.37 and 4.01 ms and the retained controls
+took 5.57 and 2.81 ms. The replay activated the reused controls and
+verified the resulting HDR, SDR, and HDR camera configurations.
+
+Launch to the first present request varied from 349–409 ms on demand
+and 320–410 ms with prebuilt controls. The main schedule before the
+first request took 29.60–32.81 ms and 30.53–32.57 ms, respectively.
+This sample did not show a consistent startup cost. Only the first
+on-demand run received display timestamps. That run presented one
+16.67 ms interval on opening Settings. One prebuilt run spent
+44.02 ms acquiring a swapchain image, and all four prebuilt opens
+stayed within the measured app, render-readiness, and GPU budgets.
+
+Both variants stayed within those budgets while the HDR cover was up
+on the first switch. Returning to the 3D scene still reached about
+9 ms of render readiness in both fresh-cache runs. The prebuilt
+fresh-cache run also recorded GPU samples of 8.77 and 9.29 ms.
+The temporary replay and prebuilt controls were removed. The result
+supports preparing the Settings text and controls without changing
+the 3D scene, with separate work needed to improve the return to it.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
