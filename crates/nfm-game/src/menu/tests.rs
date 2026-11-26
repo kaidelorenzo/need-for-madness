@@ -107,6 +107,9 @@ fn ready(world: &World) -> bool {
         .get_resource::<PreviewStatus>()
         .is_some_and(|status| matches!(status, PreviewStatus::Ready))
 }
+fn preferences_saved(app: &mut App) {
+    wait(app, |world| !world.resource::<settings::Store>().saving());
+}
 fn action(app: &mut App, action: Action) {
     app.world_mut().write_message(action);
     app.update();
@@ -2683,7 +2686,7 @@ fn button(app: &mut App, intent: navigation::Intent) -> Entity {
         .query::<(Entity, &navigation::Control)>()
         .iter(app.world())
         .find(|(_, control)| control.intent == intent)
-        .unwrap()
+        .unwrap_or_else(|| panic!("missing menu control for {intent:?}"))
         .0
 }
 fn focus(app: &mut App, intent: navigation::Intent) {
@@ -2750,6 +2753,7 @@ fn fullscreen_settings_keep_button_window_and_save_in_sync() {
             ),
             fullscreen,
         );
+        preferences_saved(app);
         let (_, saved) = settings::Store::open(path.clone());
         assert_eq!(saved.display.fullscreen, fullscreen);
         if app.world().resource::<settings::Panel>().open {
@@ -2822,10 +2826,17 @@ fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_futur
         &mut app,
         navigation::Intent::Setting(settings::Row::Fullscreen, true),
     );
-    activate(
-        &mut app,
-        navigation::Intent::Setting(settings::Row::Hdr, true),
-    );
+    let hdr = navigation::Intent::Setting(settings::Row::Hdr, true);
+    let hdr_button = |app: &mut App| {
+        app.world_mut()
+            .query::<(Entity, &navigation::Control)>()
+            .iter(app.world())
+            .find_map(|(entity, control)| (control.intent == hdr).then_some(entity))
+            .unwrap()
+    };
+    let button = hdr_button(&mut app);
+    activate(&mut app, hdr);
+    assert_eq!(hdr_button(&mut app), button);
     activate(
         &mut app,
         navigation::Intent::Setting(settings::Row::Msaa, true),
@@ -4298,6 +4309,7 @@ fn nickname_belongs_in_settings_and_controls_remain_on_home_and_in_pause() {
         Some("Driver")
     );
     assert!(app.world().resource::<settings::Panel>().open);
+    preferences_saved(&mut app);
     let (_, saved) = settings::Store::open(path);
     assert_eq!(saved.nickname.as_deref(), Some("Driver"));
     activate(&mut app, Intent::Menu(Action::Nickname));
@@ -4441,6 +4453,7 @@ fn main_settings_rate_is_persisted_for_new_races() {
     start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
     assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 22);
+    preferences_saved(&mut app);
     let text = std::fs::read_to_string(&path).unwrap();
     let saved: toml::Table = toml::from_str(&text).unwrap();
     assert_eq!(saved["display"]["hdr"].as_bool(), Some(false));
@@ -4480,6 +4493,8 @@ fn configured_races_use_shared_preferences_and_settings_edits_persist() {
     config.race.ai_planning_interval_ticks = Some(3);
     let mut app = app_with_preferences(config, false, browse::Browser::default(), preferences);
     app.insert_resource(store);
+    app.world_mut()
+        .spawn((Window::default(), bevy::window::PrimaryWindow));
     wait(&mut app, World::contains_resource::<Race>);
     assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 21);
     assert_eq!(
@@ -4503,14 +4518,14 @@ fn configured_races_use_shared_preferences_and_settings_edits_persist() {
         &mut app,
         Intent::Menu(Action::EditTiming(settings::Timing::Physics)),
     );
-    app.world_mut().resource_mut::<settings::Panel>().timing = "144".into();
+    settings_tests::type_value(&mut app, "144");
     activate(&mut app, Intent::Menu(Action::Confirm));
     assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 21);
     activate(
         &mut app,
         Intent::Menu(Action::EditTiming(settings::Timing::Planning)),
     );
-    app.world_mut().resource_mut::<settings::Panel>().timing = "12".into();
+    settings_tests::type_value(&mut app, "12");
     activate(&mut app, Intent::Menu(Action::Confirm));
     assert_eq!(
         app.world()
@@ -4519,6 +4534,7 @@ fn configured_races_use_shared_preferences_and_settings_edits_persist() {
             .ai_planning_interval_ticks,
         Some(3)
     );
+    preferences_saved(&mut app);
     let (_, saved) = settings::Store::open(path);
     assert_eq!(saved.ai_planning_interval_ticks, Some(12));
     assert!(saved.display.hdr);

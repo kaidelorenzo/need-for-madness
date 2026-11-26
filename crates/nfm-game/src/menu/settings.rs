@@ -1,6 +1,7 @@
 //! Local preferences and a modal keyboard/controller settings page.
 //! New races use local timing preferences; connected rooms retain their agreed rules.
 #![allow(clippy::needless_pass_by_value)]
+mod hdr;
 mod storage;
 mod timing;
 pub(crate) use timing::Timing;
@@ -82,6 +83,8 @@ impl Row {
 pub(crate) struct Panel {
     pub open: bool,
     pub timing: String,
+    pub(crate) closing: bool,
+    pub(crate) warm_scene: bool,
 }
 impl Panel {
     pub fn show(&mut self) {
@@ -89,6 +92,7 @@ impl Panel {
     }
 }
 pub(super) fn install(app: &mut App) {
+    hdr::install(app);
     if !app.world().contains_resource::<Values>() {
         app.insert_resource(Values::new(nfm_config::Settings::default()));
     }
@@ -103,11 +107,16 @@ pub(super) fn install(app: &mut App) {
                 input
                     .after(super::actions::apply)
                     .after(crate::race::handle_controls),
+                storage::poll_writes,
                 view::update,
             )
                 .chain(),
         )
         .add_systems(PostUpdate, view::apply)
+        .add_systems(
+            Last,
+            storage::flush_on_exit.in_set(bevy::app::OnAppExitSystems),
+        )
         .add_systems(OnEnter(crate::race::RacePhase::Menu), close)
         .add_systems(OnExit(crate::race::RacePhase::Menu), close);
 }
@@ -121,14 +130,54 @@ pub(super) fn input(
     mut panel: ResMut<Panel>,
     mut values: ResMut<Values>,
     mut store: ResMut<Store>,
+    handoff: Option<Res<hdr::Transition>>,
+    rendering: Option<Res<crate::presentation::RenderingSettings>>,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
 ) {
+    let size = windows.single().ok().map(Window::physical_size);
+    let matches_current = |request: &hdr::Request, values: &Values| {
+        size.is_some_and(|size| {
+            request.targets(
+                values.display.hdr,
+                size,
+                crate::presentation::multisampling(values.display.msaa),
+            )
+        })
+    };
+    let pending = |values: &Values| {
+        handoff.as_ref().is_some_and(|handoff| {
+            handoff
+                .request
+                .as_ref()
+                .is_some_and(|request| !request.finished() || !matches_current(request, values))
+                || rendering
+                    .as_ref()
+                    .is_some_and(|r| r.hdr != values.display.hdr)
+        })
+    };
     if !panel.open {
         changes.clear();
         return;
     }
+    if panel.closing {
+        changes.clear();
+        if pending(&values) {
+            panel.warm_scene = handoff
+                .as_ref()
+                .and_then(|handoff| handoff.request.as_ref())
+                .is_some_and(|request| request.configured() && matches_current(request, &values));
+        } else {
+            close(panel);
+        }
+        return;
+    }
     for change in changes.read() {
         let Change::Adjust(row, next) = *change else {
-            panel.open = false;
+            if pending(&values) {
+                panel.closing = true;
+            } else {
+                close(panel);
+            }
             return;
         };
         let mut updated = values.clone();
@@ -142,4 +191,6 @@ pub(super) fn input(
 
 fn close(mut panel: ResMut<Panel>) {
     panel.open = false;
+    panel.closing = false;
+    panel.warm_scene = false;
 }

@@ -82,6 +82,9 @@ pub(super) struct Context<'w> {
 }
 impl Context<'_> {
     pub(super) fn view(&self) -> Option<View> {
+        if self.panel.closing {
+            return None;
+        }
         View::active(
             self.page.as_deref().copied(),
             self.panel.open,

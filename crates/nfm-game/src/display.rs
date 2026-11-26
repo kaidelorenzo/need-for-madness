@@ -6,14 +6,58 @@ use crate::presentation::{AuxiliaryHud, CountdownHud, RaceCamera, RaceHud};
 use bevy::{
     camera::visibility::RenderLayers,
     prelude::*,
+    render::{
+        RenderPlugin,
+        settings::{MemoryHints, RenderCreation, WgpuSettings},
+    },
     window::{
-        Monitor, MonitorSelection, OnMonitor, PrimaryWindow, VideoMode, VideoModeSelection,
-        WindowBackendScaleFactorChanged, WindowMode, WindowResized, WindowScaleFactorChanged,
+        Monitor, MonitorSelection, OnMonitor, PresentMode, PrimaryWindow, VideoMode,
+        VideoModeSelection, WindowBackendScaleFactorChanged, WindowMode, WindowResized,
+        WindowScaleFactorChanged,
     },
 };
 const MIN_WIDTH: f32 = 960.0;
 const MIN_HEIGHT: f32 = 540.0;
 pub(crate) const STATUS_HUD_CLEARANCE: f32 = 96.0;
+
+pub(super) fn experimental_hdr_handoff_enabled() -> bool {
+    cfg!(target_os = "linux") && std::env::var_os("NFM_EXPERIMENT_HDR_HANDOFF").is_some()
+}
+
+pub(super) fn experimental_hdr_cover_enabled() -> bool {
+    experimental_hdr_handoff_enabled() && std::env::var_os("NFM_EXPERIMENT_HDR_2D").is_some()
+}
+
+pub(super) fn render_plugin() -> RenderPlugin {
+    if experimental_hdr_cover_enabled() {
+        // The 2D cover presents while a worker allocates the new HDR targets.
+        // Smaller Vulkan allocator blocks shorten waits in other render systems.
+        RenderPlugin {
+            render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
+                memory_hints: MemoryHints::MemoryUsage,
+                ..default()
+            })),
+            ..default()
+        }
+    } else {
+        RenderPlugin::default()
+    }
+}
+
+pub(super) fn present_mode(fullscreen: bool) -> PresentMode {
+    let flag = if fullscreen {
+        "NFM_EXPERIMENT_FULLSCREEN_MAILBOX"
+    } else {
+        "NFM_EXPERIMENT_WINDOWED_MAILBOX"
+    };
+    if cfg!(target_os = "linux") && std::env::var_os(flag).is_some() {
+        // Bevy falls back to FIFO if the surface lacks Mailbox support.
+        PresentMode::Mailbox
+    } else {
+        PresentMode::Fifo
+    }
+}
+
 pub(super) fn window_mode(fullscreen: bool, monitor: MonitorSelection) -> WindowMode {
     if fullscreen {
         // Linux builds support Wayland only. Its compositor owns the display
@@ -119,6 +163,7 @@ type SizeDependentUi = Or<(
 )>;
 fn adapt(
     windows: Query<&Window, With<PrimaryWindow>>,
+    settings: Option<Res<crate::menu::settings::Panel>>,
     mut cameras: Query<&mut RenderLayers, With<RaceCamera>>,
     mut nodes: Query<(&mut Node, Has<TooSmall>), SizeDependentUi>,
 ) {
@@ -126,9 +171,10 @@ fn adapt(
         return;
     };
     let small = too_small(window);
-    // Keep the single camera active for UI, but cull all world geometry when
-    // undersized. RenderLayers affect scene meshes, not Bevy's UI pass.
-    let desired = if small {
+    // The size warning and opaque Settings panel cover the scene. The camera
+    // still draws their UI while the scene meshes are culled.
+    let settings_only = settings.is_some_and(|settings| settings.open && !settings.warm_scene);
+    let desired = if small || settings_only {
         RenderLayers::none()
     } else {
         RenderLayers::default()
@@ -220,6 +266,7 @@ fn apply_fullscreen(
             continue;
         }
         window.mode = window_mode(preferences.display.fullscreen, MonitorSelection::Current);
+        window.present_mode = present_mode(preferences.display.fullscreen);
         debug!(
             mode = ?window.mode,
             physical_size = ?window.physical_size(),
@@ -483,5 +530,37 @@ mod tests {
             app.world().get::<Node>(message).unwrap().display,
             Display::None
         );
+    }
+
+    #[test]
+    fn settings_hide_scene_meshes_while_the_ui_camera_stays_active() {
+        use crate::menu::settings::Panel;
+
+        let mut app = App::new();
+        app.init_resource::<Panel>().add_systems(Update, adapt);
+        app.world_mut().spawn((
+            Window {
+                resolution: (1280, 720).into(),
+                ..default()
+            },
+            PrimaryWindow,
+        ));
+        let camera = app
+            .world_mut()
+            .spawn((
+                Camera::default(),
+                RaceCamera::default(),
+                RenderLayers::default(),
+            ))
+            .id();
+        for (open, layers) in [
+            (true, RenderLayers::none()),
+            (false, RenderLayers::default()),
+        ] {
+            app.world_mut().resource_mut::<Panel>().open = open;
+            app.update();
+            assert!(app.world().get::<Camera>(camera).unwrap().is_active);
+            assert_eq!(app.world().get::<RenderLayers>(camera), Some(&layers));
+        }
     }
 }

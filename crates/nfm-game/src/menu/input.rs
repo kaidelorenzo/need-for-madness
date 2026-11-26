@@ -65,6 +65,10 @@ pub(super) fn read(
     mut repeat: Local<Repeats>,
 ) {
     let (page, panel, campaigns, pause) = menu;
+    if panel.closing {
+        events.clear();
+        return;
+    }
     if page.is_none() && !panel.open && !pause.is_open() {
         events.clear();
         return;

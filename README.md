@@ -563,10 +563,19 @@ unnecessary text layout and visibility updates.
 A persistent bottom-right counter shows smoothed render FPS and frame time in
 milliseconds, refreshed ten times per second in the menu and during races.
 The soundtrack and audio status appear directly above it.
-Rendering uses FIFO presentation with Bevy/wgpu's default maximum frame latency
+Rendering defaults to FIFO presentation with Bevy/wgpu's maximum frame latency
 of two, allowing CPU and GPU work to overlap. Physics retains its
 independently configured tick rate. FreeSync/variable refresh depends on monitor,
 driver, and desktop support and settings.
+On Linux, set `NFM_EXPERIMENT_WINDOWED_MAILBOX=1` at launch to try tear-free
+Mailbox presentation in windowed mode or `NFM_EXPERIMENT_FULLSCREEN_MAILBOX=1`
+to try it in fullscreen. Bevy falls back to FIFO on surfaces without
+Mailbox support.
+On Linux, set both `NFM_EXPERIMENT_HDR_HANDOFF=1` and
+`NFM_EXPERIMENT_HDR_2D=1` to try an animated cover that stays visible
+while the game prepares the new HDR or SDR view. This experiment asks wgpu
+to use smaller Vulkan memory blocks to reduce render-thread waits during
+background allocation.
 The Settings page controls fullscreen on the current monitor and saves the
 preference in `menu.toml`.
 On Wayland, fullscreen is borderless: the desktop compositor controls the display

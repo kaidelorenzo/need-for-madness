@@ -3,7 +3,7 @@ use address_tests::tap;
 use bevy::input::keyboard::Key;
 use navigation::Intent;
 
-fn type_value(app: &mut App, text: &str) {
+pub(super) fn type_value(app: &mut App, text: &str) {
     address_tests::command(app, KeyCode::KeyA, "a");
     tap(
         app,

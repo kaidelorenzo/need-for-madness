@@ -88,7 +88,7 @@ fn pose_rotation(pose: nfm_sim::world::WorldPose) -> Quat {
 
 pub(super) struct PresentationPlugin;
 
-#[derive(Resource)]
+#[derive(Resource, PartialEq)]
 pub(super) struct RenderingSettings {
     pub(crate) hdr: bool,
     pub(crate) msaa: nfm_config::MsaaSamples,

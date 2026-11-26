@@ -1,14 +1,22 @@
 //! Global local preferences; launch files never override presentation settings.
 use super::Values;
-use bevy::prelude::Resource;
+use bevy::{
+    prelude::*,
+    tasks::{IoTaskPool, Task, block_on, futures::check_ready},
+};
 use nfm_config::Settings;
-use std::{io, path::PathBuf};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 /// An absent path is used only by headless tests or when no user data path exists.
 #[derive(Resource, Default)]
 pub(crate) struct Store {
     path: Option<PathBuf>,
     pub(super) error: Option<String>,
+    pending: Option<Settings>,
+    writing: Option<Task<Result<(), String>>>,
 }
 impl Store {
     pub fn load() -> (Self, Settings) {
@@ -36,6 +44,7 @@ impl Store {
             Self {
                 path: Some(path),
                 error,
+                ..Self::default()
             },
             settings,
         )
@@ -44,14 +53,58 @@ impl Store {
         self.path.is_some()
     }
     pub(crate) fn save(&mut self, values: &Values) {
-        let Some(path) = &self.path else {
-            return;
-        };
-        self.error = toml::to_string(&values.0)
-            .map_err(io::Error::other)
-            .and_then(|text| nfm_content::user_data::atomic_write(path, text.as_bytes()))
-            .err()
-            .map(|error| format!("{}: {error}", path.display()));
+        if self.path.is_some() {
+            // Whole snapshots let rapid edits replace the queued save.
+            self.pending = Some(values.0.clone());
+        }
+    }
+
+    pub(in crate::menu) fn saving(&self) -> bool {
+        self.pending.is_some() || self.writing.is_some()
+    }
+
+    fn poll(&mut self) {
+        if let Some(result) = self.writing.as_mut().and_then(check_ready) {
+            self.writing = None;
+            self.error = result.err();
+        }
+        if self.writing.is_none()
+            && let (Some(path), Some(settings)) = (&self.path, self.pending.take())
+        {
+            let path = path.clone();
+            self.writing = Some(IoTaskPool::get().spawn(async move { write(&path, &settings) }));
+        }
+    }
+
+    fn flush(&mut self) {
+        if let Some(task) = self.writing.take() {
+            self.error = block_on(task).err();
+        }
+        if let (Some(path), Some(settings)) = (&self.path, self.pending.take()) {
+            self.error = write(path, &settings).err();
+        }
+    }
+}
+
+fn write(path: &Path, settings: &Settings) -> Result<(), String> {
+    toml::to_string(settings)
+        .map_err(io::Error::other)
+        .and_then(|text| nfm_content::user_data::atomic_write(path, text.as_bytes()))
+        .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+pub(super) fn poll_writes(mut store: ResMut<Store>) {
+    if store.saving() {
+        store.poll();
+    }
+}
+
+pub(super) fn flush_on_exit(mut store: ResMut<Store>, exits: MessageReader<AppExit>) {
+    if !exits.is_empty() && store.saving() {
+        store.flush();
+        if let Some(error) = &store.error {
+            warn!(%error, "Could not save menu settings on exit");
+        }
     }
 }
 
@@ -75,6 +128,7 @@ mod tests {
         edited.navigation = nfm_config::Navigation::Opponent;
         edited.nickname = Some("Road Runner".into());
         store.save(&edited);
+        store.flush();
         assert!(store.error.is_none());
         let text = std::fs::read_to_string(&path).unwrap();
         let fields: toml::Table = toml::from_str(&text).unwrap();
@@ -85,6 +139,40 @@ mod tests {
         let (_, restored) = Store::open(path);
         assert_eq!(restored, edited.0);
     }
+
+    #[test]
+    fn exit_saves_the_latest_preferences_after_an_in_flight_write() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_systems(Last, flush_on_exit);
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("menu.toml");
+        let (mut store, original) = Store::open(path.clone());
+        let (release, held) = futures::channel::oneshot::channel();
+        let older_path = path.clone();
+        let older = original.clone();
+        store.writing = Some(IoTaskPool::get().spawn(async move {
+            held.await.unwrap();
+            write(&older_path, &older)
+        }));
+
+        let mut values = Values::new(original);
+        values.tick_hz = 60;
+        store.save(&values);
+        values.tick_hz = 144;
+        store.save(&values);
+        store.poll();
+        assert_eq!(store.pending.as_ref(), Some(&values.0));
+
+        app.insert_resource(store);
+        release.send(()).unwrap();
+        app.world_mut().write_message(AppExit::Success);
+        app.update();
+
+        assert!(!app.world().resource::<Store>().saving());
+        assert_eq!(Store::open(path).1, values.0);
+    }
+
     #[test]
     fn invalid_saves_are_replaced_with_blank_files_and_defaults() {
         let directory = tempfile::tempdir().unwrap();
@@ -111,6 +199,7 @@ mod tests {
             let mut edited = Values::new(settings);
             edited.display.hdr = false;
             store.save(&edited);
+            store.flush();
             assert!(store.error.is_none());
             let (_, restored) = Store::open(path.clone());
             assert!(!restored.display.hdr);

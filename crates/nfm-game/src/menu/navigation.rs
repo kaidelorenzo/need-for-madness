@@ -138,10 +138,16 @@ fn sync(
     if layout.view == view && layout.specs == specs {
         return;
     }
-    // Preserve editors and toggle-list focus/scroll while their labels change.
-    if let Some(view @ View::Screen(page)) = view
-        && (page.accepts_text() || page == Page::OpponentPool)
+    // Preserve controls and focus while labels change within the same view.
+    if let Some(view) = view
         && layout.view == Some(view)
+        && (matches!(view, View::Screen(page) if page.accepts_text() || page == Page::OpponentPool)
+            || view == View::Settings
+                && specs.len() == layout.specs.len()
+                && specs
+                    .iter()
+                    .zip(&layout.specs)
+                    .all(|(new, old)| new.intent == old.intent))
     {
         refresh_controls(&mut commands, &specs, &controls, &captions, &mut map, view);
         layout.specs = specs;
@@ -406,6 +412,10 @@ fn dispatch(
         MessageWriter<crate::race::PauseAction>,
     ),
 ) {
+    if panel.closing {
+        presses.clear();
+        return;
+    }
     let mut seen = HashSet::new();
     for Press(entity) in presses.read() {
         if !seen.insert(*entity) {

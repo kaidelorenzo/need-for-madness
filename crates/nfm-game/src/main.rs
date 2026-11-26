@@ -51,20 +51,25 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         audio::MusicSourcesPlugin,
         audio::EffectsSourcesPlugin,
     ))
-    .add_plugins(DefaultPlugins.set(WindowPlugin {
-        primary_window: Some(Window {
-            title: "Need for Madness".into(),
-            resolution: (display.width, display.height).into(),
-            mode: display::window_mode(display.fullscreen, bevy::window::MonitorSelection::Primary),
-            // Use strict VSync so rendering is capped by display backpressure
-            // without tearing or wasting work on frames that cannot be shown.
-            present_mode: bevy::window::PresentMode::Fifo,
-            // Keep Bevy/wgpu's default frame latency of two so CPU and GPU
-            // work can overlap. A limit of one can serialize them.
-            ..default()
-        }),
-        ..default()
-    }))
+    .add_plugins(
+        DefaultPlugins
+            .set(display::render_plugin())
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "Need for Madness".into(),
+                    resolution: (display.width, display.height).into(),
+                    mode: display::window_mode(
+                        display.fullscreen,
+                        bevy::window::MonitorSelection::Primary,
+                    ),
+                    present_mode: display::present_mode(display.fullscreen),
+                    // Keep Bevy/wgpu's default frame latency of two so CPU and GPU
+                    // work can overlap. A limit of one can serialize them.
+                    ..default()
+                }),
+                ..default()
+            }),
+    )
     .insert_resource(settings_store)
     .insert_resource(preferences)
     .insert_resource(configured_race)
