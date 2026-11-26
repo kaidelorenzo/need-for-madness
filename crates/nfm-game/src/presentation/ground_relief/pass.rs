@@ -1,6 +1,6 @@
-//! Ground, non-solid relief, then solids inside the existing main opaque pass.
-//! Reuses Bevy's prepared material commands/batches and attachments. The retained
-//! queues are restored after transparency so Bevy's cached queueing remains valid.
+//! Draw ground, non-solid relief, and solids using Bevy's prepared phases.
+//! Multisampled views can also draw transparency before the color resolve.
+//! Restore the retained queues after drawing so Bevy's cached queueing stays valid.
 use super::StageOrder;
 use bevy::render::sync_world::{MainEntity, MainEntityHashMap};
 use bevy::{
@@ -10,9 +10,11 @@ use bevy::{
         core_3d::{
             AlphaMask3d, Opaque3d, Transparent3d, main_opaque_pass_3d, main_transparent_pass_3d,
         },
+        oit::OrderIndependentTransparencySettings,
         skybox::{SkyboxBindGroup, SkyboxPipelineId},
     },
     ecs::schedule::ScheduleCleanupPolicy,
+    pbr::{ExtractedAtmosphere, Transmissive3d},
     prelude::*,
     render::{
         Render, RenderApp, RenderSystems,
@@ -33,6 +35,7 @@ use std::collections::HashMap;
 struct Parts {
     ground: SortedRenderPhase<Transparent3d>,
     relief: SortedRenderPhase<Transparent3d>,
+    ground_ranges: [usize; 2],
 }
 #[derive(Resource, Default)]
 struct GroundPhases(HashMap<RetainedViewEntity, Parts>);
@@ -66,15 +69,22 @@ impl bevy::prelude::Plugin for Plugin {
                         ScheduleCleanupPolicy::RemoveSystemsOnly,
                     )
                     .expect("the pinned Bevy opaque pass exists");
+                schedule
+                    .remove_systems_in_set(
+                        main_transparent_pass_3d,
+                        world,
+                        ScheduleCleanupPolicy::RemoveSystemsOnly,
+                    )
+                    .expect("the pinned Bevy transparent pass exists");
                 schedule.add_systems(
-                    (partition, opaque)
-                        .chain()
-                        .before(main_transparent_pass_3d)
-                        .in_set(Core3dSystems::MainPass),
-                );
-                schedule.add_systems(
-                    restore
-                        .after(main_transparent_pass_3d)
+                    (
+                        (partition, draw_main_pass)
+                            .chain()
+                            .before(main_opaque_pass_3d)
+                            .before(main_transparent_pass_3d),
+                        main_transparent_pass_3d.run_if(needs_separate_transparency),
+                        restore.after(main_transparent_pass_3d),
+                    )
                         .in_set(Core3dSystems::MainPass),
                 );
             });
@@ -125,6 +135,7 @@ fn partition(
         parts.ground.items.is_empty() && parts.relief.items.is_empty(),
         "previous frame restored its retained items"
     );
+    parts.ground_ranges = [0; 2];
     // Each category has distinct material/pipeline keys. Whole batches stay
     // together, preserving their instance ranges after this stable partition.
     for (_, item) in phase
@@ -132,7 +143,13 @@ fn partition(
         .extract_if(.., |_, item| categories.contains_key(&item.entity.1))
     {
         match categories.get(&item.entity.1).expect("selected by marker") {
-            StageOrder::Ground(_) => parts.ground.add_retained(item),
+            StageOrder::Ground(order) => {
+                // Road layer offsets are negative, backdrops share layer zero,
+                // and the decorative field draws behind them with a positive key.
+                parts.ground_ranges[0] += usize::from(*order < 0);
+                parts.ground_ranges[1] += usize::from(*order <= 0);
+                parts.ground.add_retained(item);
+            }
             StageOrder::Relief => parts.relief.add_retained(item),
         }
     }
@@ -163,10 +180,37 @@ fn restore(
     }
 }
 
-// Based on Bevy 0.20's main_opaque_pass_3d (MIT/Apache-2.0). Keeping one render
-// pass avoids another MSAA color/depth attachment store/load at native resolution.
+fn needs_separate_transparency(
+    world: &World,
+    view: ViewQuery<(&ExtractedView, &ViewTarget)>,
+) -> bool {
+    let entity = view.entity();
+    let (view, target) = view.into_inner();
+    !can_draw_transparency_inline(world, entity, view, target)
+}
+
+fn can_draw_transparency_inline(
+    world: &World,
+    entity: Entity,
+    view: &ExtractedView,
+    target: &ViewTarget,
+) -> bool {
+    // Transmission and atmosphere use the opaque result before transparency.
+    // Bevy's OIT pass also checks its resolve pipeline before drawing.
+    target.sampled_main_texture().is_some()
+        && world.get::<ExtractedAtmosphere>(entity).is_none()
+        && world
+            .get::<OrderIndependentTransparencySettings>(entity)
+            .is_none()
+        && world
+            .get_resource::<ViewSortedRenderPhases<Transmissive3d>>()
+            .and_then(|phases| phases.get(&view.retained_view_entity))
+            .is_none_or(|phase| phase.items.is_empty())
+}
+
+// Based on Bevy 0.20's main_opaque_pass_3d (MIT/Apache-2.0).
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
-fn opaque(
+fn draw_main_pass(
     world: &World,
     view: ViewQuery<(
         &ExtractedCamera,
@@ -180,6 +224,7 @@ fn opaque(
     )>,
     opaque: Res<ViewBinnedRenderPhases<Opaque3d>>,
     masked: Res<ViewBinnedRenderPhases<AlphaMask3d>>,
+    transparent: Res<ViewSortedRenderPhases<Transparent3d>>,
     ground: Res<GroundPhases>,
     pipelines: Res<PipelineCache>,
     mut ctx: RenderContext,
@@ -220,11 +265,24 @@ fn opaque(
     }
     skybox_span.end(&mut pass);
     if let Some(parts) = ground.0.get(&view.retained_view_entity) {
-        let ground_span = diagnostics.pass_span(&mut pass, "nfm_ground");
-        if let Err(error) = parts.ground.render(&mut pass, world, entity) {
+        if let Some(recorder) = diagnostics {
+            let [road, zero] = parts.ground_ranges;
+            for (name, range) in [
+                ("nfm_road_paint", 0..road),
+                ("nfm_ground_layer_zero", road..zero),
+                ("nfm_ground_field", zero..parts.ground.items.len()),
+            ] {
+                if !range.is_empty() {
+                    let span = recorder.pass_span(&mut pass, name);
+                    if let Err(error) = parts.ground.render_range(&mut pass, world, entity, range) {
+                        error!(?error, "ground draw failed");
+                    }
+                    span.end(&mut pass);
+                }
+            }
+        } else if let Err(error) = parts.ground.render(&mut pass, world, entity) {
             error!(?error, "ground draw failed");
         }
-        ground_span.end(&mut pass);
         let relief_span = diagnostics.pass_span(&mut pass, "nfm_relief");
         if let Err(error) = parts.relief.render(&mut pass, world, entity) {
             error!(?error, "relief draw failed");
@@ -241,4 +299,16 @@ fn opaque(
         error!(?error, "masked draw failed");
     }
     masked_span.end(&mut pass);
+    if can_draw_transparency_inline(world, entity, view, target)
+        && let Some(phase) = transparent.get(&view.retained_view_entity)
+        && !phase.items.is_empty()
+    {
+        // These draws can use the current MSAA color and depth attachments.
+        // Resolve once after blending the final colors for the frame.
+        let span = diagnostics.pass_span(&mut pass, "main_transparent_pass_3d");
+        if let Err(error) = phase.render(&mut pass, world, entity) {
+            error!(?error, "transparent draw failed");
+        }
+        span.end(&mut pass);
+    }
 }

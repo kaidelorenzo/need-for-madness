@@ -341,3 +341,95 @@ fn intersecting_relief_matches_ordinary_depth_visibility_without_flicker_holes()
         );
     }
 }
+
+#[test]
+#[ignore = "requires a graphics adapter; software Vulkan is supported"]
+fn multisampled_transparency_keeps_blend_order_and_opaque_depth() {
+    use crate::presentation::render_test_support::{app, capture};
+
+    let mut app = app(install);
+    app.insert_resource(ClearColor(Color::BLACK));
+    let world = app.world_mut();
+    let target = world
+        .resource_mut::<Assets<Image>>()
+        .add(Image::new_target_texture(
+            32,
+            32,
+            bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+            None,
+        ));
+    let camera = world
+        .spawn((
+            Camera3d::default(),
+            RenderTarget::Image(target.clone().into()),
+            Hdr,
+            Msaa::Off,
+            Tonemapping::None,
+            Transform::from_xyz(0.0, 0.0, 5.0),
+        ))
+        .id();
+    for (width, x, z, color, alpha_mode) in [
+        (
+            2.0,
+            -1.0,
+            2.0,
+            Color::srgb(1.0, 0.0, 0.0),
+            AlphaMode::Opaque,
+        ),
+        (
+            8.0,
+            0.0,
+            1.0,
+            Color::srgba(0.0, 0.0, 1.0, 0.5),
+            AlphaMode::Blend,
+        ),
+        (
+            8.0,
+            0.0,
+            0.0,
+            Color::srgba(0.0, 1.0, 0.0, 0.5),
+            AlphaMode::Blend,
+        ),
+    ] {
+        let mesh = world
+            .resource_mut::<Assets<Mesh>>()
+            .add(Rectangle::new(width, 8.0));
+        let material = world
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial {
+                base_color: color,
+                alpha_mode,
+                unlit: true,
+                ..default()
+            });
+        world.spawn((
+            Mesh3d(mesh),
+            MeshMaterial3d(material),
+            Transform::from_xyz(x, 0.0, z),
+        ));
+    }
+    let reference = capture(&mut app, target.clone())
+        .try_into_dynamic()
+        .unwrap()
+        .into_rgba8();
+    app.world_mut().entity_mut(camera).insert(Msaa::Sample4);
+    let fused = capture(&mut app, target)
+        .try_into_dynamic()
+        .unwrap()
+        .into_rgba8();
+    let opaque = fused.get_pixel(8, 16).0;
+    let blended = fused.get_pixel(23, 16).0;
+    assert_eq!(
+        opaque,
+        [255, 0, 0, 255],
+        "opaque depth occludes both layers"
+    );
+    assert!(
+        blended[1] > 100 && blended[2].saturating_sub(blended[1]) > 20,
+        "both layers blend in back-to-front order: {blended:?}"
+    );
+    for (x, actual) in [(8, opaque), (23, blended)] {
+        let expected = reference.get_pixel(x, 16).0;
+        assert!((0..3).all(|channel| expected[channel].abs_diff(actual[channel]) <= 1));
+    }
+}
