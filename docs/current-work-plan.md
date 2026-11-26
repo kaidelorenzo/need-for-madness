@@ -3365,6 +3365,38 @@ The reservation itself took 10.86–21.17 ms near startup and held
 approximately 253 MiB of HDR color textures while the SDR scene was
 active. The temporary reservation and replay code were removed.
 
+#### Reserving HDR textures before the first submission
+
+Seven release replays used fullscreen Mailbox at 2880×1920, 120 Hz,
+and 4× MSAA. The profiling threshold was fixed at 8.33 ms. The
+reservation ran before the first native present call. Display cadence
+was checked with Wayland presentation feedback.
+
+Both warm single-switch reservation runs stayed within the sampled
+CPU and GPU budgets from the toggle through the first 250 ms back in
+the menu. Both delivered every refresh in that window. One baseline
+had a 12.15 ms readiness frame during the switch and missed one refresh.
+The other baseline kept its cadence. In the fresh-shader-cache
+reservation run the 410 ms cover delivered every refresh. A frame after
+the return reached 8.68 ms of CPU readiness.
+
+The round-trip reservation reused the outgoing targets on each swap.
+The SDR return took 14.87 ms, and the next HDR switch took 16.50 ms.
+The trace showed zero device allocations during those two switches.
+The on-demand comparison allocated again and took 21.95 and 33.65 ms
+respectively. Both round-trip runs returned the selected format.
+The reservation round trip missed refreshes just after its first reveal,
+with no sampled CPU or GPU overrun in those gaps.
+
+The reservation took 8.11–11.27 ms before the first present call.
+The two warm pairs reached first presentation in 338–439 ms on demand
+and 360–369 ms with reservation. This sample leaves the net startup
+effect unresolved. Before opening Settings, the two warm pairs'
+median resident graphics memory in GTT increased by about 235–244 MiB.
+The first Settings open still had a 10.79–15.50 ms readiness spike
+in the reservation runs while the cover's color targets were prepared.
+The temporary reservation, replay, and fixed-threshold hooks were removed.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
