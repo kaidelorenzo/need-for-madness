@@ -3331,6 +3331,40 @@ SpiderMonkey garbage-collector marking and GJS wrapper tracing or
 finalization. The installed GJS 1.88.1 source schedules collection
 through a ten-second timer. [GJS 1.88.1 timer source](https://github.com/GNOME/gjs/blob/1.88.1/gjs/context.cpp#L808-L851)
 
+#### SDR-to-HDR handoff with reserved color textures
+
+A disposable release control reserved the HDR scene textures after the
+first SDR render submission and before opening Settings. It used the
+same single-scene handoff and entered a race after the toggle. All nine
+replays used 2880×1920 and 4× MSAA with fullscreen Mailbox. They compared
+the existing worker allocation with the reservation, including fresh
+shader caches and a control with GPU queries and native tracing disabled.
+
+| Shader cache | Time from toggle to HDR targets installed | Time from Back to Settings closed |
+| --- | ---: | ---: |
+| Warm, allocation on demand | 18.40–25.80 ms | 261.58–298.41 ms |
+| Warm, reserved textures | 5.92–8.05 ms | 234.66–251.22 ms |
+| Fresh, allocation on demand | 16.86 ms | 465.26 ms |
+| Fresh, reserved textures | 7.97 ms | 421.30 ms |
+
+In each traced reservation replay, all three HDR textures already
+existed at the toggle. The native trace saw no device-memory allocation
+between the toggle and closing Settings. The GPU reporting windows
+covering the toggle and first 250 ms back in the menu peaked at
+7.21–7.89 ms with the reservation. Some runs lacked Bevy monitor
+metadata and used the 16.67 ms threshold for individual CPU logs.
+Both runs with presentation feedback enabled received only discarded
+feedback. These runs establish the allocation and sampled GPU timings.
+Per-frame CPU readiness at 8.33 ms and displayed cadence remain open.
+
+Both routes still created 18 graphics pipelines during the handoff.
+The longest native creation call in the fresh-cache reservation run
+took 71.58 ms, while the sampled GPU frame durations stayed within
+the 8.33 ms interval. Pipeline preparation still delayed the reveal.
+The reservation itself took 10.86–21.17 ms near startup and held
+approximately 253 MiB of HDR color textures while the SDR scene was
+active. The temporary reservation and replay code were removed.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
