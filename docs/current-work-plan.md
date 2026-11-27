@@ -3622,6 +3622,49 @@ menu captures reported 2800 MHz GPU memory and a median 2224 MHz GPU
 core clock around this comparison. The original ground path was
 restored after the probes.
 
+#### Top-level render graph executor
+
+Nine release replays repeated the same native 120 Hz launch flow.
+The experiment selected Bevy's single-threaded executor only for
+the top-level RenderGraph schedule. It left resource preparation,
+the camera schedules and command-buffer finalization as separate
+operations. The base and single-threaded runs used the original
+ground draw. One fresh-cache run lost focus and ran its app loop
+at about 60 Hz. It was repeated for the comparison below.
+
+| CPU-only replay | Descent and handoff, maximum readiness | Countdown, maximum readiness |
+| --- | ---: | ---: |
+| Default executor, warm | 8.55 ms | 21.30 ms |
+| Single-threaded graph, warm | 7.81 ms | 7.53 ms |
+| Default executor, fresh | 9.42 ms | 7.22 ms |
+| Single-threaded graph, fresh repeat | 27.09 ms | 8.97 ms |
+
+The warm default countdown outlier included 15.66 ms in the graph
+submission span. The warm single-threaded run stayed within the
+render budget from Start Race to the end of the driving interval,
+with one 8.63 ms main-thread frame near countdown. The fresh
+single-threaded handoff included 22.62 ms in render resource
+preparation, before the graph ran. The next frame took 25.44 ms
+on the app thread, including 21.26 ms in Update. Two other
+single-threaded traces also reached roughly 25 ms on that app frame.
+The traced default run had the same handoff pattern with a 23.19 ms
+app frame. This places a recurring spike across the boundary
+between the handoff frame and the first loading update. The
+specific system or wait in these schedules still needs isolation.
+
+Two additional CPU-only runs explicitly finalized pending command
+buffers just before the normal submit system and timed that
+operation separately. During countdown, the median was 0.47 ms on
+each executor and the observed maxima were about 1.1 ms. The large
+submission outlier did not recur in these two runs. The two runs
+with native and GPU tracing had no display timestamps. They
+completed the launch and driving replay and captured separate
+render readiness, GPU and surface budgets.
+
+The executor change did not consistently improve the full launch
+flow. The temporary executor switch, replay, and profiling hooks
+were removed.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
