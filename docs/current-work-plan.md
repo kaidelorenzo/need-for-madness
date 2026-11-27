@@ -3580,6 +3580,48 @@ budget in some frames.
 The startup render reservations, replay and detailed trace were
 temporary. The persistent Settings controls are part of the game.
 
+#### Race handoff timing and the decorative ground skirts
+
+Seven release replays used the experimental HDR cover and Mailbox at
+2880×1920, fixed 120 Hz, 100% scale and 4× MSAA. The diagnostic recorded
+the phase after the main schedule and joined it to the corresponding
+render frame ID. This distinguished a frame drawn while loading from
+the main-thread countdown marker, which can appear before the render
+thread finishes that loading frame.
+
+Two replays disabled GPU queries, Wayland logging, and native tracing.
+With warm shaders, render readiness peaked at 7.21 ms during the
+descent and 7.78 ms during countdown. With a fresh shader cache, it
+reached 8.46 ms once during descent, and peaked at 7.12 ms during
+countdown. Loading frames in those two runs took at most 5.74 ms on
+the render thread. Both had an 8.78 ms main-thread outlier near launch
+or loading. The warm run also recorded a 13.45 ms driving frame with
+9.42 ms in the render graph submission span. These replays did not
+isolate recurring startup work that could be moved into the loader.
+
+One fully traced handoff took 24.42 ms of render readiness. The largest
+interval was after render resource preparation and before submission.
+The native stack identified a 17.20 ms futex wait in Bevy's multithreaded
+render-graph scheduler. Vulkan queue calls for that frame took about
+0.74 ms in total, and the frame had zero pending pipelines. The next
+main frame took 25.01 ms. This is an observed scheduler wait. The
+trace cannot identify the task that delayed the wakeup.
+
+| Decorative ground draw | Median ground GPU | Median complete GPU frame |
+| --- | ---: | ---: |
+| Shared textured draw, two runs | 0.98–0.99 ms | 6.56–6.57 ms |
+| Textured field and solid-color skirts, two runs | 0.98–0.99 ms | 6.54–6.57 ms |
+| Skirts omitted for diagnosis, one run | 0.43 ms | 5.99 ms |
+
+These samples came from the HDR menu after closing Settings. The split
+used the original skirt geometry and corner texel color with the same
+lighting and depth state. The extra draw and removal of texture sampling
+did not reliably change GPU cost. Omitting the skirts saved about
+0.55 ms in the ground span and changed what the player sees. All five
+menu captures reported 2800 MHz GPU memory and a median 2224 MHz GPU
+core clock around this comparison. The original ground path was
+restored after the probes.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
