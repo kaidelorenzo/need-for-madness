@@ -3847,6 +3847,33 @@ most reliably reproduced the issue. The fresh-cache reserve runs
 recorded 0.96 ms with the changed renderer and 1.30 ms with the
 default renderer. There is no allocator tuning change.
 
+#### Reserving the Race resource storage during startup
+
+A release prototype used Bevy's typed bundle registration to allocate
+the `Race` sparse storage when the app plugin was built, before the
+first frame. The race value continued to be published during loading.
+The control used the same binary with the registration skipped.
+Warm and fresh-cache pairs used the render executor configuration
+that most readily reproduced the hitch. A fresh-cache pair also
+used the default executors with native presentation feedback.
+
+| First loading Update | Control | Storage reserved |
+| --- | ---: | ---: |
+| Warm, changed render executors | 19.85 ms | 9.38 ms |
+| Fresh cache, changed render executors | 20.11 ms | 20.20 ms |
+| Fresh cache, default executors | 1.20 ms | 0.79 ms |
+
+The startup registration itself took about 0.005 ms in the two
+CPU-only comparisons. The fresh-cache prototype still showed 19
+successive samples in `brk`. An extra fresh-cache stack capture
+with the reservation active found the app thread in heap growth
+while applying the deferred replacement of `Time<Fixed>`. In
+that capture Bevy was expanding the cache for a resource insertion
+archetype. The ordinary startup timer already has a fixed-clock
+resource. Updating that resource in place can avoid the insertion
+path and needs its own comparison. The startup reservation was
+removed because it did not reliably reduce frame overruns.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
