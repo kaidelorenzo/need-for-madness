@@ -3816,6 +3816,37 @@ first loading app frame. The traced app frame showed no intercepted
 app-thread futex wait of at least 1.5 ms. The trace covers that wait
 mechanism, so the source of the Update time remains unresolved.
 
+#### Heap growth when the first race is installed
+
+Eight release replays timed the first loading Update at native
+2880×1920, fixed 120 Hz, HDR and 4× MSAA. They compared the default
+executors with the earlier single-threaded render schedules, a
+single-threaded app Update, and both changes. The app thread read its
+own CPU clock on either side of Update. A separate sampler read the
+app thread's current syscall about once per millisecond around handoff.
+
+| Executor configuration | Update elapsed, warm / fresh | App-thread CPU, warm / fresh |
+| --- | ---: | ---: |
+| Default | 0.58 / 1.14 ms | 0.27 / 0.51 ms |
+| Single-threaded Render, RenderGraph and Core3d | 22.54 / 22.09 ms | 0.91 / 0.91 ms |
+| Single-threaded Update | 15.73 / 1.00 ms | 0.82 / 0.99 ms |
+| Both changes | 22.31 / 19.81 ms | 1.09 / 1.07 ms |
+
+In all five slow frames, 15–21 consecutive samples caught the app
+thread in the same Linux `brk` call. Each timed race setup or
+presentation function took less than 0.10 ms. The whole process
+accumulated 31.10 ms of CPU across its threads during the 22.54 ms
+Update, including work on the I/O and render threads.
+
+Two extra replays captured the app stack during the wait with
+`eu-stack`. Both led from glibc's heap growth through Bevy's initial
+sparse storage allocation to the deferred insertion of the `Race`
+resource. Increasing glibc's heap growth reserve to 4 MiB still
+produced a 19.33 ms warm loading Update in the configuration that
+most reliably reproduced the issue. The fresh-cache reserve runs
+recorded 0.96 ms with the changed renderer and 1.30 ms with the
+default renderer. There is no allocator tuning change.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
