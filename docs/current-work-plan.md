@@ -4398,6 +4398,53 @@ stayed within both CPU budgets during launch, then recorded an
 overrun during countdown and one during driving. These replays
 keep race entry and racing open as separate performance work.
 
+### Heap growth on the current race handoff
+
+Thirteen release replays repeated the same full menu, live HDR
+switch, race launch, and driving route at 2880 × 1920 and 120 Hz,
+with reserved scene textures and 4× MSAA. The Bevy render
+executors used their default settings. The syscall captures read
+the game process during handoff, with GPU queries and Wayland
+protocol logging disabled.
+
+| App-thread replay | Preparing frame elapsed | Update elapsed | Samples in the same `brk` call |
+| --- | ---: | ---: | ---: |
+| Fresh shader cache | 23.80 ms | 20.16 ms | 19 |
+| Warm shader cache | 24.75 ms | 21.19 ms | 20 |
+
+The app thread accumulated about 2–3 ms of CPU in the sampled
+portion of each frame. Both also had an over-budget Loading
+frame with its largest measured cost in PostUpdate. One more
+fresh-cache trace reproduced the brk stall, but the debugger
+attachment captured the app thread after that syscall returned.
+
+Two subsequent replays saved only return-address candidates from
+the app stack when syscall sampling found it in `brk`, without a
+debugger stop. The cold frame had a 19.80 ms Update. Its stack
+held addresses in vector growth, Bevy's archetype sparse set,
+and the deferred insertion of `Race`. The warm frame had a
+20.79 ms Update. Its stack instead held addresses in component
+sparse storage and the deferred insertion of `EffectAssets`.
+These candidate stacks agree with earlier debugger captures
+in the stress replays. The latest traces identify heap growth
+while commands are applied on the app thread. They do not
+identify a conflicting kernel operation or lock holder.
+
+Three additional glibc allocation-call probes reached the race
+without reproducing the long Preparing Update. One fresh-cache
+pair compared the system allocator with jemalloc. Neither
+reproduced the long Preparing Update in that pair. Their
+largest early app frames were 15.14 and 8.99 ms in Loading,
+with 13.36 and 7.12 ms respectively in PostUpdate. The pair
+does not establish that changing allocators fixes the stall.
+
+Three replays enabled native Vulkan tracing with GPU queries
+disabled. The earlier 19.83 ms render-readiness spike before
+countdown did not recur. The largest handoff render overrun in these
+three was 8.83 ms, including 5.49 ms inside graph submission.
+Its longest native queue call was 0.39 ms. The cause of the
+earlier, longer submission span remains open.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
