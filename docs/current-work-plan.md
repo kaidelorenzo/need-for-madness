@@ -4122,6 +4122,54 @@ readiness also reached 13.58 ms warm and 15.26 ms fresh while the
 panel was still open. Each frame had two pending pipelines and
 over 12 ms of pre-submit work after excluding the surface wait.
 
+### Prewarmed 2D Settings with on-demand HDR targets
+
+Eight focused release replays used fullscreen Mailbox at native
+2880 × 1920, 100% scaling, fixed 120 Hz, and 4× MSAA. Each replay
+started in SDR, switched HDR on, off, and on again, and requested Back
+immediately after each toggle. The 2D variants prepared the cover
+textures and pipelines before the first submission. The reserved
+controls also prepared the alternate full-resolution scene targets
+before the first submission.
+
+| Path | Replays | First HDR, Back to closed | Switch intervals with readiness >8.33 ms | Peak readiness in those intervals |
+| --- | ---: | ---: | ---: | ---: |
+| Normal Settings | 2 | 15–20 ms | 4 of 6 | 27.47 ms |
+| Prewarmed 2D, scene targets on demand | 4 | 229–424 ms | 8 of 12 | 11.20 ms |
+| Prewarmed 2D, scene targets reserved | 2 | 376–386 ms | 0 of 6 | — |
+
+The overrun counts include render readiness from toggle to close and
+during the first 250 ms after close. Surface waits are measured
+separately. The first HDR switch with on-demand targets took
+9.77–10.37 ms to ready one frame across the four replays. The repeat
+HDR switch also crossed the budget in all four. No SDR switch with
+the 2D cover crossed it. The normal path's longest frame was during
+the fresh-cache SDR switch, while its first HDR switch reached
+12.97–14.82 ms.
+
+On the traced fresh-cache on-demand path, the first HDR overrun was
+10.10 ms with zero pending pipelines and 0.18 ms of surface wait.
+The worker allocated two 64 MiB Vulkan blocks and a 169.45 MiB block
+for the multisampled color target. The largest allocation took
+5.68 ms. Concurrent Bevy systems, including view uniforms, fog,
+light probes, and decals, waited about 5.2–5.6 ms at wgpu's buffer
+allocator. The 2D cover owns window output during the switch, while
+render preparation still processes the extracted 3D view.
+
+Wayland feedback in the warm and fresh on-demand traces showed one
+16.67 ms interval during the first HDR switch in each. The first
+cold switch with reserved targets delivered every refresh until
+Settings closed. It had a 16.67 ms interval after close, with 8.39 ms
+in surface preparation and 4.37 ms of render readiness nearby. In
+the traced cold comparison, DRM reported median resident graphics
+memory before opening Settings of 553 MiB on demand and 850 MiB
+with reservation. The figures include other allocations in the
+process.
+
+Three existing HDR transition tests passed, including reversal
+before a switch completes. The replays exercised complete round
+trips and recorded the expected destination format each time.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
