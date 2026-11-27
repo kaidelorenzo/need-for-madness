@@ -4086,6 +4086,22 @@ entry. Countdown and driving samples had HDR and 4× MSAA active.
 | Replaced mesh | 453 | 59 | 0.93 ms | 32 | 4 | 8.69 ms |
 | Pulsing mesh | 437 | 0 | 0.20 ms | 0 | 0 | 7.36 ms |
 
+The warm-cache comparison uses the focused control replay and
+the earlier focused pulse replay under the same display settings
+and script. The first warm control lost focus and was excluded
+from the timing comparison.
+
+| Warm cache | Sampled race frames | Repair mesh extractions | Asset preparation p95 | Readiness >7.5 ms | Readiness >8.33 ms | Worst readiness |
+|---|---:|---:|---:|---:|---:|---:|
+| Replaced mesh | 436 | 48 | 0.84 ms | 6 | 1 | 11.46 ms |
+| Pulsing mesh | 441 | 0 | 0.20 ms | 7 | 0 | 8.08 ms |
+
+The warm control's only sampled race overrun occurred during GO.
+It had zero extracted meshes and pending pipelines. Render-graph
+submission accounted for 9.06 ms of readiness. During the HDR
+toggle, the same control reached 15.91 ms of readiness with two
+pending pipelines and 0.57 ms of surface wait.
+
 In the additional traced pair, 117 of 119 mesh samples in the control
 carried the beacon's asset ID. The control's 4,608-byte copies had a
 median gap of 67.08 ms. The pulse run had three extracted meshes and
