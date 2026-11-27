@@ -4445,6 +4445,46 @@ three was 8.83 ms, including 5.49 ms inside graph submission.
 Its longest native queue call was 0.39 ms. The cause of the
 earlier, longer submission span remains open.
 
+### Warming race storage and reusing effect assets
+
+Twelve release replays compared the original race handoff with a
+combined startup reuse prototype in one executable. Each path ran
+six times with warm and fresh shader caches at 2880 × 1920, 100%
+scaling, fixed 120 Hz, HDR, and 4× MSAA. Both used the same reserved
+HDR transition. Each completed the Settings switch, countdown,
+and eight seconds of driving.
+
+The prototype exercised Bevy's actual deferred `Race` insertion
+and removed the temporary value before the first frame. A focused
+check against the pinned Bevy build confirmed that removal left the
+backing entity intact and reinsertion used the same archetype. The
+game's later `Race` insert therefore reused the warmed path while
+resource absence still gated the menu. The startup operation took
+0.30–0.39 ms in the measured runs. The prototype also kept the
+shared particle meshes and materials, including reserved fragment
+material handles, for the session. It updated the dust and car
+colors in place when activating a race.
+
+| App-thread result | Original | Reuse prototype |
+| --- | ---: | ---: |
+| Replays with Preparing over 8.33 ms | 0 of 6 | 0 of 6 |
+| Replays with Loading over 8.33 ms | 2 of 6 | 2 of 6 |
+| Highest measured Loading frame | 8.66 ms | 14.99 ms |
+
+The earlier 20–21 ms Preparing Update did not recur in either arm.
+Stack sampling in the matched runs saw no recurrence of that
+`brk` wait. This limits the comparison's ability to establish
+whether resource reuse removes the original heap-growth stall.
+
+Both late Loading Updates in the prototype took less than 1 ms.
+The larger frame took 12.88 ms in PostUpdate and the app thread
+was sampled in futex calls. The preceding render frame took
+12.00 ms to ready, including 8.31 ms in graph submission.
+A separate warm prototype replay reached 22.22 ms of render
+readiness during the handoff, with 18.27 ms in graph submission,
+0.18 ms in surface preparation, and zero pending pipelines.
+The combined reuse did not clear the full race-entry budget.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
