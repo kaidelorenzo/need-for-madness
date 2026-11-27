@@ -3523,6 +3523,63 @@ The temporary replay and prebuilt controls were removed. The result
 supports preparing the Settings text and controls without changing
 the 3D scene, with separate work needed to improve the return to it.
 
+#### Persistent Settings controls and the 3D return
+
+Settings keeps its controls in a hidden tree built at startup. Bevy can
+prepare their layout and text before the panel opens. The controls join
+button, tab, and controller navigation only while the panel is active.
+The regression covers focus, input sent to hidden controls, and updating
+the HDR label on the same entity across changes.
+
+Eleven release replays used 2880×1920, 100% scale, fixed 120 Hz and
+4× MSAA. One kept the default settings path and FIFO. The experimental
+Mailbox replays warmed the cover and reserved the alternate HDR scene
+targets at startup. One Mailbox run omitted GPU queries, native tracing,
+and presentation feedback. One replay switched to HDR, SDR, then HDR
+again, and the others continued into the race. The first Settings frame
+took 2.94–4.90 ms on the app thread. Four replays with presentation
+feedback showed every refresh in the first 250 ms of opening Settings.
+Their first displayed frame arrived 389–433 ms after launch. These
+startup measurements include the experimental render warmup and say
+nothing about the isolated cost of the controls.
+
+The experimental cover stayed within the measured game budgets while
+HDR was being applied. The four replays with feedback spent about
+245–247 ms on the cover with a warm shader cache and 366–399 ms
+with a fresh cache. One fresh-cache run missed one displayed refresh
+during the cover without a recorded CPU or GPU budget overrun.
+The default replay reached 10.53 ms of render readiness during its
+switch. Its surface wait was recorded separately.
+
+The expanded trace measured the first 36 frames after the 3D camera
+resumed output and matched 112 GPU readbacks to 144 CPU records by
+frame ID. In all four expanded runs, render readiness stayed below
+8.33 ms over those 36 frames, with per-run maxima of 6.46–7.20 ms.
+Main-thread maxima were 5.25–5.58 ms and extraction took at most
+1.07 ms. No pipeline was pending in the tagged frames. One warm
+run had an 8.64 ms first 3D GPU frame. Its largest named pass was
+the decorative ground field at 2.31 ms, followed by tonemapping at
+0.87 ms and final output at 0.78 ms. Another tagged sample in that
+run was 8.35 ms, and the other three runs' tagged GPU maxima were
+6.91–7.55 ms. One fresh-cache run spent 11.42 ms acquiring a
+swapchain image shortly after the return. Its tagged CPU readiness
+was 3.32 ms.
+
+The shorter traces saw intermittent readiness overruns as early as
+two frames after the return. On one such frame the render graph's
+submission span was 6.63 ms and the corresponding native Vulkan
+queue calls totaled about 0.51 ms. This leaves work or waiting around
+the queue calls to resolve. The expanded run without GPU queries or
+native tracing had no game CPU overrun measured from the toggle to
+the next menu action. It still reached 9.11 ms in race-start
+readiness and 12.31 ms during the countdown. Across the detailed
+runs, the race descent, countdown, and driving also had measured
+CPU or GPU overruns, so the full flow is still above the 120 Hz
+budget in some frames.
+
+The startup render reservations, replay and detailed trace were
+temporary. The persistent Settings controls are part of the game.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
