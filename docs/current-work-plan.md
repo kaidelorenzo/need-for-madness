@@ -4170,6 +4170,55 @@ Three existing HDR transition tests passed, including reversal
 before a switch completes. The replays exercised complete round
 trips and recorded the expected destination format each time.
 
+### Suspending the 3D view during HDR allocation
+
+A disposable release build compared the prewarmed 2D Settings cover
+with and without the 3D camera active during on-demand allocation.
+The suspended path started the allocation only after the renderer
+confirmed that the cover had window output and the 3D view was absent
+from the extracted camera query. It reactivated the camera when the
+worker delivered the destination textures. A second suspended variant
+reserved only the 4× multisampled HDR color texture at startup for
+the first HDR switch. All 13 replays completed at native 2880 × 1920,
+100% scaling, 120 Hz, and 4× MSAA in fullscreen Mailbox.
+
+| Variant | Replays | First HDR switch over 8.33 ms before close | Repeat HDR switch over 8.33 ms before close | Peak readiness before / after close |
+| --- | ---: | ---: | ---: | ---: |
+| On demand, 3D view extracted | 3 | 2 of 3 | 2 of 3 | 17.02 ms / within budget |
+| On demand, 3D view suspended | 3 | 2 of 3 | 3 of 3 | 13.26 ms / 14.57 ms |
+| Suspended, largest texture reserved for first use | 4 | 0 of 4 | 1 of 3 | 10.57 ms / 16.06 ms |
+| Full startup reservation, 3D view extracted | 1 | 0 of 1 | 0 of 1 | Within budget in both intervals |
+
+The two rapid-reversal replays are separate from the table. After
+the control was toggled on, off, and on again on consecutive app
+updates, both runs closed in HDR. The trace showed allocations
+launched for all three requests and only the final HDR targets were
+installed. In the traced warm run, the graphics budgets and Wayland
+presentation cadence held through the switch and the first 250 ms
+back in 3D.
+
+Camera suspension left allocator contention on the render thread.
+In the traced repeat HDR-on switch, a 169.45 MiB Vulkan allocation
+took 4.59 ms. Buffer uploads and render cleanup waited on the
+allocator during that span, including fog and previous-view uniforms.
+The cover's work also still needed allocator access for view and
+global uniforms in the first switch. Reactivating the camera
+allocated an additional 84.75 MiB for the 4× depth texture. The
+matched traced control kept its depth target when changing HDR.
+
+Reserving one texture added about 175 MiB of resident graphics
+memory before Settings in the traced cold pair. The corresponding
+plain full reservation added about 298 MiB over its cold control.
+The single reservation was consumed on first use. The first
+switch's allocation interval stayed within budget in all four
+partial-reservation runs, but one cold return reached 16.06 ms of
+render readiness, with 12.05 ms in graph submission and no pending
+pipelines. The two traced partial-reservation runs had one GPU
+sample each over budget on the first return. A fresh-cache
+partial-reservation replay also completed race entry, countdown,
+and driving with HDR and 4× MSAA. It still had over-budget samples
+after Start Race.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
