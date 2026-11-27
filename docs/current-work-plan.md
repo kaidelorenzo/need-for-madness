@@ -4526,6 +4526,52 @@ system delayed each completion. The larger Preparing heap-growth
 stall also recurred once, with 20.78 ms in Update, in a separate
 cold original-assets replay.
 
+### Race HUD cost on the first countdown frame
+
+Eight native release replays compared the normal race HUD with a
+diagnostic switch that omitted its nodes and gated updates, including
+the countdown cue, counters and nameplates. The loading overlay,
+race simulation, track, cars and renderer stayed active. Both arms
+used the same executable, alternated run order, and exercised two fresh
+and two warm shader-cache runs each. Each run used the live HDR switch
+and completed eight seconds of driving at 2880 × 1920, fixed 120 Hz
+and 4× MSAA. Presentation feedback was enabled and GPU queries were off.
+
+| First countdown frame | Race HUD | App schedules | PostUpdate | Final UI text span |
+| --- | --- | ---: | ---: | ---: |
+| Fresh cache 1 | On | 8.78 ms | 6.54 ms | 3.97 ms |
+| Fresh cache 1 | Off | 3.07 ms | 1.47 ms | 0.05 ms |
+| Warm cache 1 | On | 5.72 ms | 4.21 ms | 1.98 ms |
+| Warm cache 1 | Off | 2.15 ms | 0.90 ms | 0.03 ms |
+| Fresh cache 2 | On | 6.53 ms | 5.02 ms | 2.83 ms |
+| Fresh cache 2 | Off | 1.94 ms | 0.88 ms | 0.03 ms |
+| Warm cache 2 | On | 8.57 ms | 6.16 ms | 3.28 ms |
+| Warm cache 2 | Off | 3.98 ms | 1.91 ms | 0.09 ms |
+
+The frame containing the countdown marker was labeled Loading by the
+timing sampler, which records state at frame start. The app schedules
+exceeded 8.33 ms on that frame in two control runs. The HUD-off runs
+stayed under that threshold on the same frame. The adjacent Loading
+frame in the controls spent 0.06–0.17 ms around final UI text. On the
+first countdown frame, the separate control spans for text measurement
+and UI layout each stayed below 0.60 ms. These spans are wall-clock
+brackets in the parallel schedule. They can include scheduler waits
+and cannot identify a particular label or count time spent rasterizing.
+
+The camera descent still had independent overruns. A warm HUD-off
+run reached 14.56 ms of CPU render readiness during the descent,
+with 0.36 ms in surface preparation and no pending pipelines. A
+HUD-off app frame reached 12.62 ms earlier in that same descent,
+before the countdown. The HUD explains a repeatable cost at reveal.
+The earlier render and app waits still need separate attribution.
+
+The HUD switch was diagnostic. A narrower comparison can keep the
+cue, race counters and nameplates in separate test arms. Earlier work
+that prebuilt the cue alone left about 2 ms of final text work. The
+first POSITION, LAP and WASTED strings are other candidates because
+the persistent nodes start with empty text and receive their live
+values at reveal.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
