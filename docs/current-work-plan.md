@@ -3995,6 +3995,38 @@ respectively. Peak process RSS was 491 and 531 MiB. One matched
 pair establishes that the targeted loading result does not extend
 to the full replay. The allocator remains a diagnostic experiment.
 
+#### Neighboring Mailbox readiness frames
+
+The cold system-allocator Mailbox control recorded four readiness
+overruns between countdown and replay completion. The table uses the
+nearest logged frames in the same phase that met the 8.33 ms budget.
+The detailed probe logs every fourth frame as well as slow frames,
+so the neighbors are sampled frames.
+
+| Frame | Phase | Readiness, previous / late / next | Asset, mesh, view creation and specialization, previous / late / next | Graph submission span, previous / late / next |
+| --- | --- | ---: | ---: | ---: |
+| 1344 | Countdown | 5.19 / 8.51 / 5.60 ms | 0.58 / 4.24 / 0.63 ms | 1.80 / 1.90 / 1.89 ms |
+| 1638 | Countdown | 4.32 / 9.52 / 4.17 ms | 0.50 / 2.43 / 0.47 ms | 1.46 / 3.55 / 1.52 ms |
+| 1672 | Countdown | 4.59 / 9.46 / 3.38 ms | 0.37 / 0.14 / 0.56 ms | 1.65 / 6.52 / 1.04 ms |
+| 1758 | GO | 5.28 / 8.93 / 5.20 ms | 0.63 / 4.86 / 0.74 ms | 1.92 / 1.67 / 1.59 ms |
+
+All four frames had zero pending pipelines. The readiness meter
+excludes the surface interval. The broad preparation measurement
+includes scheduler time between its markers.
+
+Four follow-up cold release replays used the system allocator and
+the same normal fullscreen Mailbox path. The two runs without the
+Vulkan interposer had two and zero overruns during countdown and
+driving. The two late frames in the first run took 9.44 and 9.76 ms,
+with 3.60 and 2.73 ms in the broad preparation interval.
+The first traced run had no race readiness misses. With the
+additional finalization probe active, three driving frames took
+8.80–10.09 ms. Their explicit finalization took 0.93–1.09 ms,
+the graph submission span took 4.19–4.90 ms, and Vulkan queue
+calls took 0.71–0.92 ms. A separate loading frame in that run
+took 9.43 ms, including 2.98 ms in finalization. The Vulkan
+queue calls there took 0.54 ms.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
