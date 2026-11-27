@@ -4572,6 +4572,29 @@ first POSITION, LAP and WASTED strings are other candidates because
 the persistent nodes start with empty text and receive their live
 values at reveal.
 
+#### Preparing hidden HUD labels before reveal
+
+A release prototype let Bevy prepare the countdown cue, race
+counters and nameplates while the race HUD was still hidden. The
+countdown and driving route, native resolution, HDR and 4× MSAA
+were the same as in the HUD removal comparison. Both the warm and
+fresh-cache cases retained the complete visible HUD.
+
+| First countdown frame | App schedules, normal | App schedules, early labels | Final text, normal | Final text, early labels |
+| --- | ---: | ---: | ---: | ---: |
+| Fresh shader cache | 8.03 ms | 8.58 ms | 2.73 ms | 3.68 ms |
+| Warm shader cache | 10.24 ms | 8.19 ms | 2.33 ms | 4.29 ms |
+
+The early-label prototype left a multi-millisecond final text
+span when the countdown appeared. Three additional fresh-cache
+replays individually suppressed nameplates, race counters and
+the cue. The final text span was 2.86 ms, 3.05 ms and 2.53 ms
+respectively, confirming that none of those labels alone
+accounts for most of the original cost. The prototype also
+increased work in the frames preceding the countdown in both
+runs. The overlay and normal label scheduling were restored
+after the experiment.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
