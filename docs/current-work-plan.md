@@ -4315,6 +4315,47 @@ its return window and stayed within the measured CPU and GPU
 budgets. One reserved replay continued through countdown and
 driving with the expected resolution, HDR, and multisampling.
 
+### Decorative ground skirts on return from HDR Settings
+
+Twelve release replays compared the original menu ground with the
+four distant base-color skirts omitted. The textured field around
+the track and the other scene draws remained in the probe. All
+replays used the prewarmed 2D Settings cover and reserved scene
+textures, fullscreen Mailbox, native 2880 × 1920, 100% scaling,
+120 Hz, and 4× MSAA. Each switched from SDR to HDR, back to SDR,
+and then to HDR again. Eight runs collected Vulkan traces and
+GPU timestamps, with two fresh-cache and two warm-cache replays
+per variant. Four runs disabled both probes for a CPU comparison.
+The tables use the first 250 ms after closing Settings in HDR.
+
+| Return | Menu | GPU median / p95 | Ground pass median | GPU samples over 8.33 ms |
+| --- | --- | ---: | ---: | ---: |
+| First | Original | 6.56 / 8.27 ms | 1.13 ms | 2 of 100 |
+| First | No skirts | 6.02 / 7.08 ms | 0.48 ms | 0 of 103 |
+| Repeat | Original | 6.70 / 7.87 ms | 0.48 ms | 2 of 95 |
+| Repeat | No skirts | 6.16 / 6.59 ms | 0.02 ms | 0 of 113 |
+
+The camera driver span in the traced runs had a p95 below 0.89 ms
+in both variants. Render readiness exceeded 8.33 ms on three of
+238 original samples and one of 262 samples without skirts. The
+largest sample was 15.97 ms, with 11.75 ms in the graph submission
+span and 0.50 ms in the camera driver. A 3.52 ms render-thread
+park in `PendingCommandBuffers::finish` overlaps the submission
+span. In that frame the largest Vulkan queue call was 0.17 ms,
+and `vkEndCommandBuffer` calls took about 0.004 ms or less.
+All four late render samples had zero pending pipelines. The
+trace saw no new Vulkan allocations or graphics pipeline
+creations in the return windows.
+
+The four runs without GPU queries or native tracing had zero
+readiness overruns across 285 render samples, with a maximum of
+6.17 ms. The traced Wayland return windows still recorded
+intervals over 9 ms on both variants. The longest surface
+preparation waits were 55.34 ms with skirts and 51.90 ms without
+them. The skirt omission improved the measured GPU headroom.
+The CPU outliers occur in a different part of the frame, and
+the omission also changes the distant ground appearance.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
