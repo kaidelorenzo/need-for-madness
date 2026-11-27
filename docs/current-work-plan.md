@@ -3690,6 +3690,33 @@ loading frames stayed under budget. The new outlier has a different
 shape from the earlier Update and render preparation pair, so a
 single synchronous startup operation is still unconfirmed.
 
+#### Retaining the menu car assets through race handoff
+
+Six release replays compared keeping the menu's preloaded car handles
+through the race with dropping them at handoff. The three matched pairs
+included warm and fresh-cache CPU-only replays and a pair with native
+and GPU tracing. The standard graphics settings were held at native
+2880×1920, 120 Hz and 4× MSAA. All used the experimental HDR cover and
+then ran from Start Race through driving.
+
+The baseline native trace recorded 12.21 ms of readiness in the first
+loading frame, including 9.37 ms in render preparation. Symbolizing
+the corresponding native stack identified a 7.97 ms parked wait in
+Bevy's outer render scheduler. The bracket around asset, mesh and view
+preparation in that frame was 0.57 ms. There were zero pending pipelines.
+In the native trace that retained the menu handles, a different handoff
+frame took 17.96 ms of readiness and spent 12.20 ms parked inside
+`PendingCommandBuffers::finish`. Its Vulkan queue calls totaled about
+0.60 ms. A warm CPU-only retention trial also reached 13.21 ms during
+descent. Keeping the catalogue did not consistently improve the flow,
+so the original lifetime was restored.
+
+The first visible countdown frame had 1.94–2.96 ms around Bevy's final
+text preparation across the six samples. One of the six first
+countdown frames took 8.36 ms on the app thread. The same text spans
+were generally around 0.05–0.12 ms in the preceding loading frames.
+The text cost was present with either car asset lifetime.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
