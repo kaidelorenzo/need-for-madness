@@ -3717,6 +3717,32 @@ countdown frames took 8.36 ms on the app thread. The same text spans
 were generally around 0.05–0.12 ms in the preceding loading frames.
 The text cost was present with either car asset lifetime.
 
+#### Prebuilt countdown cue comparison
+
+Two release pairs compared the existing countdown with four hidden
+text nodes for the fixed 3, 2, 1 and GO! cues. The prototype selected
+the active node through visibility and retained a dynamic text node
+for network status. Six focused tests passed, including the race
+loading gate, the countdown's sound cues and timing, and the
+prototype's visibility and dynamic status regression.
+
+| First visible countdown | App schedule, existing | App schedule, prebuilt | Final text span, existing | Final text span, prebuilt |
+| --- | ---: | ---: | ---: | ---: |
+| Warm, CPU-only | 5.80 ms | 5.72 ms | 1.89 ms | 1.95 ms |
+| Fresh shader cache, native and GPU trace | 6.81 ms | 5.66 ms | 2.21 ms | 1.77 ms |
+
+The first startup app schedule stayed between 33.25 and 33.72 ms
+across all four runs. The fresh-cache pair's first displayed frame
+was at 411 ms with the existing path and 462 ms with the prototype.
+One pair cannot isolate the cause of that startup difference.
+Text preparation still cost about 2 ms in the first countdown frame
+with prebuilt cues. One warm prototype run also reached 15.82 ms
+of render readiness during the countdown, an independent render
+overrun. The prototype was removed because the tested change did
+not reliably improve the first cue or the full flow. A future UI
+comparison can isolate the other race HUD text appearing alongside
+the cue.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
