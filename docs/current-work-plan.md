@@ -4356,6 +4356,48 @@ them. The skirt omission improved the measured GPU headroom.
 The CPU outliers occur in a different part of the frame, and
 the omission also changes the distant ground appearance.
 
+### Isolating measurement overhead on the HDR Settings return
+
+Eight focused release replays used the original menu ground, the
+prewarmed 2D cover, and reserved scene textures at native 2880 × 1920,
+fixed 120 Hz, HDR, and 4× MSAA. Each row below combines one warm-cache
+and one fresh-cache replay, including the first 250 ms after both
+HDR returns. All kept the same CPU timing markers and suppressed
+verbose Wayland protocol logging.
+
+| Additional measurements | Sampled render frames | Readiness p95 / maximum | Readiness over 8.33 ms |
+| --- | ---: | ---: | ---: |
+| None | 138 | 5.67 / 6.20 ms | 0 |
+| GPU timestamps only | 135 | 5.92 / 8.38 ms | 1 |
+| Native Vulkan trace only | 127 | 6.10 / 6.70 ms | 0 |
+| GPU timestamps and native Vulkan trace | 120 | 7.44 / 12.86 ms | 1 |
+
+The 12.86 ms frame had 9.43 ms in graph submission, 0.50 ms in the
+camera driver, and zero pending pipelines. The paired measurements
+show less headroom with both probes running. The small sample does
+not establish that the probes caused every earlier spike.
+
+Four more runs recorded compositor presentation timestamps through
+a lightweight Wayland feedback hook, with GPU queries and Vulkan
+call tracing disabled. Two retained the original skirts and two
+omitted them. All six HDR return windows stayed within the CPU
+readiness budget across 213 sampled frames. Per-variant maxima
+were 6.95 ms with skirts and 5.55 ms without. There was one
+16.67 ms presentation interval among 179 observed return intervals.
+That interval occurred with the original backdrop, and the return
+window had no CPU readiness overrun.
+
+Four of the 14 replays continued into a race. The two fresh-cache
+runs without presentation feedback reached 23.89 and 24.69 ms on
+the app thread in Preparing, with 20.38 and 21.03 ms in Update.
+The lightly instrumented original-ground run with presentation
+feedback instead had a 19.83 ms render-readiness frame just before
+countdown, with 15.79 ms in graph submission, 0.20 ms in surface
+preparation, and zero pending pipelines. The other feedback run
+stayed within both CPU budgets during launch, then recorded an
+overrun during countdown and one during driving. These replays
+keep race entry and racing open as separate performance work.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
