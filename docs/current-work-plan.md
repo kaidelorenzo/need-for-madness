@@ -4068,6 +4068,44 @@ trace did not attach a Bevy mesh asset ID to the copy, and the
 successful frames show that an upload alone does not guarantee a
 deadline miss.
 
+### Repair-beacon mesh uploads
+
+A release probe logged the beacon's Bevy mesh asset ID at spawn and
+compared it with the ID extracted for render preparation. The control
+replaced the lightning mesh at 15 Hz. The redesign keeps the rotating
+ring and pulses the width of a reusable lightning mesh. The pulse uses
+a child transform, so it can animate without replacing mesh assets.
+
+These focused Mailbox replays used the same system allocator and the
+native 2880 × 1920 display at 120 Hz and 100% scaling. Both cleared the
+driver shader cache and exercised the menu, HDR settings, and race
+entry. Countdown and driving samples had HDR and 4× MSAA active.
+
+| Fresh cache | Sampled race frames | Repair mesh extractions | Asset preparation p95 | Readiness >7.5 ms | Readiness >8.33 ms | Worst readiness |
+|---|---:|---:|---:|---:|---:|---:|
+| Replaced mesh | 453 | 59 | 0.93 ms | 32 | 4 | 8.69 ms |
+| Pulsing mesh | 437 | 0 | 0.20 ms | 0 | 0 | 7.36 ms |
+
+In the additional traced pair, 117 of 119 mesh samples in the control
+carried the beacon's asset ID. The control's 4,608-byte copies had a
+median gap of 67.08 ms. The pulse run had three extracted meshes and
+none was the beacon. The traced pair still had six readiness overruns
+in each variant, so the change removes the recurring mesh work while
+other render costs can still miss the deadline.
+
+The two plain pulse runs each had a separate overrun on a loading
+frame just before the renderer switched to the countdown. Readiness
+was 14.31 ms with a warm cache and 11.17 ms with a fresh cache,
+including 10.75 ms and 7.62 ms in the render-graph submit span.
+Neither sample had pending pipelines or extracted meshes. The
+sampled render readiness during countdown and driving stayed within
+8.33 ms in both runs.
+
+During the HDR toggle with an immediate close request, render
+readiness also reached 13.58 ms warm and 15.26 ms fresh while the
+panel was still open. Each frame had two pending pipelines and
+over 12 ms of pre-submit work after excluding the surface wait.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
