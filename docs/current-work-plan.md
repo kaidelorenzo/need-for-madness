@@ -4219,6 +4219,50 @@ partial-reservation replay also completed race entry, countdown,
 and driving with HDR and 4× MSAA. It still had over-budget samples
 after Start Race.
 
+### Presenting a pre-rendered Settings cover during HDR allocation
+
+A disposable release probe uploaded a 128 × 72 still and prepared
+its bind group and blit pipeline at startup. While the HDR worker
+held an allocation task, the renderer bypassed Bevy's normal
+view preparation, uploads, render graph, and cleanup. It acquired
+the window image through Bevy, drew one fullscreen triangle with
+the cached image, submitted it, and presented on the same
+swapchain. The normal 2D cover resumed while the scene pipelines
+became ready.
+
+Nine native release replays used fullscreen Mailbox at 2880 × 1920,
+100% scaling, 120 Hz, and 4× MSAA. Seven used the still path and two
+used the prewarmed 2D cover with the 3D camera suspended. The still
+path presented 29 frames during allocation. Two exceeded 8.33 ms
+excluding acquisition. Its worst encode, submit, and present time
+was 9.36 ms, compared with 10.81–13.35 ms of readiness on the first
+HDR switch in the two controls.
+
+In the traced cold overrun, swapchain acquisition took 0.09 ms
+and the entire encode and submit span took 8.38 ms. The native
+`vkQueueSubmit` call accounted for 8.18 ms and overlapped a 9.75 ms
+`vkAllocateMemory` call on the worker for the 169.45 MiB HDR color
+allocation. The prototype never issued a buffer upload for its
+draw. The trace locates the wait inside the native submit call
+without identifying the underlying driver synchronization.
+
+Wayland feedback in all five traced still replays kept an
+approximately 8.33 ms cadence from toggle until Settings closed.
+After closing, some replays had a 16.67 ms display interval, a
+GPU sample over budget, or both. One cold rapid-reversal replay
+returned in the correct HDR mode and reached 14.17 ms of render
+readiness after closing, mostly in graph submission. The native
+race replay reached countdown and driving with HDR and 4× MSAA.
+
+A traced comparison also reserved only the largest HDR texture for
+the first switch. Still frames in that replay took at most
+3.46 ms excluding acquisition across all three switches. A matched
+fully on-demand repeat reached 4.13 ms. Each replay still had an
+over-budget GPU sample after Settings closed. This pair shows
+that the typical cost of presenting the still can fit under the
+budget, while the slower on-demand runs show that the same-device
+draw alone cannot bound submission time.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
