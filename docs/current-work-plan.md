@@ -3919,6 +3919,60 @@ capture traced `brk` to sparse storage allocation while Bevy applied
 the deferred insertion of `EffectAssets`. The first loading Update in
 that replay took 21.84 ms, including 0.75 ms of app-thread CPU.
 
+#### Effects storage, allocator contention and 120 Hz headroom
+
+The release comparison reserved Bevy's sparse storage for
+`EffectAssets` during plugin setup. A startup assertion verified
+the storage was present and the race resource remained absent.
+Both stress arms used the single-threaded render schedules, kept the
+`Race` storage reserve and reset the fixed clock in place. The normal
+FIFO pairs used the default executors and isolated the effects reserve.
+
+| First loading app frame | Deferred effects allocation | Reserved at startup |
+| --- | ---: | ---: |
+| Warm, stress | 23.25 ms | 23.25 ms |
+| Fresh cache, stress | 24.26 ms | 26.96 ms |
+| Warm, normal FIFO | 3.97 ms | 3.88 ms |
+| Fresh cache, normal FIFO | 3.68 ms | 3.92 ms |
+
+The effects reserve did not reliably reduce the loading hitch and
+was removed. In a follow-up stress trace, I/O threads were in
+`munmap` for regions of about 36 and 12 MiB while the app thread was
+sampled in `brk`. Linux takes the process memory-map write lock in
+both calls. The overlap is consistent with contention on that lock
+and the samples do not identify its holder. [Linux heap growth](https://github.com/torvalds/linux/blob/master/mm/mmap.c)
+and [Linux unmap implementation](https://github.com/torvalds/linux/blob/master/mm/vma.c).
+
+Two otherwise matching stress replays preloaded the system's
+jemalloc only for the game process. With the effects reserve active,
+the first loading app frame went from 23.25 to 4.29 ms warm and
+from 26.96 to 5.53 ms fresh. The traces confirmed the library was
+mapped. A normal warm FIFO run also completed with jemalloc and
+still had render-readiness and GPU overruns during driving.
+
+The GPU headroom comparison used the same native 2880×1920, fixed
+120 Hz, HDR and 4× MSAA settings. The last two runs in the initial
+comparison changed only the presentation mode. Vulkan logged
+the requested FIFO or Mailbox mode on the tested surface.
+
+| Countdown and driving GPU samples | Over 7.0 ms | Over 7.5 ms | Over 8.0 ms | Over 8.33 ms |
+| --- | ---: | ---: | ---: | ---: |
+| FIFO controls, warm / fresh | 371 / 365 | 371 / 365 | 371 / 365 | 371 / 365 |
+| Mailbox, warm / fresh | 6 / 38 | 1 / 4 | 0 / 0 | 0 / 0 |
+
+The 7.5 and 8.0 ms thresholds leave about 0.83 and 0.33 ms of
+margin. In the Mailbox driving intervals, three warm and five fresh
+render-readiness samples exceeded 8.33 ms. No presentation timestamps
+were available. The GPU result coincided with higher sampled clocks,
+including a 2224 MHz median core clock in both Mailbox driving
+intervals and an 800 MHz median in the FIFO intervals. The clock
+readings are observations under automatic power management.
+
+The warm native allocator run completed. The desktop locked during
+the two cold native allocator runs, which timed out before recording
+startup or race timings. Their logs cannot establish whether the
+allocator changes those native paths.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
