@@ -3743,6 +3743,45 @@ not reliably improve the first cue or the full flow. A future UI
 comparison can isolate the other race HUD text appearing alongside
 the cue.
 
+#### Finishing the race main pass before command-buffer submission
+
+Seven native release replays ran from launch through the HDR toggle,
+Start Race, countdown and driving at 2880×1920, fixed 120 Hz and 4× MSAA.
+The prototype finished the fused race main-pass encoder immediately
+after recording it and handed Bevy the completed buffer for submission
+in the same order. The control kept Bevy's late parallel finalization.
+Three matched pairs included warm and fresh-cache CPU-only captures and
+a pair with native Vulkan tracing. A seventh replay checked the
+prototype with GPU timestamps and presentation feedback.
+
+| Countdown median | Readiness, control | Readiness, prototype | Late finalization, control | Late finalization, prototype | Early main-pass finish |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Warm, CPU-only | 4.084 ms | 5.323 ms | 0.321 ms | 0.271 ms | 0.380 ms |
+| Fresh cache, CPU-only | 5.273 ms | 5.471 ms | 0.492 ms | 0.294 ms | 0.405 ms |
+| Native trace, CPU-only | 5.772 ms | 5.792 ms | 0.762 ms | 0.687 ms | 0.442 ms |
+
+Readiness is CPU render work plus submission time, excluding surface
+acquisition and presentation waits. The prototype shortened the late
+batch while adding to work before it. It did not improve median countdown
+readiness in any pair. The prototype was removed.
+
+In one warm CPU-only control frame during driving, finalization took
+2.35 ms elapsed while the caller accumulated 0.37 ms of CPU time.
+A warm prototype driving frame took 6.73 ms to finalize, with 5.15 ms
+of CPU time on the caller. Work on other threads can account for some
+of the difference between elapsed time and caller CPU time.
+
+A traced prototype frame just after GO! took 14.57 ms to reach
+submission. The three Vulkan queue calls totaled 0.26 ms, and the 50
+Vulkan encoder closes before the first submit used 0.16 ms combined
+CPU time. Those calls cover only the driver entry points. The render
+thread parked for 4.77 ms in the outer Render scheduler, 2.03 ms in
+the view scheduler and 5.65 ms in the root render graph scheduler.
+These are observations at nested scheduling levels and coexist with
+worker activity and the higher-level readiness and finalization
+timers. Finishing one fewer encoder in the late batch still left long
+waits before reaching the driver.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
