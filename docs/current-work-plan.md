@@ -3782,6 +3782,40 @@ worker activity and the higher-level readiness and finalization
 timers. Finishing one fewer encoder in the late batch still left long
 waits before reaching the driver.
 
+#### Outer render and 3D camera scheduler comparison
+
+Eight CPU-only release replays compared four executor configurations
+through the HDR toggle, Start Race, countdown and eight seconds of
+driving at native 2880×1920, fixed 120 Hz and 4× MSAA. Each configuration
+ran once with a warm shader cache and once with a fresh cache. The
+experiments switched Bevy's `Render` schedule, the root `RenderGraph`
+plus `Core3d` schedules, or all three to single-threaded executors.
+The app schedule, asset workers and native command-buffer finalization
+kept their existing configuration.
+
+| Executors switched | Readiness overruns, warm / fresh | App overruns, warm / fresh |
+| --- | ---: | ---: |
+| Default | 0 / 1 | 0 / 2 |
+| Root graph and 3D camera | 2 / 7 | 1 / 4 |
+| Outer Render | 3 / 48 | 1 / 1 |
+| All three | 0 / 4 | 5 / 4 |
+
+The counts cover Start Race through the end of the driving interval,
+exclude teardown, and use the 8.33 ms refresh budget. Surface waits
+are excluded from readiness. One fresh-cache outer Render run recorded
+47 of its 48 readiness overruns during driving. With all three render
+schedules switched, the first loading app frame took 26.19 ms warm
+and 27.96 ms fresh, including 21.99 and 23.68 ms in Update. No tested
+configuration improved the complete flow in both cache conditions.
+The default executors were retained.
+
+An extra fresh-cache native trace pair reproduced the first loading
+app spike at 19.76 ms with all three schedules switched, including
+16.67 ms in Update. The matching default run took 5.92 ms for the
+first loading app frame. The traced app frame showed no intercepted
+app-thread futex wait of at least 1.5 ms. The trace covers that wait
+mechanism, so the source of the Update time remains unresolved.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
