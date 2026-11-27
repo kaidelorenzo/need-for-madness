@@ -4263,6 +4263,58 @@ that the typical cost of presenting the still can fit under the
 budget, while the slower on-demand runs show that the same-device
 draw alone cannot bound submission time.
 
+### Shared GPU memory blocks for live HDR switching
+
+Ten traced release replays used the prewarmed 2D Settings cover,
+fullscreen Mailbox, native 2880 × 1920 at 100% scaling, fixed
+120 Hz, and 4× MSAA. The 3D view stayed extracted during the
+switch. Native tracing recorded Vulkan allocation, image binding,
+and free events, including the memory handle and binding offset.
+
+The usual cover requests wgpu's `MemoryUsage` policy. In the
+pinned Vulkan backend this grows device-local general blocks up
+to 64 MiB. The 169.45 MiB multisampled HDR image consequently
+uses a separate allocation. The prototype requested fixed 192
+or 256 MiB shared blocks. Each size also had a primed variant.
+The priming created and destroyed a correctly sized texture
+before the first submission and used a 64 × 64 texture to keep
+the block alive.
+
+| Policy, cold round trip | New native memory for the large image, first / repeat HDR | Peak readiness while switching | Resident graphics memory before Settings |
+| --- | ---: | ---: | ---: |
+| Existing cover, on demand | 169.45 / 169.45 MiB | 8.85 ms | 558.1 MiB |
+| 192 MiB blocks | 192 / 192 MiB | 13.63 ms | 755.0 MiB |
+| Primed 192 MiB blocks | 192 / 192 MiB | 9.38 ms | 947.0 MiB |
+| 256 MiB blocks | 256 / 256 MiB | 16.43 ms | 946.9 MiB |
+| Primed 256 MiB blocks | 256 / 256 MiB | 31.73 ms | 946.9 MiB |
+| Actual scene textures reserved | None / none | Within budget | 850.4 MiB |
+
+Every larger-block round trip bound the HDR image to a block
+allocated after the toggle. On the primed 256 MiB run the startup
+image and its small pin shared the same block. The 4× depth image
+then bound at offset 169.688 MiB, and a 760 × 1336 image later bound
+at offset zero. The startup block stayed alive and its free space
+was shared with other resources. The repeat HDR switch requested
+another 256 MiB block and spent 26.33 ms in that allocation.
+In a warm rapid-reversal replay the primed 192 MiB policy made
+two new blocks and reached 9.50 ms of readiness before closing.
+It still restored the selected HDR mode.
+
+Three controls that reserved the actual scene textures completed
+seven switches without new Vulkan device-memory allocations or
+readiness overruns before Settings closed. Cold graphics pipeline
+creation took up to 71.70 ms on a worker under the cover. In the
+first 250 ms back in 3D, the warm reservation replay reached
+9.85 ms of readiness with 7.36 ms in the graph submission span
+and zero pending pipelines. Native queue calls in that return
+window stayed under 0.8 ms. The cold reservations had 8.54–8.88 ms
+GPU peaks and 16.67 ms display intervals in the same return
+window. A control that started in HDR and closed Settings
+without a format change delivered 30 consecutive refreshes in
+its return window and stayed within the measured CPU and GPU
+budgets. One reserved replay continued through countdown and
+driving with the expected resolution, HDR, and multisampling.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
