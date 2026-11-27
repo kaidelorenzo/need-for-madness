@@ -3973,6 +3973,28 @@ the two cold native allocator runs, which timed out before recording
 startup or race timings. Their logs cannot establish whether the
 allocator changes those native paths.
 
+#### Cold allocator verification after unlocking the display
+
+Offscreen replays reached the menu but timed out before Start Race.
+After unlocking the physical display, a cold native stress pair
+compared allocators with the earlier resource changes disabled.
+Both used the stress renderer schedules.
+
+| Cold stress run | First loading app frame | Update | Peak process RSS |
+| --- | ---: | ---: | ---: |
+| System allocator | 15.10 ms | 12.68 ms | 459 MiB |
+| Jemalloc | 4.27 ms | 0.80 ms | 527 MiB |
+
+Both cold native startup retries also completed without the Vulkan
+interposer. A matched Mailbox control used the same configuration
+and the system allocator. The first loading frames were already
+about 5.18 ms for the control and 5.17 ms for jemalloc. From
+countdown through driving, the control recorded four render-readiness
+and one GPU sample over 8.33 ms. Jemalloc recorded 88 and 13
+respectively. Peak process RSS was 491 and 531 MiB. One matched
+pair establishes that the targeted loading result does not extend
+to the full replay. The allocator remains a diagnostic experiment.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
