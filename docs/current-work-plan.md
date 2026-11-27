@@ -4027,6 +4027,47 @@ calls took 0.71–0.92 ms. A separate loading frame in that run
 took 9.43 ms, including 2.98 ms in finalization. The Vulkan
 queue calls there took 0.54 ms.
 
+#### Asset preparation during Mailbox countdown and driving
+
+Six fullscreen Mailbox release replays used the system allocator
+at native 2880×1920, fixed 120 Hz, HDR and 4× MSAA. Two controls
+used the earlier phase markers. Four timed `PrepareAssets`,
+`PrepareMeshes`, view creation and specialization separately and
+counted newly extracted images and meshes. The additional ordering
+markers can affect when work runs, so this comparison localizes
+the slow intervals.
+
+The controls recorded two and zero readiness overruns. The four
+split-timing runs recorded zero, one, four and two overruns,
+respectively. Each of those seven late frames extracted one mesh
+and zero images, with zero pending pipelines. On periodic samples,
+the per-run median asset preparation span was 0.13–0.15 ms without
+an extracted mesh and 0.53–0.70 ms with one.
+
+| Sample | Readiness | Asset preparation | Nearest on-time asset preparation, before / after |
+| --- | ---: | ---: | ---: |
+| Warm countdown | 8.52 ms | 4.01 ms | 0.11 / 0.20 ms |
+| Fresh driving | 9.64 ms | 4.45 ms | 0.17 / 0.11 ms |
+| Native trace countdown | 8.72 ms | 3.21 ms | 0.11 / 0.15 ms |
+| Native trace GO | 9.43 ms | 4.04 ms | 0.13 / 0.44 ms |
+
+Vulkan queue calls took 0.55 and 0.48 ms on the two late native
+frames. The separate render-thread sampler recorded six futex
+samples in the 9.5 ms before the 9.64 ms driving frame's timing
+log. The sampling window cannot attribute all of that wait to
+asset preparation or identify the worker it was waiting for.
+
+Two additional native captures logged 4,608-byte Vulkan buffer
+copies. They had no readiness overruns and matched such a copy to
+102 of the 115 sampled countdown and driving frames with an
+extracted mesh. The median gap between these copies was 65.10–66.04 ms.
+The repair beacon replaces its lightning mesh at 15 Hz. Its 192
+vertices carry 12-byte positions and 12-byte normals, matching the
+copy size. This makes the repair arc the leading candidate. The
+trace did not attach a Bevy mesh asset ID to the copy, and the
+successful frames show that an upload alone does not guarantee a
+deadline miss.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
