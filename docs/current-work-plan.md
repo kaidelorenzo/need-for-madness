@@ -4485,6 +4485,47 @@ readiness during the handoff, with 18.27 ms in graph submission,
 0.18 ms in surface preparation, and zero pending pipelines.
 The combined reuse did not clear the full race-entry budget.
 
+### Synchronization waits during race entry
+
+Ten release replays used the same live HDR switch, reserved
+textures, race entry, countdown, and driving route at native
+2880 × 1920, fixed 120 Hz, and 4× MSAA. The cases used warm and
+fresh shader caches and exercised both the original and reused
+handoff assets. A small Linux probe timed futex calls on the app
+and render threads. A separate process sampler captured candidate
+return addresses when either game thread stayed blocked.
+GPU queries and verbose Wayland protocol logging were disabled.
+
+A fresh-cache replay with the original assets reproduced the
+large render stall during the menu-to-race handoff. The frame
+needed 21.74 ms of render readiness, with 17.98 ms in the graph
+submission span, 0.92 ms in the camera driver, and 0.18 ms in
+surface preparation. No pipeline was pending. The render thread
+parked for 15.78 ms inside `PendingCommandBuffers::finish`.
+The concurrent app-thread stack spent 17.02 ms waiting for the
+render sub-app in Bevy's pipelined extraction. The waits overlapped.
+Extraction runs after the main app schedules, so its wait is
+separate from the measured PostUpdate duration.
+
+The Loading PostUpdate spike also occurred separately. Three
+8.41–8.73 ms Loading app frames parked for 2.75–3.04 ms in Bevy's
+multithreaded ECS scheduler. For part of each wait, the render
+thread was already parked in its receive loop waiting for the
+next frame. A cold reuse run with lightweight presentation feedback
+had a 15.33 ms Loading app frame with 13.40 ms in PostUpdate.
+Repeated app stack samples showed the ECS scheduler running
+PostUpdate. The preceding render frame was also late, but
+the captured app wait was within its own schedule. Another cold
+reuse run directly timed 6.58 ms in the app scheduler on an
+11.95 ms Loading frame.
+
+The pinned Bevy build schedules both app ECS work and the native
+command-buffer finishing batch on `ComputeTaskPool`. The traces
+identify the waiting callers. They leave open which worker or
+system delayed each completion. The larger Preparing heap-growth
+stall also recurred once, with 20.78 ms in Update, in a separate
+cold original-assets replay.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
