@@ -139,7 +139,7 @@ impl Context<'_> {
             return specs;
         }
         if view == View::Settings {
-            return self.settings();
+            return settings_specs(&self.values);
         }
         let back = Spec::back("Back", Intent::Menu(Action::Back));
         if view == View::Reset {
@@ -463,67 +463,58 @@ impl Context<'_> {
         specs.push(Spec::back("Back", Intent::Menu(Action::Back)));
         specs
     }
-    fn settings(&self) -> Vec<Spec> {
-        use settings::Row;
-        let mut specs = vec![Spec::new("Edit nickname", Intent::Menu(Action::Nickname))];
-        for timing in [settings::Timing::Physics, settings::Timing::Planning] {
-            specs.push(Spec::new(
-                timing.label(&self.values),
-                Intent::Menu(Action::EditTiming(timing)),
-            ));
-        }
-        for row in Row::ALL {
-            let label = match row {
-                Row::Fullscreen => format!(
-                    "Fullscreen: {}",
-                    if self.values.display.fullscreen {
-                        "On"
-                    } else {
-                        "Off"
-                    }
-                ),
-                Row::Hdr => format!(
-                    "HDR: {}",
-                    if self.values.display.hdr { "On" } else { "Off" }
-                ),
-                Row::Msaa => format!(
-                    "MSAA: {}",
-                    match self.values.display.msaa {
-                        nfm_config::MsaaSamples::Off => "Off",
-                        nfm_config::MsaaSamples::Two => "2x",
-                        nfm_config::MsaaSamples::Four => "4x",
-                    }
-                ),
-                Row::Fps => format!(
-                    "FPS counter: {}",
-                    if self.values.display.show_fps {
-                        "On"
-                    } else {
-                        "Off"
-                    }
-                ),
-                Row::Music => format!("Music volume: {:.0}%", self.values.music_volume() * 100.0),
-                Row::Effects => {
-                    format!(
-                        "Effects volume: {:.0}%",
-                        self.values.effects_volume() * 100.0
-                    )
+}
+
+pub(super) fn settings_specs(values: &settings::Values) -> Vec<Spec> {
+    use settings::Row;
+    let mut specs = vec![Spec::new("Edit nickname", Intent::Menu(Action::Nickname))];
+    for timing in [settings::Timing::Physics, settings::Timing::Planning] {
+        specs.push(Spec::new(
+            timing.label(values),
+            Intent::Menu(Action::EditTiming(timing)),
+        ));
+    }
+    for row in Row::ALL {
+        let label = match row {
+            Row::Fullscreen => format!(
+                "Fullscreen: {}",
+                if values.display.fullscreen {
+                    "On"
+                } else {
+                    "Off"
                 }
-            };
-            if matches!(row, Row::Fullscreen | Row::Hdr | Row::Msaa | Row::Fps) {
-                specs.push(Spec::new(label, Intent::Setting(row, true)));
-            } else {
-                for (suffix, next) in [("-", false), ("+", true)] {
-                    specs.push(Spec::new(
-                        format!("{label} {suffix}"),
-                        Intent::Setting(row, next),
-                    ));
+            ),
+            Row::Hdr => format!("HDR: {}", if values.display.hdr { "On" } else { "Off" }),
+            Row::Msaa => format!(
+                "MSAA: {}",
+                match values.display.msaa {
+                    nfm_config::MsaaSamples::Off => "Off",
+                    nfm_config::MsaaSamples::Two => "2x",
+                    nfm_config::MsaaSamples::Four => "4x",
                 }
+            ),
+            Row::Fps => format!(
+                "FPS counter: {}",
+                if values.display.show_fps { "On" } else { "Off" }
+            ),
+            Row::Music => format!("Music volume: {:.0}%", values.music_volume() * 100.0),
+            Row::Effects => {
+                format!("Effects volume: {:.0}%", values.effects_volume() * 100.0)
+            }
+        };
+        if matches!(row, Row::Fullscreen | Row::Hdr | Row::Msaa | Row::Fps) {
+            specs.push(Spec::new(label, Intent::Setting(row, true)));
+        } else {
+            for (suffix, next) in [("-", false), ("+", true)] {
+                specs.push(Spec::new(
+                    format!("{label} {suffix}"),
+                    Intent::Setting(row, next),
+                ));
             }
         }
-        specs.push(Spec::back("Back", Intent::CloseSettings));
-        specs
     }
+    specs.push(Spec::back("Back", Intent::CloseSettings));
+    specs
 }
 
 fn car_paint_specs(selection: crate::menu::Selection, ready: bool) -> Vec<Spec> {

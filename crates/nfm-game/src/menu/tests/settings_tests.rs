@@ -298,3 +298,84 @@ fn planning_interval_editor_validates_persists_cancels_and_restores_auto() {
         6
     );
 }
+
+#[test]
+fn settings_controls_reuse_widgets_without_leaking_focus_or_activation() {
+    use bevy::{
+        input::gamepad::{RawGamepadButtonChangedEvent, RawGamepadEvent},
+        input_focus::{InputFocus, tab_navigation::TabIndex},
+        ui::Pressed,
+        ui_widgets::{Activate, Button},
+    };
+
+    let mut app = home_app();
+    let focused = |app: &App| app.world().resource::<InputFocus>().get();
+    focus(&mut app, Intent::Settings);
+    settings_key(&mut app, KeyCode::Enter);
+    let first = button(&mut app, Intent::Menu(Action::Nickname));
+    let hdr = button(&mut app, Intent::Setting(settings::Row::Hdr, true));
+    let back = button(&mut app, Intent::CloseSettings);
+    assert_eq!(focused(&app), Some(first));
+
+    settings_key(&mut app, KeyCode::Tab);
+    let timing = button(
+        &mut app,
+        Intent::Menu(Action::EditTiming(settings::Timing::Physics)),
+    );
+    assert_eq!(focused(&app), Some(timing));
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    for value in [1.0, 0.0] {
+        app.world_mut()
+            .write_message(RawGamepadEvent::Button(RawGamepadButtonChangedEvent::new(
+                pad,
+                GamepadButton::DPadUp,
+                value,
+            )));
+        app.update();
+    }
+    assert_eq!(focused(&app), Some(first));
+    app.world_mut().entity_mut(hdr).insert(Pressed);
+    settings_key(&mut app, KeyCode::Escape);
+    assert!(!app.world().resource::<settings::Panel>().open);
+    let hdr_widget = app.world().entity(hdr);
+    assert!(!hdr_widget.contains::<Pressed>());
+    assert!(!hdr_widget.contains::<Button>());
+    assert!(!hdr_widget.contains::<TabIndex>());
+    assert!(!hdr_widget.contains::<navigation::Control>());
+    assert_ne!(focused(&app), Some(first));
+
+    let hdr_value = app.world().resource::<settings::Values>().display.hdr;
+    app.world_mut().trigger(Activate { entity: hdr });
+    app.update();
+    assert_eq!(
+        app.world().resource::<settings::Values>().display.hdr,
+        hdr_value
+    );
+
+    activate(&mut app, Intent::Settings);
+    assert_eq!(focused(&app), Some(first));
+    assert_eq!(button(&mut app, Intent::CloseSettings), back);
+    for expected in [!hdr_value, hdr_value, !hdr_value] {
+        activate(&mut app, Intent::Setting(settings::Row::Hdr, true));
+        assert_eq!(
+            app.world().resource::<settings::Values>().display.hdr,
+            expected
+        );
+        assert_eq!(
+            button(&mut app, Intent::Setting(settings::Row::Hdr, true)),
+            hdr
+        );
+        let caption = if expected { "HDR: On" } else { "HDR: Off" };
+        assert!(
+            app.world()
+                .get::<Children>(hdr)
+                .unwrap()
+                .iter()
+                .any(|child| {
+                    app.world()
+                        .get::<Text>(child)
+                        .is_some_and(|text| text.0.starts_with(caption))
+                })
+        );
+    }
+}

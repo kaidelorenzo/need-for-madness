@@ -19,7 +19,9 @@ use bevy::{
 };
 use std::collections::HashSet;
 mod screens;
+mod settings_controls;
 use screens::{Context, Spec, View};
+use settings_controls::SettingsControls;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Intent {
@@ -88,9 +90,14 @@ pub(super) fn install(app: &mut App) {
                 .before(super::ui::update),
         );
 }
-fn spawn(mut commands: Commands) {
+fn spawn(mut commands: Commands, values: Res<settings::Values>) {
+    spawn_root(&mut commands).insert(Root);
+    let settings = SettingsControls::spawn(&mut commands, &values);
+    commands.insert_resource(settings);
+}
+
+fn spawn_root<'a>(commands: &'a mut Commands) -> EntityCommands<'a> {
     commands.spawn((
-        Root,
         ScrollArea,
         crate::presentation::AuxiliaryHud,
         GlobalZIndex(80),
@@ -106,7 +113,7 @@ fn spawn(mut commands: Commands) {
             overflow: Overflow::scroll_y(),
             ..default()
         },
-    ));
+    ))
 }
 fn activated(event: On<Activate>, mut presses: MessageWriter<Press>) {
     presses.write(Press(event.entity));
@@ -115,6 +122,7 @@ fn activated(event: On<Activate>, mut presses: MessageWriter<Press>) {
 #[derive(bevy::ecs::system::SystemParam)]
 struct Roots<'w, 's> {
     main: Single<'w, 's, Entity, With<Root>>,
+    settings: ResMut<'w, SettingsControls>,
     players: Option<Single<'w, 's, Entity, With<super::ui::PlayerList>>>,
     captions: Query<'w, 's, (Entity, &'static Caption)>,
 }
@@ -130,6 +138,7 @@ fn sync(
 ) {
     let Roots {
         main: root,
+        mut settings,
         players,
         captions,
     } = roots;
@@ -138,20 +147,24 @@ fn sync(
     if layout.view == view && layout.specs == specs {
         return;
     }
-    // Preserve controls and focus while labels change within the same view.
+    let entering_settings = view == Some(View::Settings) && layout.view != view;
+    // Keep focused controls in place when their labels change.
     if let Some(view) = view
         && layout.view == Some(view)
-        && (matches!(view, View::Screen(page) if page.accepts_text() || page == Page::OpponentPool)
-            || view == View::Settings
-                && specs.len() == layout.specs.len()
-                && specs
-                    .iter()
-                    .zip(&layout.specs)
-                    .all(|(new, old)| new.intent == old.intent))
     {
-        refresh_controls(&mut commands, &specs, &controls, &captions, &mut map, view);
-        layout.specs = specs;
-        return;
+        if view == View::Settings {
+            settings.update(&mut commands, &specs, &captions);
+            layout.specs = specs;
+            return;
+        }
+        if matches!(view, View::Screen(page) if page.accepts_text() || page == Page::OpponentPool) {
+            refresh_controls(&mut commands, &specs, &controls, &captions, &mut map, view);
+            layout.specs = specs;
+            return;
+        }
+    }
+    if layout.view == Some(View::Settings) {
+        settings.hide(&mut commands);
     }
     // Retain focus for updates inside this screen, never across screen entries.
     let same_screen_focus = (layout.view == view)
@@ -175,7 +188,9 @@ fn sync(
         }
         _ => None,
     });
-    if let Some(view) = view {
+    if entering_settings {
+        entities = settings.show(&mut commands, &specs, &captions);
+    } else if let Some(view) = view {
         for (index, spec) in specs.iter().enumerate() {
             let entry = spec.intent == Intent::Entry;
             if entry {
@@ -232,27 +247,36 @@ fn refresh_controls(
         } else {
             commands.entity(entity).insert(InteractionDisabled);
         }
-        for (label, caption) in captions
-            .iter()
-            .filter(|(_, caption)| caption.button == entity)
-        {
-            commands.entity(label).insert((
-                Caption {
-                    label: spec.label.clone(),
-                    intent: caption.intent,
-                    back: caption.back,
-                    button: entity,
-                },
-                TextColor(if spec.enabled {
-                    Color::WHITE
-                } else {
-                    Color::srgb(0.4, 0.43, 0.47)
-                }),
-            ));
-        }
+        refresh_caption(commands, captions, entity, spec);
     }
     map.add_looping_edges(&enabled, CompassOctant::South);
     map.add_looping_edges(&enabled, CompassOctant::East);
+}
+
+fn refresh_caption(
+    commands: &mut Commands,
+    captions: &Query<(Entity, &Caption)>,
+    entity: Entity,
+    spec: &Spec,
+) {
+    for (label, caption) in captions
+        .iter()
+        .filter(|(_, caption)| caption.button == entity)
+    {
+        commands.entity(label).insert((
+            Caption {
+                label: spec.label.clone(),
+                intent: caption.intent,
+                back: caption.back,
+                button: entity,
+            },
+            TextColor(if spec.enabled {
+                Color::WHITE
+            } else {
+                Color::srgb(0.4, 0.43, 0.47)
+            }),
+        ));
+    }
 }
 
 fn player_parent(
@@ -475,14 +499,21 @@ fn captions(
     prompts: Res<crate::input::Prompts>,
     focus: Res<InputFocus>,
     mut labels: Query<(&Caption, &mut Text)>,
+    layout: Res<Layout>,
+    settings: Res<SettingsControls>,
 ) {
     use crate::input::PromptAction;
+    let prepared_focus = (layout.view != Some(View::Settings))
+        .then(|| settings.initial_focus())
+        .flatten();
     for (caption, mut text) in &mut labels {
         let hint = match caption.intent {
             Intent::Menu(Action::Previous) => Some(PromptAction::Previous),
             Intent::Menu(Action::Next) => Some(PromptAction::Next),
             _ if caption.back => Some(PromptAction::Back),
-            _ if focus.get() == Some(caption.button) => Some(PromptAction::Select),
+            _ if focus.get() == Some(caption.button) || prepared_focus == Some(caption.button) => {
+                Some(PromptAction::Select)
+            }
             _ => None,
         };
         text.set_if_neq(Text::new(hint.map_or_else(
