@@ -3874,6 +3874,51 @@ resource. Updating that resource in place can avoid the insertion
 path and needs its own comparison. The startup reservation was
 removed because it did not reliably reduce frame overruns.
 
+#### Fixed clock reset and 120 Hz headroom
+
+The in-place clock prototype assigned a newly constructed `Time<Fixed>`
+to the existing resource at the same point in deferred execution. It
+preserved the configured timestep and reset the elapsed time and
+overstep. The fallback inserted the resource when the world lacked it.
+
+Eight release replays at native 2880×1920 toggled HDR on with 4× MSAA
+and continued through eight seconds of driving. The stress pairs used
+the diagnostic single-threaded render configuration and reserved
+the `Race` sparse storage to reproduce the clock-related hitch. The
+default pairs used the normal renderer and presentation settings.
+Both paths came from the same binary.
+
+| First loading frame | Update, reinsert / in place | App frame, reinsert / in place |
+| --- | ---: | ---: |
+| Warm, stress | 16.27 / 1.42 ms | 19.08 / 27.19 ms |
+| Fresh cache, stress | 24.14 / 22.01 ms | 27.63 / 26.06 ms |
+| Warm, default | 0.45 / 0.46 ms | 2.29 / 2.32 ms |
+| Fresh cache, default | 0.38 / 0.50 ms | 2.09 / 2.48 ms |
+
+In the warm in-place replay, the app thread was sampled in `brk`
+for about 20 ms before Update. In the fresh in-place replay, the
+same call was sampled 20 times during Update. That run lost focus
+later during driving, after the measured loading update. The
+prototype did not consistently improve the full loading frame and
+was removed.
+
+At fixed 120 Hz, 8.33 ms is the refresh period and 7.00 ms is the
+working target, leaving about 1.33 ms of headroom. The replay report counted
+both thresholds for app execution, render readiness and GPU
+timestamps. A warm default control had 77 GPU samples above 7.00 ms
+from the ready menu through Settings, including nine above 8.33 ms.
+Across the four default runs, 354–370 GPU samples exceeded 8.33 ms
+during countdown and driving. That GPU span is tracked separately
+from CPU surface acquisition. Wayland did not provide presentation
+timestamps for these runs, so the comparison establishes CPU and
+GPU timings.
+
+Two additional fresh-cache stress replays repeated the in-place path.
+One stack capture landed after the syscall had returned. The faster
+capture traced `brk` to sparse storage allocation while Bevy applied
+the deferred insertion of `EffectAssets`. The first loading Update in
+that replay took 21.84 ms, including 0.75 ms of app-thread CPU.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
