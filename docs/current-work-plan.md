@@ -3665,6 +3665,31 @@ The executor change did not consistently improve the full launch
 flow. The temporary executor switch, replay, and profiling hooks
 were removed.
 
+#### System timings around the first loading update
+
+Six release replays at native 2880×1920, fixed 120 Hz, 100% scale
+and 4× MSAA timed the race setup, car installation, loading UI,
+and subdivisions of render preparation. Three omitted GPU queries
+and Vulkan tracing. All used the experimental HDR handoff and drove
+after countdown. The handoff and next two loading frames took at
+most 7.87 ms in render readiness. The first loading Update took
+0.53–1.02 ms, and the largest render preparation on the handoff
+and two loading frames was 2.25 ms. The earlier 23–25 ms Update
+and 19–23 ms render preparation did not recur in these six runs.
+The three runs with presentation feedback still showed missed
+refreshes. The larger launch gaps accompanied surface waits.
+
+Two replays with the previous release binary controlled for the
+different timing instrumentation. The CPU-only warm run hit
+15.51 ms of readiness in its first loading frame. The interval
+covering asset preparation, mesh preparation, view creation and
+specialization took 13.20 ms, with zero pending pipelines. The
+following app frame took 14.06 ms, including 12.41 ms in PostUpdate
+and 0.52 ms in Update. The traced fresh-cache control's handoff and
+loading frames stayed under budget. The new outlier has a different
+shape from the earlier Update and render preparation pair, so a
+single synchronous startup operation is still unconfirmed.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
