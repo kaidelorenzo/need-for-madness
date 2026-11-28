@@ -5655,6 +5655,58 @@ submission span, with zero extracted assets. Reusing prepared menu
 meshes targets the repeatable asset work. The submission outlier
 remains separate. The profiling changes stayed in the trace build.
 
+#### Ground material and render preparation on first preview
+
+Twenty native release replays of `cc22d77` compared the existing lit
+ground field with its `StandardMaterial::unlit` flag enabled. The field,
+skirts, texture, fog configuration, painter order and scene install
+path were identical. The runs used 2880×1920 at fixed 120 Hz and 100%
+scale, with HDR, 4× MSAA and fullscreen Mailbox. Six matched pairs
+collected GPU timestamps and four pairs ran without GPU queries. Each
+group included fresh and seeded shader caches. The two-second window
+starts at the app's preview-ready marker and ends at Settings opening.
+The replays exited after closing Settings in the same display mode.
+
+| Bracketing memory clock | Material | Ground GPU median | Whole GPU median / p95 | GPU samples over 8.33 ms |
+| --- | --- | ---: | ---: | ---: |
+| 1600 MHz | Lit | 1.94 ms | 9.00 / 9.34 ms | 274 / 274 |
+| 1600 MHz | Unlit | 2.22 ms | 9.27 / 9.68 ms | 201 / 201 |
+| 2800 MHz | Lit | 1.30 ms | 6.40 / 6.76 ms | 0 / 325 |
+| 2800 MHz | Unlit | 1.47 ms | 6.52 / 6.89 ms | 0 / 427 |
+
+GPU results trim the first 250 ms and last 100 ms of the window
+and include samples with a measured ground draw above 0.1 ms.
+Clock groups require matching sysfs readings bracketing the sample by
+at least 140 ms on either side. The clocks varied naturally, including
+how long each run stayed at 1600 MHz. In five pairs with at least ten
+such lower-clock samples per variant, unlit increased the median field
+cost by 0.26–0.30 ms and whole-frame cost by 0.22–0.33 ms. The other
+unlit run had six eligible samples. The unlit material stayed in the
+probe.
+
+All six fresh-cache GPU runs first recorded a substantive ground draw
+135–355 ms after the app's ready marker, including 135–306 ms with
+the existing material. All six seeded-cache runs recorded it before
+that marker. In the longest case, the ground pass timed near zero
+until the remaining pipelines cleared, when it reached 2.26 ms. The
+marker follows the app's `PreviewStatus::Ready`, which this revision
+sets at scene install. The timing shows a gap between that status and
+the ground reaching the GPU on cold starts. The replays did not
+capture screenshots or exercise the in-progress renderer readiness
+changes in the working tree.
+
+In the eight runs without GPU timestamps, CPU render readiness
+exceeded 8.33 ms on 139 of 881 lit samples and 155 of 878 unlit
+samples. The respective p95s were 9.00 and 9.01 ms. Of the 294 late
+samples, 288 spent the largest share of Bevy's `Prepare` stage in
+the initial `PrepareResources` span, with a median share of 66%.
+That span took a median of 3.67 ms lit and 3.44 ms unlit. Batch/write
+medians were 0.48–0.51 ms, collect/flush 0.43–0.44 ms, and bind
+groups 0.57–0.72 ms. All of those late frames had zero newly extracted
+meshes and images, and 286 had zero waiting pipelines. The spans
+include scheduler waits between their boundaries. A per-system
+resource trace can distinguish recurring work from those waits.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
