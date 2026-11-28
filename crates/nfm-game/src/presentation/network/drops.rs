@@ -1,7 +1,7 @@
 //! Recent local rejections, independent of the optional diagnostics overlay.
 use crate::{
     input::Prompts,
-    presentation::{AuxiliaryHud, RacePresentation},
+    presentation::AuxiliaryHud,
     race::{Race, RaceUi},
 };
 use bevy::prelude::*;
@@ -37,11 +37,10 @@ impl Notice {
     }
 }
 
-pub(in crate::presentation) fn spawn(commands: &mut Commands) {
+pub(in crate::presentation) fn spawn(commands: &mut ChildSpawnerCommands) {
     commands.spawn((
         Notice::default(),
         AuxiliaryHud,
-        RacePresentation,
         Text::default(),
         TextFont {
             font_size: bevy::text::FontSize::Px(18.0),
@@ -60,6 +59,12 @@ pub(in crate::presentation) fn spawn(commands: &mut Commands) {
             ..default()
         },
     ));
+}
+
+pub(in crate::presentation) fn reset(mut notices: Query<&mut Notice>) {
+    for mut notice in &mut notices {
+        *notice = Notice::default();
+    }
 }
 
 pub(in crate::presentation) fn update(

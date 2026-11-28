@@ -1,5 +1,5 @@
 //! Transient race feedback from confirmed simulation boundaries, never prediction.
-use super::{AuxiliaryHud, RacePresentation, identity};
+use super::{AuxiliaryHud, identity};
 use crate::race::{Mode, Race, RaceSettings, RaceSystems};
 use bevy::prelude::*;
 use nfm_sim::{legacy_physics::VehicleDynamics, race::Snapshot};
@@ -59,11 +59,9 @@ pub(super) fn install(app: &mut App) {
             .run_if(resource_exists::<Announcements>),
     );
 }
-pub(super) fn spawn(commands: &mut Commands) {
-    commands.insert_resource(Announcements::default());
+pub(super) fn spawn(commands: &mut ChildSpawnerCommands) {
     commands
         .spawn((
-            RacePresentation,
             AuxiliaryHud,
             Node {
                 position_type: PositionType::Absolute,

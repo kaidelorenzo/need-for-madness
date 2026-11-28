@@ -128,11 +128,10 @@ type DetailQuery<'w, 's> = Query<
     (With<ResultDetail>, Without<ResultTitle>),
 >;
 
-pub(super) fn prepare(commands: &mut Commands) {
+pub(super) fn prepare(commands: &mut ChildSpawnerCommands) {
     commands
         .spawn((
             ResultOverlay::default(),
-            super::RacePresentation,
             Node {
                 display: Display::None,
                 position_type: PositionType::Absolute,
@@ -174,6 +173,12 @@ pub(super) fn prepare(commands: &mut Commands) {
             ));
             super::standings::spawn(panel);
         });
+}
+
+pub(super) fn reset(mut overlays: Query<&mut ResultOverlay>) {
+    for mut overlay in &mut overlays {
+        *overlay = ResultOverlay::default();
+    }
 }
 
 pub(super) fn animate(

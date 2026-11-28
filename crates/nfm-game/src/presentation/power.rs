@@ -33,11 +33,10 @@ impl Gauge {
     }
 }
 
-pub(super) fn spawn(commands: &mut Commands) {
+pub(super) fn spawn(commands: &mut ChildSpawnerCommands) {
     commands
         .spawn((
             AuxiliaryHud,
-            super::RacePresentation,
             Node {
                 position_type: PositionType::Absolute,
                 left: px(22),
@@ -171,7 +170,9 @@ mod tests {
         });
         world.init_resource::<CameraSettings>();
         world
-            .run_system_once(|mut commands: Commands| spawn(&mut commands))
+            .run_system_once(|mut commands: Commands| {
+                commands.spawn(Node::default()).with_children(spawn);
+            })
             .unwrap();
         world.run_system_once(update).unwrap();
         let mut fills = world.query::<(&Node, &Fill)>();

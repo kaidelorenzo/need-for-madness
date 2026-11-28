@@ -1,5 +1,5 @@
 //! Essential race progress stays visible; controls and diagnostics are opt-in.
-use super::{AuxiliaryHud, CameraSettings, RaceHud, RacePresentation, network};
+use super::{AuxiliaryHud, CameraSettings, RaceHud, network};
 use crate::race::{Mode, Race};
 use bevy::{ecs::system::SystemParam, prelude::*};
 use nfm_sim::race::Track;
@@ -11,22 +11,19 @@ pub(super) struct Details;
 #[derive(Component)]
 pub(super) struct Wasted;
 
-pub(super) fn spawn(commands: &mut Commands) {
+pub(super) fn spawn(commands: &mut ChildSpawnerCommands) {
     // Race counters own the top row; secondary information is placed below.
     commands
-        .spawn((
-            RacePresentation,
-            Node {
-                position_type: PositionType::Absolute,
-                top: px(12),
-                left: px(22),
-                right: px(22),
-                justify_content: JustifyContent::SpaceBetween,
-                align_items: AlignItems::Start,
-                column_gap: px(24),
-                ..default()
-            },
-        ))
+        .spawn((Node {
+            position_type: PositionType::Absolute,
+            top: px(12),
+            left: px(22),
+            right: px(22),
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Start,
+            column_gap: px(24),
+            ..default()
+        },))
         .with_children(|row| {
             row.spawn((RaceHud, counter_label()));
             row.spawn((Wasted, counter_label()));
@@ -34,7 +31,6 @@ pub(super) fn spawn(commands: &mut Commands) {
     commands.spawn((
         Details,
         AuxiliaryHud,
-        RacePresentation,
         Text::new(""),
         TextFont {
             font_size: bevy::text::FontSize::Px(18.0),
@@ -60,6 +56,7 @@ fn counter_label() -> impl Bundle {
     (
         Text::default(),
         TextFont::from_font_size(super::startup::glyphs::COUNTER_SIZE),
+        super::startup::glyphs::HINTING,
         TextColor(Color::WHITE),
         Node {
             flex_shrink: 0.0,
@@ -273,7 +270,9 @@ mod tests {
     fn race_progress_stays_visible_and_details_are_opt_in() {
         let mut world = world(1);
         world
-            .run_system_once(|mut commands: Commands| spawn(&mut commands))
+            .run_system_once(|mut commands: Commands| {
+                commands.spawn(Node::default()).with_children(spawn);
+            })
             .unwrap();
         let progress = world
             .query_filtered::<Entity, With<RaceHud>>()
@@ -319,7 +318,9 @@ mod tests {
     fn wasted_count_tracks_opponents_including_when_viewing_another_car_and_resets() {
         let mut world = world(3);
         world
-            .run_system_once(|mut commands: Commands| spawn(&mut commands))
+            .run_system_once(|mut commands: Commands| {
+                commands.spawn(Node::default()).with_children(spawn);
+            })
             .unwrap();
         {
             let mut race = world.resource_mut::<Race>();

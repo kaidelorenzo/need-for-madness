@@ -1,7 +1,7 @@
 //! Local network feedback, separate from simulation and race result state.
 mod drops;
 use bevy::prelude::*;
-pub(super) use drops::{spawn, update};
+pub(super) use drops::{reset as reset_notice, spawn, update};
 use nfm_net::diagnostics::Diagnostics;
 use std::fmt::Write as _;
 

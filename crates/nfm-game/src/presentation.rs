@@ -134,10 +134,11 @@ impl Plugin for PresentationPlugin {
         app.init_resource::<crate::race::RaceUi>();
         announcements::install(app);
         startup::install(app);
-        app.add_systems(Startup, initialize_camera);
+        // Let Bevy lay out the fixed HUD on the first frame and reuse it at each reveal.
+        app.add_systems(Startup, (initialize_camera, setup_hud));
         app.add_systems(
             OnEnter(crate::race::RacePhase::Menu),
-            cleanup.in_set(crate::menu::MenuSetup::Cleanup),
+            (cleanup, network::reset_notice, result::reset).in_set(crate::menu::MenuSetup::Cleanup),
         );
         app.add_systems(
             Update,
@@ -162,7 +163,8 @@ impl Plugin for PresentationPlugin {
                     pause::update,
                     countdown_hud,
                 )
-                    .after(setup_hud),
+                    .after(sync_cars)
+                    .run_if(hud_visible),
             )
                 .after(setup)
                 .after(RaceSystems::Load)
@@ -170,10 +172,13 @@ impl Plugin for PresentationPlugin {
         );
         app.add_systems(
             Update,
-            (setup_hud, nameplates::spawn)
-                .chain()
-                .after(sync_cars)
-                .run_if(hud_needs_setup),
+            (
+                show_hud,
+                nameplates::spawn.after(sync_cars).run_if(
+                    bevy::ecs::schedule::common_conditions::condition_changed_to(true, hud_visible),
+                ),
+            )
+                .after(RaceSystems::Load),
         );
         app.add_systems(
             PostUpdate,
@@ -203,7 +208,7 @@ impl Plugin for PresentationPlugin {
                 .after(bevy::camera::CameraUpdateSystems)
                 .before(bevy::ui::UiSystems::Prepare)
                 .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
-                .run_if(resource_exists::<Race>),
+                .run_if(hud_visible),
         );
     }
 }
@@ -234,6 +239,8 @@ pub(super) struct RaceHud;
 pub(super) struct AuxiliaryHud;
 #[derive(Component)]
 pub(super) struct CountdownHud;
+#[derive(Component)]
+pub(crate) struct RaceHudLayer;
 /// The menu has already drawn the complete offline grid for this definition.
 #[derive(Resource)]
 pub(crate) struct GridHandoff(pub [u8; 32]);
@@ -271,46 +278,75 @@ pub(super) fn setup(
         .entity(*camera)
         .insert((RaceCamera::default(), ImpactShake::default()));
     effects::prepare(&mut commands, &mut meshes, &mut materials, &race.definition);
+    commands.init_resource::<announcements::Announcements>();
 }
 
-fn hud_needs_setup(
+fn hud_visible(
     race: Option<Res<Race>>,
     grid: Option<Res<GridHandoff>>,
     phase: Option<Res<State<crate::race::RacePhase>>>,
-    countdown: Query<(), With<CountdownHud>>,
 ) -> bool {
     race.is_some()
-        && countdown.is_empty()
         && (grid.is_none()
             || phase.is_some_and(|phase| *phase.get() == crate::race::RacePhase::Racing))
 }
 
+fn show_hud(
+    race: Option<Res<Race>>,
+    grid: Option<Res<GridHandoff>>,
+    phase: Option<Res<State<crate::race::RacePhase>>>,
+    mut layers: Query<&mut Visibility, With<RaceHudLayer>>,
+) {
+    let visibility = if hud_visible(race, grid, phase) {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    for mut layer in &mut layers {
+        layer.set_if_neq(visibility);
+    }
+}
+
 fn setup_hud(mut commands: Commands, mut arrows: ResMut<Assets<navigation::ArrowMaterial>>) {
-    commands.spawn((
-        Text::new(""),
-        CountdownHud,
-        RacePresentation,
-        TextFont::from_font_size(startup::glyphs::COUNTDOWN_SIZE),
-        TextColor(Color::srgb(1.0, 0.82, 0.2)),
-        TextLayout::justify(Justify::Center),
-        TextShadow {
-            offset: Vec2::splat(4.0),
-            color: Color::srgba(0.0, 0.0, 0.0, 0.8),
-        },
-        Node {
-            position_type: PositionType::Absolute,
-            top: percent(30),
-            width: percent(100),
-            ..default()
-        },
-    ));
-    hud::spawn(&mut commands);
-    network::spawn(&mut commands);
-    announcements::spawn(&mut commands);
-    pause::spawn(&mut commands);
-    navigation::spawn(&mut commands, &mut arrows);
-    power::spawn(&mut commands);
-    result::prepare(&mut commands);
+    commands
+        .spawn((
+            RaceHudLayer,
+            Visibility::Hidden,
+            bevy::picking::Pickable::IGNORE,
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
+                height: percent(100),
+                ..default()
+            },
+        ))
+        .with_children(|root| {
+            root.spawn((
+                Text::new(""),
+                CountdownHud,
+                TextFont::from_font_size(startup::glyphs::COUNTDOWN_SIZE),
+                startup::glyphs::HINTING,
+                TextColor(Color::srgb(1.0, 0.82, 0.2)),
+                TextLayout::justify(Justify::Center),
+                TextShadow {
+                    offset: Vec2::splat(4.0),
+                    color: Color::srgba(0.0, 0.0, 0.0, 0.8),
+                },
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: percent(30),
+                    width: percent(100),
+                    ..default()
+                },
+            ));
+            hud::spawn(root);
+            network::spawn(root);
+            announcements::spawn(root);
+            pause::spawn(root);
+            navigation::spawn(root, &mut arrows);
+            power::spawn(root);
+            result::prepare(root);
+        });
 }
 
 #[derive(Component)]

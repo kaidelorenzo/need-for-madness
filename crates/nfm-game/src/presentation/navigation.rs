@@ -70,12 +70,11 @@ pub(super) fn install(app: &mut App) {
     arrow::install(app);
 }
 
-pub(super) fn spawn(commands: &mut Commands, materials: &mut Assets<arrow::Material>) {
+pub(super) fn spawn(commands: &mut ChildSpawnerCommands, materials: &mut Assets<arrow::Material>) {
     let material = materials.add(arrow::Material::new(ROUTE_COLOR, 0.0));
     commands
         .spawn((
             AuxiliaryHud,
-            super::RacePresentation,
             Node {
                 position_type: PositionType::Absolute,
                 left: px(0),

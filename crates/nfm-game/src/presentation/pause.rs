@@ -1,5 +1,5 @@
 //! Pause backdrop and race information. Interactive buttons live in menu navigation.
-use super::{AuxiliaryHud, CameraSettings, RacePresentation};
+use super::{AuxiliaryHud, CameraSettings};
 use crate::{
     input::Prompts,
     race::{Mode, PausePage, Race, RaceUi},
@@ -15,12 +15,11 @@ enum Label {
     Controls,
     Hint,
 }
-pub(super) fn spawn(commands: &mut Commands) {
+pub(super) fn spawn(commands: &mut ChildSpawnerCommands) {
     commands
         .spawn((
             Root,
             AuxiliaryHud,
-            RacePresentation,
             Visibility::Hidden,
             GlobalZIndex(40),
             Node {

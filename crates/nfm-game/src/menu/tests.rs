@@ -2089,6 +2089,11 @@ fn return_to_menu(app: &mut App) {
 fn race_details_return_to_a_reusable_menu_and_home_escape_quits() {
     let mut app = app();
     wait(&mut app, ready);
+    let hud = app
+        .world_mut()
+        .query_filtered::<Entity, With<crate::presentation::RaceHudLayer>>()
+        .single(app.world())
+        .unwrap();
     start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
     let camera = app
@@ -2128,11 +2133,22 @@ fn race_details_return_to_a_reusable_menu_and_home_escape_quits() {
     );
     assert!(app.world().get_entity(camera).is_ok());
     assert!(app.world().get_entity(persistent).is_ok());
+    assert_eq!(
+        app.world().get::<Visibility>(hud),
+        Some(&Visibility::Hidden)
+    );
     assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
     wait(&mut app, ready);
     open_mode(&mut app);
     start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<crate::presentation::RaceHudLayer>>()
+            .single(app.world())
+            .unwrap(),
+        hud
+    );
     assert_eq!(
         app.world_mut()
             .query_filtered::<Entity, With<crate::presentation::RaceCamera>>()
@@ -4689,12 +4705,16 @@ fn race_loading_holds_the_reveal_and_countdown_until_the_renderer_is_ready() {
                 app.world().get::<Visibility>(root),
                 Some(&Visibility::Inherited)
             );
-            assert!(
-                app.world_mut()
-                    .query_filtered::<Entity, With<crate::presentation::CountdownHud>>()
-                    .iter(app.world())
-                    .next()
-                    .is_none()
+        }
+        let hud = app
+            .world_mut()
+            .query_filtered::<Entity, With<crate::presentation::RaceHudLayer>>()
+            .single(app.world())
+            .unwrap();
+        if from_menu {
+            assert_eq!(
+                app.world().get::<Visibility>(hud),
+                Some(&Visibility::Hidden)
             );
         }
         assert_eq!(
@@ -4737,6 +4757,16 @@ fn race_loading_holds_the_reveal_and_countdown_until_the_renderer_is_ready() {
             assert_eq!(
                 app.world().resource::<Race>().start_label().as_deref(),
                 Some("3")
+            );
+            app.update();
+            assert_eq!(
+                app.world().get::<Visibility>(hud),
+                Some(&Visibility::Inherited)
+            );
+            return_to_menu(&mut app);
+            assert_eq!(
+                app.world().get::<Visibility>(hud),
+                Some(&Visibility::Hidden)
             );
         }
     }

@@ -111,6 +111,13 @@ launches. The render world acknowledges the race view after its queued
 pipelines settle. The game then reveals the completed race with its HUD and
 starts the offline countdown. Online simulation keeps the room's timing while
 graphics finish locally. Loading failures offer a return to the menu.
+
+The fixed race HUD is created hidden at application startup. Race entry
+reveals that hierarchy, and returning to the menu hides it and resets
+the result and network notice state. Nameplates are created when the
+HUD first becomes visible for each race because they reference its car
+entities.
+
 Native Bevy buttons, directional navigation, text editors and controller/keyboard
 prompts feed shared menu actions. `menu::navigation::screens` owns screen contents
 and active-layer selection; `menu::navigation` owns widget construction, focus,
