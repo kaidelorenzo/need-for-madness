@@ -4678,6 +4678,53 @@ repeat recorded an 83.33 ms display gap. Its slow surface frame took
 zero pending pipelines. The captures do not attribute that surface
 delay to a particular compositor or driver operation.
 
+#### Static grid shot versus animated descent
+
+Twelve native release replays paired the animated descent with a cut
+directly to the grid camera. Both used the same executable, lineup
+and arrival animation, fog transition, 1.2-second launch gate, live
+HDR toggle and countdown. All completed eight seconds of driving at
+2880 × 1920, fixed 120 Hz, HDR and 4× MSAA. The static pose matched
+the handoff framing in all six runs. The first four pairs recorded
+futex waits and Wayland feedback. The last two recorded Wayland
+feedback without the futex tracer. GPU queries and the additional
+render schedule markers were disabled.
+
+| Descent CPU readiness | Animated p95 / max | Static p95 / max |
+| --- | ---: | ---: |
+| FIFO, fresh cache | 5.95 / 8.32 ms | 5.06 / 5.58 ms |
+| Mailbox, fresh cache | 5.94 / 7.37 ms | 5.62 / 6.94 ms |
+| FIFO, warm cache | 5.36 / 6.54 ms | 5.42 / 6.74 ms |
+| Mailbox, warm cache | 6.16 / 7.02 ms | 5.88 / 7.12 ms |
+| FIFO, fresh cache with feedback only | 5.45 / 19.91 ms | 5.74 / 6.55 ms |
+| Mailbox, fresh cache with feedback only | 6.04 / 6.72 ms | 5.87 / 6.85 ms |
+
+The table covers menu-render frames from Start Race to countdown.
+The static shot had a lower peak in three of six pairs. All 966
+static menu-render frames stayed under 8.33 ms, compared with 942
+of 943 animated frames. The 19.91 ms animated frame occurred near
+handoff and had 16.05 ms in graph submission, 1.76 ms in surface
+preparation and zero pending pipelines. There was no futex trace
+for that frame. Both replays in the pair maintained display gaps
+below 9 ms during the descent.
+
+The handoff still produced separate app-thread stalls. Before
+countdown, five animated and four static app frames went over
+budget across the paired runs. Preparing reached 24.43–24.66 ms in two static runs, with
+about 20.9 ms in Update. An animated run reached 27.05 ms in
+Preparing, with 23.38 ms in Update. A separate animated replay
+reached 18.81 ms of render readiness in Preparing, including a
+13.51 ms outer render scheduler wait. The concurrent app thread
+spent 12.69 ms waiting in its ECS scheduler and recorded 14.60 ms
+of PostUpdate. These overlapping waits do not identify the
+worker responsible.
+
+The static shot improved the worst observed menu-render frame
+and showed no consistent advantage in the matched peaks. It
+also left the race-entry app stalls intact, so the production
+camera animation was retained. Surface stalls occurred under
+both camera paths and were tracked separately.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
