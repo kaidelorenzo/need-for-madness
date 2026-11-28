@@ -71,6 +71,8 @@ pub(crate) enum StageMusic {
 pub(super) struct StageAsset {
     pub music: StageMusic,
     pub track: Track,
+    /// A reload can replace this asset while keeping the same handle.
+    pub revision: Arc<()>,
     #[dependency]
     pub objects: Vec<Handle<ObjectAsset>>,
 }
@@ -210,6 +212,7 @@ impl AssetLoader for StageLoader {
         Ok(StageAsset {
             music,
             track,
+            revision: Arc::new(()),
             objects,
         })
     }

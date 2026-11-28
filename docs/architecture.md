@@ -128,7 +128,10 @@ hierarchy; car changes replace only its car hierarchy. `spawn_world`, `spawn_car
 and the camera factory are shared with the race renderer. At launch the menu
 submits its loading panel before publishing the prepared track. The worker
 merges static preview meshes into larger spatial batches, which stay in use
-through the offline grid handoff. Track changes keep the
+through the offline grid handoff. Returning from a matching offline race
+keeps the same stage entities and assets for the preview. The menu
+clears race cars and finish indicators and recreates the preview car.
+A different stage or a reloaded asset gets its own geometry. Track changes keep the
 menu background opaque until the renderer acknowledges the new preview. The
 preview includes boundary artwork, decorative models and mountain backdrops
 throughout the camera move. Ground meshes continue their outer tiles beyond the

@@ -2147,6 +2147,15 @@ fn return_to_menu(app: &mut App) {
 fn race_details_return_to_a_reusable_menu_and_home_escape_quits() {
     let mut app = app();
     wait(&mut app, ready);
+    let preview = app.world().resource::<preview::Scene>();
+    let stage = preview.root;
+    let static_children: Vec<_> = app
+        .world()
+        .get::<Children>(stage)
+        .unwrap()
+        .iter()
+        .filter(|child| *child != preview.car)
+        .collect();
     let hud = app
         .world_mut()
         .query_filtered::<Entity, With<crate::presentation::RaceHudLayer>>()
@@ -2187,7 +2196,7 @@ fn race_details_return_to_a_reusable_menu_and_home_escape_quits() {
     assert!(
         race_entities
             .iter()
-            .all(|&e| app.world().get_entity(e).is_err())
+            .all(|&e| e == stage || app.world().get_entity(e).is_err())
     );
     assert!(app.world().get_entity(camera).is_ok());
     assert!(app.world().get_entity(persistent).is_ok());
@@ -2197,6 +2206,12 @@ fn race_details_return_to_a_reusable_menu_and_home_escape_quits() {
     );
     assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
     wait(&mut app, ready);
+    assert_eq!(app.world().resource::<preview::Scene>().root, stage);
+    assert!(static_children.iter().all(|&child| {
+        app.world()
+            .get::<ChildOf>(child)
+            .is_some_and(|parent| parent.parent() == stage)
+    }));
     open_mode(&mut app);
     start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
@@ -4727,10 +4742,53 @@ fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
                 app.world()
                     .contains_resource::<crate::presentation::GridHandoff>()
             );
+            let raced_cars = app
+                .world_mut()
+                .query_filtered::<Entity, With<crate::presentation::CarVisual>>()
+                .iter(app.world())
+                .collect::<Vec<_>>();
             return_to_menu(&mut app);
-            assert!(app.world().get_entity(root).is_err());
+            wait(&mut app, ready);
+            assert_eq!(app.world().resource::<preview::Scene>().root, root);
+            assert_eq!(
+                app.world().get::<Visibility>(root),
+                Some(&Visibility::Inherited)
+            );
+            for car in raced_cars {
+                assert!(app.world().get_entity(car).is_err());
+            }
+            assert!(!app.world().contains_resource::<RetainedStage>());
         }
     }
+}
+
+#[test]
+fn returning_to_a_reloaded_stage_rebuilds_the_preview() {
+    use crate::content::StageAsset;
+
+    let mut app = app();
+    wait(&mut app, ready);
+    let root = app.world().resource::<preview::Scene>().root;
+    let stage = app.world().resource::<Selection>().stage;
+    let path = app.world().resource::<library::Library>().stage_path(stage);
+    let asset = app
+        .world()
+        .resource::<AssetServer>()
+        .get_handle::<StageAsset>(path)
+        .unwrap();
+    start_race(&mut app);
+    wait(&mut app, World::contains_resource::<RetainedStage>);
+    app.world_mut()
+        .resource_mut::<Assets<StageAsset>>()
+        .get_mut(&asset)
+        .unwrap()
+        .revision = std::sync::Arc::new(());
+
+    return_to_menu(&mut app);
+    wait(&mut app, ready);
+    assert!(app.world().get_entity(root).is_err());
+    assert_ne!(app.world().resource::<preview::Scene>().root, root);
+    assert!(!app.world().contains_resource::<RetainedStage>());
 }
 
 #[test]

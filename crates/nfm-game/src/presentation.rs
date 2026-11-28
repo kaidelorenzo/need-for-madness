@@ -370,8 +370,7 @@ pub(super) fn spawn_world_with_geometry(
 ) -> Entity {
     let mut geometry = geometry.unwrap_or_else(|| TrackGeometry::prepare(track));
     let backdrop = geometry.backdrop.take().expect("prepared backdrop");
-    let sky = nfm_sim::scenery::snapped_color(track.sky, track.scenery.color_snap);
-    commands.insert_resource(ClearColor(Color::srgb_u8(sky[0], sky[1], sky[2])));
+    set_stage_sky(commands, track);
     commands
         .spawn((
             StageVisual,
@@ -413,6 +412,11 @@ pub(super) fn spawn_world_with_geometry(
             ));
         })
         .id()
+}
+
+pub(super) fn set_stage_sky(commands: &mut Commands, track: &Track) {
+    let sky = nfm_sim::scenery::snapped_color(track.sky, track.scenery.color_snap);
+    commands.insert_resource(ClearColor(Color::srgb_u8(sky[0], sky[1], sky[2])));
 }
 
 fn initialize_camera(mut commands: Commands, rendering: Res<RenderingSettings>) {
@@ -1107,11 +1111,29 @@ fn ground_material(color: [u8; 3]) -> StandardMaterial {
 fn cleanup(
     mut commands: Commands,
     roots: Query<Entity, (With<RacePresentation>, Without<ChildOf>)>,
+    stage_cars: Query<(Entity, &ChildOf), With<CarVisual>>,
+    mut finish_overlays: Query<&mut Visibility, With<FinishOverlay>>,
+    retained: Option<Res<crate::menu::RetainedStage>>,
     mut camera: ResMut<CameraSettings>,
     mut navigation: ResMut<NavigationSettings>,
 ) {
     for entity in &roots {
-        commands.entity(entity).despawn();
+        if retained
+            .as_ref()
+            .is_some_and(|retained| retained.root == entity)
+        {
+            commands.entity(entity).insert(Visibility::Hidden);
+            for (car, parent) in &stage_cars {
+                if parent.parent() == entity {
+                    commands.entity(car).despawn();
+                }
+            }
+            for mut overlay in &mut finish_overlays {
+                overlay.set_if_neq(Visibility::Hidden);
+            }
+        } else {
+            commands.entity(entity).despawn();
+        }
     }
     *camera = CameraSettings::new(camera.view);
     navigation.reset();

@@ -17,6 +17,7 @@ mod paint;
 mod text_entry;
 pub(crate) use network::{PreparedLobby, Session as LobbySession};
 mod preview;
+pub(crate) use preview::RetainedStage;
 mod preview_boot;
 pub(crate) mod rejoin;
 pub(crate) mod settings;
@@ -345,8 +346,12 @@ impl Action {
 fn cleanup(
     mut commands: Commands,
     preview: Option<Res<preview::Scene>>,
+    retained: Option<Res<RetainedStage>>,
     launch: Res<crate::race::RacePlugin>,
 ) {
+    if let Some(retained) = retained {
+        retained.discard(&mut commands);
+    }
     if let Some(preview) = preview {
         if let Some(grid) = preview.grid
             && matches!(launch.launch, nfm_config::LaunchMode::Offline { .. })

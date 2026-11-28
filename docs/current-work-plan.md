@@ -5847,6 +5847,37 @@ met the visible-frame requirement. The next distinct changes to test
 are retaining the rest of the static stage and reusing prepared pause
 UI across visibility changes.
 
+#### Reusing the entire stage on offline race return
+
+A matching offline grid carries the whole stage through the race. The
+menu removes the race cars, resets finish indicators, restores the
+preview camera and sky, and instantiates the menu car. Reuse requires
+the original loaded stage revision. Selecting a different stage or
+reloading the same asset takes the normal build path.
+
+Four matched release pairs covered launch, pause, return and relaunch
+on Stage 1 at 2880×1920, 100% scale, HDR, 4× MSAA and fixed 120 Hz
+with fullscreen Mailbox. Each side had two fresh-cache and two
+seeded-cache runs. Two pairs ran without GPU queries. The discard
+control differed only in whether the stage survived the return.
+
+| From Return through 250 ms after preview ready | Discard stage | Reuse stage |
+| --- | ---: | ---: |
+| Return request to preview ready | 156–230 ms | 30–33 ms |
+| CPU render readiness over 8.33 ms | 3 / 241 | 0 / 149 |
+| Peak CPU render readiness | 14.38 ms | 6.32 ms |
+| GPU duration over 8.33 ms after preview ready | 0 / 50 | 0 / 50 |
+| Peak GPU duration in that sample | 7.34 ms | 6.39 ms |
+
+Three discard runs logged the 63-mesh upload. The fourth logged a
+10.89 ms readiness frame with zero extracted assets and 8.70 ms in
+graph submission. The reuse runs reclaimed the original stage and had
+no render-readiness samples at the 7 ms threshold for mesh-upload
+logging. One warm reuse run still had an 8.53 ms app frame, including
+2.14 ms in the state transition and 3.68 ms in PostUpdate. Wayland
+intervals above 12 ms occurred seven times on the control and once on
+reuse, over windows of different lengths.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,

@@ -22,6 +22,7 @@ use nfm_sim::{
     race::{CarSnapshot, PlayerId, Track},
     roster::PlayerCount,
 };
+use std::sync::Arc;
 
 #[derive(Resource)]
 pub(super) struct PreloadedCars(Vec<Handle<CarAsset>>);
@@ -74,14 +75,23 @@ impl Building {
 
 struct Prepared {
     track: Track,
-    car: std::sync::Arc<nfm_sim::car::CarDefinition>,
+    revision: Arc<()>,
+    car: Arc<nfm_sim::car::CarDefinition>,
     snapshot: nfm_sim::race::CarSnapshot,
-    geometry: Option<presentation::TrackGeometry>,
+    geometry: StageGeometry,
 }
+
+enum StageGeometry {
+    Installed,
+    Retained(Entity),
+    New(Box<presentation::TrackGeometry>),
+}
+
 fn prepare(
     selection: Selection,
     track: Track,
-    car: std::sync::Arc<nfm_sim::car::CarDefinition>,
+    revision: Arc<()>,
+    car: Arc<nfm_sim::car::CarDefinition>,
 ) -> Result<Prepared, String> {
     let options = nfm_content::RaceOptions {
         stage: (selection.stage + 1).to_string(),
@@ -98,9 +108,12 @@ fn prepare(
         PlayerCount::default(),
     );
     let track = definition.track().clone();
-    let geometry = Some(presentation::TrackGeometry::prepare_preview(&track));
+    let geometry = StageGeometry::New(Box::new(presentation::TrackGeometry::prepare_preview(
+        &track,
+    )));
     Ok(Prepared {
         track,
+        revision,
         car,
         snapshot,
         geometry,
@@ -111,6 +124,7 @@ pub(super) struct Scene {
     pub(super) selection: Selection,
     pub(super) original_paint: nfm_sim::definition::CarPaint,
     stage_asset: Handle<StageAsset>,
+    stage_revision: Arc<()>,
     pub(super) root: Entity,
     pub(super) car: Entity,
     pub(super) camera: Entity,
@@ -120,9 +134,26 @@ pub(super) struct Scene {
     other_cars: Vec<Entity>,
     roster: Option<Vec<(u64, nfm_sim::player::PlayerSelection)>>,
 }
+
+/// The offline race uses this preview's stage until the menu reclaims or discards it.
+#[derive(Resource)]
+pub(crate) struct RetainedStage {
+    pub(crate) root: Entity,
+    asset: Handle<StageAsset>,
+    revision: Arc<()>,
+}
+
+impl RetainedStage {
+    pub(super) fn discard(&self, commands: &mut Commands) {
+        commands.entity(self.root).despawn();
+        commands.remove_resource::<Self>();
+    }
+}
+
 #[derive(SystemParam)]
 pub(super) struct RequestContext<'w, 's> {
     graphics: Option<Res<'w, presentation::PreviewGraphics>>,
+    retained: Option<Res<'w, RetainedStage>>,
     library: Res<'w, super::library::Library>,
     browser: Res<'w, super::browse::Browser>,
     campaigns: Res<'w, super::campaign::Campaigns>,
@@ -154,12 +185,16 @@ pub(super) fn request(
         page,
         mut previous,
         graphics,
+        retained,
     } = context;
     let (track, car) = browser.groups();
     let key = (*page, track, car);
     let changed = *previous != Some(key);
     *previous = Some(key);
     if browser.empty(*page, &library, &campaigns, network.choice) {
+        if let Some(retained) = retained {
+            retained.discard(&mut commands);
+        }
         if let Some(scene) = &scene {
             commands.entity(scene.root).insert(Visibility::Hidden);
         }
@@ -208,15 +243,21 @@ pub(super) fn request(
     if pending.is_some_and(|pending| pending.selection == *selection) {
         return;
     }
+    let stage = scene
+        .as_ref()
+        .filter(|scene| scene.selection.stage == selection.stage)
+        .map_or_else(
+            || server.load(library.stage_path(selection.stage)),
+            |scene| scene.stage_asset.clone(),
+        );
+    if let Some(retained) = retained
+        && retained.asset != stage
+    {
+        retained.discard(&mut commands);
+    }
     commands.insert_resource(Pending {
         selection: *selection,
-        stage: scene
-            .as_ref()
-            .filter(|scene| scene.selection.stage == selection.stage)
-            .map_or_else(
-                || server.load(library.stage_path(selection.stage)),
-                |scene| scene.stage_asset.clone(),
-            ),
+        stage,
         car: server.load(library.car_path(selection.car)),
     });
     *status = PreviewStatus::Loading;
@@ -238,6 +279,7 @@ pub(super) struct LoadWork<'w> {
     pending: Option<Res<'w, Pending>>,
     building: Option<ResMut<'w, Building>>,
     existing: Option<Res<'w, Scene>>,
+    retained: Option<Res<'w, RetainedStage>>,
     wait_for_renderer: Option<Res<'w, presentation::WaitForPreviewRenderer>>,
     graphics: Option<Res<'w, presentation::PreviewGraphics>>,
 }
@@ -254,40 +296,65 @@ pub(super) fn load(
         pending,
         building,
         existing,
+        retained,
         wait_for_renderer,
         graphics,
     } = work;
     let Some(pending) = pending else {
         return;
     };
-    if let Some(stage) = assets.0.get(&pending.stage) {
+    let stage = assets.0.get(&pending.stage);
+    let car = assets.1.get(&pending.car);
+    if let Some(stage) = stage {
         commands.insert_resource(crate::audio::StageSong(stage.music.clone()));
-    }
-    // Cars are preloaded on menu entry. A same-stage selection needs only a
-    // fresh grid pose and the regular renderer spawn, never a track worker.
-    if existing
-        .as_ref()
-        .is_some_and(|scene| scene.selection.stage == pending.selection.stage)
-        && let (Some(stage), Some(car)) = (assets.0.get(&pending.stage), assets.1.get(&pending.car))
-    {
-        let snapshot =
-            CarSnapshot::on_grid(&stage.track, &car.0, PlayerId(0), PlayerCount::default());
-        let root = install(
-            &mut commands,
-            &mut render,
-            existing.as_deref(),
-            pending.selection,
-            pending.stage.clone(),
-            Prepared {
-                track: stage.track.clone(),
-                car: car.0.clone(),
-                snapshot,
-                geometry: None,
-            },
-        );
-        commands.remove_resource::<Building>();
-        finish_install(&mut commands, &mut status, graphics.is_some(), root);
-        return;
+        let installed = existing.as_ref().is_some_and(|scene| {
+            scene.stage_asset == pending.stage
+                && Arc::ptr_eq(&scene.stage_revision, &stage.revision)
+        });
+        let retained_root = retained.and_then(|retained| {
+            if retained.asset == pending.stage && Arc::ptr_eq(&retained.revision, &stage.revision) {
+                Some(retained.root)
+            } else {
+                retained.discard(&mut commands);
+                None
+            }
+        });
+        // A prepared stage only needs a fresh car and grid pose.
+        if let Some(car) = car
+            && (installed || retained_root.is_some())
+        {
+            let geometry = retained_root.map_or(StageGeometry::Installed, StageGeometry::Retained);
+            let root = install(
+                &mut commands,
+                &mut render,
+                existing.as_deref(),
+                pending.selection,
+                pending.stage.clone(),
+                Prepared {
+                    track: stage.track.clone(),
+                    revision: stage.revision.clone(),
+                    car: car.0.clone(),
+                    snapshot: CarSnapshot::on_grid(
+                        &stage.track,
+                        &car.0,
+                        PlayerId(0),
+                        PlayerCount::default(),
+                    ),
+                    geometry,
+                },
+            );
+            commands.remove_resource::<Building>();
+            if retained_root.is_some() {
+                commands.remove_resource::<RetainedStage>();
+            }
+            let wait = if installed {
+                graphics.is_some()
+            } else {
+                wait_for_renderer.is_some()
+            };
+            finish_install(&mut commands, &mut status, wait, root);
+            return;
+        }
     }
     let Some(mut building) = building else {
         for id in [pending.stage.id().untyped(), pending.car.id().untyped()] {
@@ -300,16 +367,17 @@ pub(super) fn load(
                 return;
             }
         }
-        let (Some(stage), Some(car)) = (assets.0.get(&pending.stage), assets.1.get(&pending.car))
-        else {
+        let (Some(stage), Some(car)) = (stage, car) else {
             return;
         };
         let selection = pending.selection;
         let track = stage.track.clone();
+        let revision = stage.revision.clone();
         let car = car.0.clone();
         commands.insert_resource(Building {
             selection,
-            task: AsyncComputeTaskPool::get().spawn(async move { prepare(selection, track, car) }),
+            task: AsyncComputeTaskPool::get()
+                .spawn(async move { prepare(selection, track, revision, car) }),
         });
         return;
     };
@@ -338,6 +406,9 @@ pub(super) fn load(
             return;
         }
     };
+    if stage.is_none_or(|stage| !Arc::ptr_eq(&prepared.revision, &stage.revision)) {
+        return;
+    }
     let root = install(
         &mut commands,
         &mut render,
@@ -413,21 +484,28 @@ fn install(
     let camera = **camera;
     let Prepared {
         track,
+        revision,
         car,
         snapshot,
         geometry,
     } = prepared;
     let track = &track;
     let snapshot = &snapshot;
-    let reuse_track = existing.is_some_and(|scene| scene.selection.stage == selection.stage);
-    let root =
-        if let Some(scene) = existing.filter(|scene| scene.selection.stage == selection.stage) {
+    let reuse_track = matches!(geometry, StageGeometry::Installed);
+    let root = match geometry {
+        StageGeometry::Installed => {
+            let scene = existing.expect("car changes reuse an installed track");
             commands.entity(scene.car).despawn();
             for &entity in &scene.other_cars {
                 commands.entity(entity).despawn();
             }
             scene.root
-        } else {
+        }
+        StageGeometry::Retained(root) => {
+            presentation::set_stage_sky(commands, track);
+            root
+        }
+        StageGeometry::New(geometry) => {
             if let Some(scene) = existing {
                 commands.entity(scene.root).despawn();
             }
@@ -439,9 +517,10 @@ fn install(
                 stage_materials,
                 backdrop_materials,
                 track,
-                geometry,
+                Some(*geometry),
             )
-        };
+        }
+    };
     if !reuse_track {
         presentation::configure_camera(commands, camera, track);
         // The same camera survives track changes and the transition into the race.
@@ -480,6 +559,7 @@ fn install(
         selection,
         original_paint,
         stage_asset,
+        stage_revision: revision,
         root,
         camera,
         car: car_entity,
@@ -601,7 +681,7 @@ fn network_grid(
     library: &super::library::Library,
     cars: &Assets<CarAsset>,
     server: &AssetServer,
-) -> GridPreparation<std::sync::Arc<nfm_sim::definition::RaceDefinition>> {
+) -> GridPreparation<Arc<nfm_sim::definition::RaceDefinition>> {
     let handles = plan
         .0
         .cars
@@ -709,6 +789,12 @@ pub(super) fn handoff(
         if grid.is_none_or(|grid| grid.0 != race.definition.fingerprint()) {
             commands.entity(scene.root).despawn();
             commands.remove_resource::<presentation::GridHandoff>();
+        } else {
+            commands.insert_resource(RetainedStage {
+                root: scene.root,
+                asset: scene.stage_asset.clone(),
+                revision: scene.stage_revision.clone(),
+            });
         }
         commands.entity(scene.camera).remove::<PreviewCamera>();
         commands.remove_resource::<Scene>();
