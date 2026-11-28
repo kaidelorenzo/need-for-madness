@@ -576,6 +576,8 @@ On Linux, set both `NFM_EXPERIMENT_HDR_HANDOFF=1` and
 shows the selected mode immediately. Back applies the final choice and
 keeps the cover visible until the new view is ready. While replacement targets
 allocate on demand, a shader draws the spinner directly to the window.
+Queued asset uploads and 3D light preparation resume when normal rendering
+returns.
 This experiment asks wgpu to use smaller Vulkan memory blocks to reduce
 render-thread waits during background allocation.
 The Settings page controls fullscreen on the current monitor and saves the

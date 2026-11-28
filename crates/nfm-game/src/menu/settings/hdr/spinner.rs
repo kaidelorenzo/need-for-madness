@@ -1,10 +1,13 @@
 //! Draws the HDR loading indicator straight to the window while targets allocate.
 use super::{ColorTargets, Transition, cover};
 use bevy::{
+    ecs::schedule::ScheduleCleanupPolicy,
+    pbr::prepare_lights,
     prelude::*,
     render::{
         GpuResourceAppExt, Render, RenderApp, RenderSystems,
-        camera::ExtractedCamera,
+        camera::{ExtractedCamera, sort_cameras},
+        render_asset::RenderAssetBytesPerFrameLimiter,
         render_resource::{
             CachedRenderPipelineId, ColorTargetState, ColorWrites, CommandEncoderDescriptor,
             FragmentState, LoadOp, Operations, PipelineCache, RenderPassColorAttachment,
@@ -45,7 +48,28 @@ pub(super) fn install(app: &mut App) {
             include_str!("spinner.wgsl"),
             "hdr_spinner.wgsl",
         ));
-    app.sub_app_mut(RenderApp)
+    let render = app.sub_app_mut(RenderApp);
+    // Preserve Bevy's light preparation order and skip its staging work while
+    // the spinner draws directly to the window.
+    render
+        .world_mut()
+        .schedule_scope(Render, |world, schedule| {
+            let removed = schedule
+                .remove_systems_in_set(
+                    prepare_lights,
+                    world,
+                    ScheduleCleanupPolicy::RemoveSystemsOnly,
+                )
+                .expect("Bevy PBR light preparation");
+            assert_eq!(removed, 1);
+            schedule.add_systems(
+                prepare_lights
+                    .in_set(RenderSystems::CreateViews)
+                    .after(sort_cameras)
+                    .run_if(scene_frame),
+            );
+        });
+    render
         .insert_resource(SpinnerShader(shader))
         .init_gpu_resource::<Spinner>()
         // Asset ingestion and cleanup must still consume this frame's extraction.
@@ -59,14 +83,15 @@ pub(super) fn install(app: &mut App) {
                 RenderSystems::Prepare,
                 RenderSystems::Render,
             )
-                .run_if(|spinner: Res<Spinner>| !spinner.active),
+                .run_if(scene_frame),
         )
         .add_systems(
             Render,
             (
                 select
-                    .after(RenderSystems::Specialize)
-                    .before(RenderSystems::PrepareViews),
+                    .after(RenderSystems::ExtractCommands)
+                    .before(RenderSystems::PrepareAssets)
+                    .before(RenderSystems::CreateViews),
                 queue_pipeline
                     .after(prepare_windows)
                     .in_set(RenderSystems::PrepareViews),
@@ -81,6 +106,10 @@ pub(super) fn install(app: &mut App) {
         );
 }
 
+fn scene_frame(spinner: Res<Spinner>) -> bool {
+    !spinner.active
+}
+
 fn select(
     transition: Option<Res<Transition>>,
     targets: Res<ColorTargets>,
@@ -88,6 +117,7 @@ fn select(
     windows: Query<&ExtractedWindow>,
     cameras: Query<&ExtractedCamera>,
     mut spinner: ResMut<Spinner>,
+    mut budget: ResMut<RenderAssetBytesPerFrameLimiter>,
 ) {
     spinner.active = targets.task.is_some()
         && transition.is_some_and(|transition| {
@@ -105,6 +135,11 @@ fn select(
             })
         })
         && cameras.iter().any(|camera| camera.order == cover::ORDER);
+    // Bevy queues sized assets for retry and restores the configured budget
+    // on the next extraction. Asset ingestion still processes removals.
+    if spinner.active {
+        budget.max_bytes = Some(0);
+    }
 }
 
 fn queue_pipeline(
