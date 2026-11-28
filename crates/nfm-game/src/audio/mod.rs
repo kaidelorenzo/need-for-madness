@@ -81,6 +81,8 @@ struct Soundtrack {
     stage_override: Option<u8>,
     prepared: Option<(Track, Handle<TrackerAudio>)>,
     menu_tracks: [MenuTrack; 3],
+    // Keep the configured menu themes decoded across races. Releasing the
+    // buffers at handoff can stall the app thread while its heap grows.
     menu_handles: Vec<(MenuTrack, Handle<TrackerAudio>)>,
 }
 /// Local screen context, independent of preview loading and race simulation.
@@ -229,9 +231,6 @@ fn start(
                     .push((track, server.load(Track::Menu(track).path())));
             }
         }
-    } else {
-        // Menu PCM is no longer needed once the race launch leaves the menu.
-        music.menu_handles.clear();
     }
     let menu_track = menu
         .as_ref()
@@ -836,10 +835,20 @@ mod tests {
     }
 
     #[test]
-    fn starting_from_menu_switches_to_preloaded_track_before_race_exists() {
+    fn race_handoff_keeps_menu_themes_and_uses_the_preloaded_stage_track() {
         use std::time::{Duration, Instant};
         let mut app = menu_music_app();
         let deadline = Instant::now() + Duration::from_secs(30);
+        let cached = |app: &App| {
+            app.world()
+                .resource::<Soundtrack>()
+                .menu_handles
+                .iter()
+                .map(|(track, handle)| (*track, handle.id()))
+                .collect::<Vec<_>>()
+        };
+        let menu_themes = cached(&app);
+        assert_eq!(menu_themes.len(), 3);
         let menu = app
             .world_mut()
             .query_filtered::<Entity, With<MusicPlayer>>()
@@ -892,10 +901,7 @@ mod tests {
             .resource_mut::<NextState<RacePhase>>()
             .set(RacePhase::Loading);
         app.update();
-        assert_eq!(
-            app.world().resource::<Soundtrack>().menu_handles,
-            Vec::new()
-        );
+        assert_eq!(cached(&app), menu_themes);
         assert!(app.world().get_entity(track_player).is_ok());
         let definition = std::sync::Arc::new(nfm_sim::definition::RaceDefinition::practice(
             nfm_sim::roster::PlayerCount::default(),
@@ -934,5 +940,24 @@ mod tests {
             app.world().resource::<Soundtrack>().track,
             Some(Track::Stage(2))
         );
+
+        app.world_mut().remove_resource::<Race>();
+        app.world_mut().remove_resource::<RaceSettings>();
+        app.world_mut()
+            .resource_mut::<NextState<RacePhase>>()
+            .set(RacePhase::Menu);
+        app.update();
+        let soundtrack = app.world().resource::<Soundtrack>();
+        assert_eq!(soundtrack.track, Some(Track::Menu(MenuTrack::Interface)));
+        assert_eq!(
+            soundtrack.handle.as_ref().map(Handle::id),
+            Some(menu_themes[0].1)
+        );
+        assert!(
+            soundtrack.started,
+            "return starts the cached song immediately"
+        );
+        assert!(app.world().get_entity(track_player).is_err());
+        assert_eq!(cached(&app), menu_themes);
     }
 }

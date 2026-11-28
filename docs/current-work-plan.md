@@ -4785,6 +4785,46 @@ measure kernel lock ownership. Keeping the three decoded
 tracks through race entry would retain about 83 MiB in this
 workload and still needs an isolated comparison.
 
+#### Keeping the decoded menu themes through race entry
+
+The soundtrack keeps strong handles for the distinct configured menu
+themes after leaving the menu. This keeps the three decoded buffers
+available for an immediate return to browsing. Race music continues
+to use the separately prepared stage track. The cache is bounded by
+the three configured menu themes.
+
+An instrumented release binary compared the old release-at-handoff
+behavior with the retained cache at native 2880 × 1920, fixed 120 Hz,
+HDR and 4× MSAA. Both arms used the live Settings switch, countdown
+and eight seconds of driving with fullscreen Mailbox requested. The
+replays used separate warm and fresh shader caches. The additional
+audio-free and syscall probes ran in the first two pairs. The remaining
+pairs used presentation feedback alone. The game was configured for
+silent audio, which still exercises the normal decoded-track cache.
+
+| Capture | Previous Preparing app / Update | Retained Preparing app / Update |
+| --- | ---: | ---: |
+| Fresh, allocation and syscall trace | 5.55 / 1.09 ms | 4.75 / 0.98 ms |
+| Warm, allocation and syscall trace | 22.58 / 19.87 ms | 4.65 / 0.93 ms |
+| Fresh, presentation feedback only | 5.31 / 1.01 ms | 4.99 / 0.87 ms |
+| Warm, presentation feedback only | 24.46 / 20.96 ms | 5.02 / 1.05 ms |
+
+In each traced control, three large frees on the I/O pool reclaimed
+82.84 MiB during the handoff. In the warm control the app was sampled
+19 consecutive times in the same heap-growth syscall while those frees
+were in flight. The retained runs recorded zero large I/O-pool frees
+and zero heap-growth samples in the corresponding trace window.
+All four retained runs met the 8.33 ms app-schedule budget in Preparing.
+Three app frames in other phases still exceeded the budget between
+Start Race and 250 ms after the countdown marker.
+
+To estimate the incremental resident-memory cost, take the median RSS
+during driving minus the median before Start Race for each replay, then
+compare those changes within the pair. This put the retained memory at
+about 82–85 MiB across the four pairs. The audio lifecycle regression
+checks the same cached handle IDs through launch, countdown and return
+to the menu, with the preloaded stage track continuing into the race.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
