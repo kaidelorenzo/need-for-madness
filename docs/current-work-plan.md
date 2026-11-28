@@ -5109,6 +5109,53 @@ comparison can isolate preparation work across superseded requests.
 Initial longer scripts reached a race-only harness assertion in
 Settings and were excluded.
 
+#### Coalescing HDR choices before target preparation
+
+A disposable release build compared the current opt-in 2D handoff
+with two ways to submit its HDR request. One waits for 150 ms without
+an HDR input, with Back submitting immediately. The other submits only
+on Back. The displayed preference and preference save still receive each
+input. Both variants keep the existing protection for an in-flight
+handoff and check that the final preference and camera agree. The
+prototype logs allocation starts separately from installed targets.
+
+The replays used native 2880 × 1920, 100% scale, fixed 120 Hz and
+4× MSAA. The ordered driver issued each toggle after Settings input
+and checked that the next update consumed it exactly once. An initial
+unordered driver could deliver two activations to the same UI dispatch,
+which correctly deduplicates presses for the same button. Those runs
+were excluded.
+
+| Burst and requested final mode | Current allocations / late CPU render frames | 150 ms quiet period | Apply on Back |
+| --- | ---: | ---: | ---: |
+| 20 toggles, SDR restored, fresh cache | 10 / 10 | 0 / 0 | 0 / 0 |
+| 21 toggles, HDR applied, warm cache | 11 / 11 | 1 / 1 | 1 / 1 |
+
+The 20-toggle prototypes closed 1.82–2.03 ms after Back, compared with
+17.57 ms in the control. The 21-toggle prototypes closed 324–356 ms
+after Back, compared with 374 ms in the control. Each deferred HDR
+switch still had a late render frame, at 11.85 and 12.54 ms. A cold
+single toggle reached 12.19 ms in the control and 11.95 ms with the
+quiet-period policy. Deferring a request removes repeated work while
+editing, and the first necessary HDR allocation can still overlap an
+over-budget render frame.
+
+A 200 ms pause halfway through a FIFO burst separated the policies.
+When the player returned to SDR, the quiet-period policy installed
+HDR during the pause and installed SDR after Back. Settings closed
+68.43 ms after Back, and the edit interval included a 12.55 ms CPU
+render frame. Applying on Back started zero allocations, met both
+CPU budgets and closed after 8.09 ms. When the final choice was HDR,
+both policies prepared it once, and close took 310–325 ms.
+
+With a 350 ms pause before Back in the warm Mailbox HDR case, the
+quiet-period policy installed its targets about 178 ms before Back.
+The destination scene still took about 358 ms after Back to render.
+Close took 359 ms with early preparation and 354 ms with apply on
+Back. Across these samples, applying on Back avoids preparing choices
+the player reverses after a pause. The destination scene handoff and
+contention during the one necessary allocation remain separate work.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
