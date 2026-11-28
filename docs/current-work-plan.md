@@ -4893,6 +4893,43 @@ frame during countdown with 6.49 ms in PostUpdate. No other app or
 CPU render frame exceeded 8.33 ms in the measured launch windows.
 Three separately measured surface spans exceeded the budget.
 
+#### Countdown PostUpdate and pending pipelines during descent
+
+Eight native release replays used the integrated offline grid
+preload, retained soundtrack, live HDR switch and countdown at
+2880 × 1920, fixed 120 Hz, HDR and 4× MSAA. Seven used a fresh
+shader cache and one was warm. All used presentation feedback.
+Follow-up runs also sampled the app and render threads or timed
+futex waits. The final two recorded which HUD text was prepared.
+
+The earlier 8.76 ms countdown frame did not recur. In all eight
+runs the most expensive app frame in the first 250 ms after the
+countdown marker was the frame after the first cue update. The
+frame-start timing records it as the first Racing frame. It took
+7.12–7.87 ms, including 3.83–5.71 ms in PostUpdate and 1.82–3.13 ms
+in the final text bracket. One of the captures had only 0.24 ms
+of app CPU time between samples in that approximate PostUpdate
+window. All six futex traces recorded a wait in Bevy's
+multithreaded ECS executor overlapping the window by 1.77–3.07 ms.
+The wait stacks identify the scheduler and leave the exact worker
+and its cost open.
+
+Both HUD traces showed the navigation caption being prepared with
+the rest of the HUD on the cue frame, then being prepared again by
+itself with the same text on the next frame. It includes the local
+input icon. The navigation caption writer and the input font
+fallback system both run before UI preparation. They have no
+ordering edge between them, so installing the fallback after the
+first caption update is a candidate explanation. The traces did
+not record the font change itself.
+
+During descent, all 60 frames with a pending pipeline met the
+8.33 ms CPU render budget. The one late descent frame took 8.44 ms
+in the warm replay and had zero pending pipelines. The earlier
+9.06 ms descent frame with a pending pipeline did not recur.
+Surface preparation and presentation timing were excluded from
+these CPU render counts.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
