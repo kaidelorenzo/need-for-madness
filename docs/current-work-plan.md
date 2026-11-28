@@ -5577,6 +5577,52 @@ the batch inline reduced typical app PostUpdate time and increased
 render latency. The parallel finish path remains in
 the game.
 
+#### Native HDR menu and race baseline
+
+Release replays used the committed game, native 2880 × 1920, 100%
+scale, fixed 120 Hz, fullscreen Mailbox, HDR active at launch and
+4× MSAA. The driver followed the same Freeplay menu route with six
+AI cars and ordinary race seeds. Audio was muted. Eight lightweight
+CPU and presentation runs covered launch, countdown, two seconds of
+driving, pause, menu return, relaunch and another three seconds of
+driving. Four GPU timestamp runs used that route. Two additional
+GPU runs held the accelerator for eight seconds in one race.
+Each group included fresh and seeded shader caches.
+
+| Stage | App overruns in eight lightweight runs | Render readiness overruns in eight lightweight runs | GPU overruns in six timestamp runs |
+| --- | ---: | ---: | ---: |
+| First two seconds of the ready menu | 59, peak 12.28 ms | 254, peak 20.23 ms | 279 / 997 |
+| Race launch and relaunch | 1, 10.04 ms | 1, 17.78 ms | 0 / 1,058 |
+| Countdown | 1, 10.00 ms | 7, peak 17.56 ms | 10 / 3,111 |
+| Driving | 1, 14.44 ms | 4, peak 14.33 ms | 9 / 3,901 |
+| Opening pause | 6, peak 10.81 ms | 0 | — |
+| Menu after return | 1, 8.83 ms | 11, peak 15.73 ms | 0 / 211 |
+
+The first visible frame took 300–386 ms in seven lightweight runs
+and 773 ms in one cold run. The ready-menu marker followed at
+1.15–1.42 seconds. The readiness estimates exclude swapchain
+acquisition. Acquisition during driving reached 60.94 ms in the
+lightweight runs. These waits and presentation gaps were counted
+separately from app, render, and GPU work. GPU timestamps arrived
+asynchronously, so the GPU counts omit samples near phase boundaries.
+
+The ready menu was the most repeatable hotspot. Among GPU samples
+bracketed by stable memory-clock readings, 187 of 212 samples at
+1600 MHz exceeded 8.33 ms, compared with zero of 564 at 2800 MHz.
+The same comparison in the lightweight CPU runs found 149 of 517
+late render-readiness samples at 1600 MHz and zero of 588 at
+2800 MHz. The clock readings were observational, with other startup
+activity sharing the same window.
+
+Pause opening had late app frames in six of eight lightweight runs.
+The 10.81 ms frame included 8.36 ms of PostUpdate and 5.15 ms in the
+final UI text span. The 14.44 ms driving app outlier included 9.33 ms
+in that same text span. These are wall times and can include scheduler
+waits. Two further native replays captured 3.62–3.78 ms parked in
+Bevy's render scheduler in their slowest early menu frames. A
+12.64 ms return frame spent 7.54 ms in that scheduler. Those stacks
+locate waits without identifying which render system delayed them.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
