@@ -4595,6 +4595,34 @@ increased work in the frames preceding the countdown in both
 runs. The overlay and normal label scheduling were restored
 after the experiment.
 
+#### Updating the restart footer only when results are visible
+
+The UI trace found that the first countdown frame populated the
+standings footer with the restart binding and caption even though
+the results panel was hidden. Bevy's text system prepared the
+changed label. The countdown and race counter glyphs were already
+cached. A trial warming an 18 px atlas with a different hinting
+setting left the countdown text cost in place.
+
+The footer now formats its restart prompt only when standings
+are visible. An instrumented release binary compared that guard
+with the existing behavior at native 2880 × 1920, fixed 120 Hz,
+HDR and 4× MSAA. All replays kept the full race HUD and completed
+the live HDR switch, countdown and eight seconds of driving.
+
+| First countdown frame | Original | Footer updated with results |
+| --- | ---: | ---: |
+| App schedule range | 8.93–10.51 ms | 4.97–8.17 ms |
+| Final text span range | 1.67–4.32 ms | 0.26–0.92 ms |
+| App schedule over 8.33 ms | 5 of 5 | 0 of 4 |
+
+The ranges include warm and fresh shader-cache runs and exclude
+the additional atlas prototype. The slowest changed run left
+0.16 ms of app schedule
+headroom on the tested frame. Earlier camera-descent render
+overruns remained in both groups. The timed route ended before
+race results, so it did not measure first display of the footer.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,

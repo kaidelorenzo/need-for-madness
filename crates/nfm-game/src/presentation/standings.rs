@@ -114,6 +114,18 @@ pub(super) fn update(
         }
     }
     for (mut node, mut text) in &mut footers {
+        let display = if standings.is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+        if display == Display::None {
+            // Bevy still prepares changed text on hidden UI nodes.
+            continue;
+        }
         let action = if matches!(race.mode, crate::race::Mode::Offline(_)) {
             "Restart race"
         } else {
@@ -123,21 +135,45 @@ pub(super) fn update(
             "{} | {action}",
             prompts.action(crate::input::PromptAction::Restart)
         )));
-        node.display = if standings.is_some() {
-            Display::Flex
-        } else {
-            Display::None
-        };
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
     use nfm_sim::{
         race::{PlayerId, Simulation, Track, Victory},
         roster::PlayerCount,
     };
+
+    #[test]
+    fn hidden_footer_does_not_prepare_text_when_a_race_starts() {
+        use crate::race::{Mode, Race, StartSequence};
+        use std::sync::Arc;
+
+        let definition = Arc::new(RaceDefinition::practice(PlayerCount::default()));
+        let simulation = Simulation::from_definition(&definition);
+        let snapshot = simulation.snapshot();
+        let mut world = World::new();
+        world.init_resource::<crate::input::Prompts>();
+        world.insert_resource(Race {
+            mode: Mode::offline(simulation),
+            previous: snapshot.clone(),
+            current: snapshot,
+            error: None,
+            definition,
+            start: StartSequence::Running,
+        });
+        world.spawn(ResultOverlay::default());
+        let footer = world.spawn((StandingsFooter, Text::default())).id();
+
+        world.run_system_once(update).unwrap();
+
+        assert_eq!(world.get::<Node>(footer).unwrap().display, Display::None);
+        assert!(world.get::<Text>(footer).unwrap().is_empty());
+    }
+
     #[test]
     fn final_classification_uses_snapshot_order_and_distinguishes_identical_names() {
         let definition = RaceDefinition::practice(PlayerCount::new(3).unwrap())
