@@ -5302,6 +5302,35 @@ including in the first 250 ms after close. These runs show a smaller
 first-switch allocation workload in exchange for startup work and
 memory, with the repeat switch following the original allocation path.
 
+#### Procedural cover with on-demand allocation
+
+The opt-in Linux HDR handoff queues the direct spinner pipeline after the
+first present. While a replacement is allocating, the spinner draws in a
+small square viewport with no upload or intermediate render target.
+Extraction, asset preparation and cleanup keep running. The ordinary 2D
+cover handles window changes and resumes while the destination camera
+warms. The game does not reserve HDR targets at launch.
+
+Ten native release replays completed at 2880 × 1920, fixed 120 Hz, 100%
+scale and 4× MSAA. Two covered cold and warm menu-to-race launch and
+relaunch flows. A 20-toggle burst ending in the starting mode closed
+without an allocation. The seven round trips exercised HDR on, off, and
+on again. Across 24 spinner draws, encode, submit and present took at most
+8.10 ms, with 0.09 ms of acquisition on that draw. Those spans exclude
+render-schedule work before the draw. Three native traces showed
+5.43–6.24 ms Vulkan submissions overlapping 6.00–6.95 ms allocations of
+the 169.45 MiB multisampled HDR block.
+
+One warm round trip logged 9.55 ms on the app thread during a repeat
+switch, including 7.98 ms in PostUpdate. All presentation intervals
+during that switch stayed at 120 Hz. The cache-seeding run, which
+overlapped the game test suite, logged 13.69 ms of render readiness
+after a repeat close, with 11.84 ms in graph submission. Neither
+slow frame recurred in the two final timing replays. One separate
+58.33 ms display gap coincided with a 54.66 ms surface acquisition
+wait. The direct spinner reduces drawing work during allocation,
+and the timings leave little margin for rare queue waits.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
