@@ -5442,6 +5442,50 @@ The combined probe also completed fresh- and warm-cache race launch
 and relaunch. A rapid 20-toggle reversal to the original mode started
 zero target allocations. The comparison stayed in the replay build.
 
+#### Integrating the spinner deferrals and comparing menu returns
+
+The opt-in HDR path now selects the spinner before Bevy prepares assets
+and views. While it draws directly to the window, the asset upload
+budget queues sized assets for retry and PBR light preparation waits
+for the next regular frame. Bevy still processes asset removals during
+spinner frames. The ordinary rendering path resumes the configured
+upload budget on extraction.
+
+Sixteen native release sessions started in SDR, switched HDR on, off,
+and on again, then opened and closed Settings without changing HDR.
+The paired close used the same window and graphics device. Four more
+sessions started directly in HDR and served as same-mode controls.
+All used 2880 × 1920, 100% scale, fixed 120 Hz, fullscreen Mailbox and
+4× MSAA. Eight paired sessions and two separate controls traced Vulkan.
+
+| Settings close | Sessions | Peak spinner readiness | Peak render readiness in first 250 ms | Late render frames / late app frames in first 250 ms |
+| --- | ---: | ---: | ---: | ---: |
+| First HDR switch | 16 | 5.74 ms | 12.40 ms | 1 / 1 |
+| Return to SDR | 16 | 3.03 ms | 5.66 ms | 0 / 0 |
+| Repeat HDR switch | 16 | 5.51 ms | 7.64 ms | 0 / 0 |
+| Same HDR, paired | 16 | — | 7.84 ms | 0 / 1 |
+| Same HDR, started in HDR | 4 | — | 6.56 ms | 0 / 0 |
+
+Readiness excludes swapchain acquisition. The 12.40 ms frame occurred
+26.75 ms after the first cold HDR close in a timing-only replay. It
+spent 8.54 ms in the graph submit span with zero pending pipelines.
+The paired same-mode close had a 9.38 ms app frame with 8.86 ms in
+PostUpdate, even though it issued no HDR request. Another first switch
+had a 13.49 ms app frame with 12.80 ms in PostUpdate. The return-to-menu
+app outliers can occur independently of the allocation. The exact
+cause of the render outlier within graph submission remains open.
+
+The two longest presentation gaps accompanied surface acquisition waits
+of 64.14 ms after a first switch and 61.64 ms after a repeat switch.
+Render readiness for those frames was 5.02 ms and 3.31 ms respectively.
+
+The integrated path also completed fresh- and warm-cache race launch
+and relaunch. A 20-toggle reversal to the original setting started
+zero target allocations. A same-mode close with the HDR experiment
+disabled completed through the ordinary renderer. A separate Vulkan
+trace confirmed Bevy held one image for two spinner frames, then
+recorded a texture copy on the first normal frame.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
