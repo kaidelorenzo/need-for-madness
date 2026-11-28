@@ -4930,6 +4930,49 @@ in the warm replay and had zero pending pipelines. The earlier
 Surface preparation and presentation timing were excluded from
 these CPU render counts.
 
+#### Preparing the navigation caption font before countdown
+
+Six native release replays compared the existing caption behavior
+with installing the active input-icon font while the caption is
+empty. Each replay started a race, returned to the menu through
+the pause menu, and started another. All used 2880 × 1920, fixed
+120 Hz, HDR, 4× MSAA, and presentation feedback. Cold and warm
+refer to the shader cache across process launches.
+
+In the traced replay, early font assignment reduced preparation of
+the unchanged Race guidance caption from two passes to one. The
+first cue frame took 8.06–9.85 ms across three replays with early
+assignment, exceeding 8.33 ms in both fresh-cache runs. It took
+5.66–5.96 ms with the existing behavior. The frame after the cue
+took 3.64–4.22 ms with early assignment and 4.43–7.84 ms with the
+existing behavior. Final text preparation on the cue frame rose
+from 0.42–0.60 ms to 2.82–4.19 ms. On the following frame it fell
+from 2.08–3.16 ms to 0.05–0.08 ms. The six relaunches stayed
+within budget on both cue frames, taking 3.82–5.18 ms.
+
+The control trace showed no glyph atlas additions on the second
+caption pass. A second release build compared early font assignment
+alone with adding the caption letters and current navigation
+binding to the existing background countdown glyph task. The
+task uses the same UI scale and hinting as the live label. The
+traced worker run prepared a default-font atlas with 20 glyphs
+and the keyboard-font atlas with one glyph about 1.2 seconds
+before the first cue. The label still laid out once at the cue.
+
+| First countdown across three replays per variant | Early font only | Early font and background glyphs |
+| --- | ---: | ---: |
+| Cue frame app time | 7.97–9.04 ms | 5.72–6.13 ms |
+| Cue frame final text preparation | 2.83–3.33 ms | 0.42–0.46 ms |
+| Following frame app time | 3.90–4.49 ms | 4.00–4.34 ms |
+
+For each variant two replays used fresh shader caches and one
+used a warm cache. With the worker, all six launch windows
+from Start Race through 250 ms after the cue stayed within the
+8.33 ms app and CPU render budgets. The worker runs still recorded
+display gaps, including a 60.74 ms surface span on one relaunch.
+The worker version is a diagnostic prototype. The replay exercised
+the keyboard binding and the default Race guidance mode.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
