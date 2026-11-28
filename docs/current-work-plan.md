@@ -5486,6 +5486,54 @@ disabled completed through the ordinary renderer. A separate Vulkan
 trace confirmed Bevy held one image for two spinner frames, then
 recorded a texture copy on the first normal frame.
 
+#### Timing command-buffer finishing on return from Settings
+
+Twelve matched release pairs at 2880 × 1920, fixed 120 Hz, 100% scale,
+and 4× MSAA ran first HDR, SDR, repeat HDR, and three same-mode HDR
+closes in each session. The stock arm retained Bevy's submission path.
+The diagnostic arm timed the same pending-buffer finish and queue submit
+API calls in an added ECS system just before stock submission, which
+then found an empty batch. This changes scheduling. Both arms recorded
+app PostUpdate and the first 250 ms of menu frames after each close.
+Six pairs also recorded native Vulkan calls and thread waits.
+
+| Return | Stock render readiness p95 / peak | Diagnostic render readiness p95 / peak | Diagnostic finish p95 / peak | Diagnostic queue submit p95 / peak |
+| --- | ---: | ---: | ---: | ---: |
+| First HDR | 5.90 / 10.31 ms | 6.16 / 7.70 ms | 1.32 / 3.34 ms | 1.48 / 2.16 ms |
+| Repeat HDR | 5.85 / 12.54 ms | 5.96 / 7.75 ms | 1.04 / 3.43 ms | 1.46 / 2.12 ms |
+| Same HDR | 5.88 / 7.58 ms | 5.84 / 7.64 ms | 0.89 / 3.32 ms | 1.45 / 2.04 ms |
+
+Readiness excludes surface acquisition. The two stock overruns
+occurred 28.67 ms after a first HDR close and 46.79 ms after a repeat
+close, with 7.40 and 8.71 ms in the broad graph submission span.
+Both came from timing-only sessions. The diagnostic arm had zero
+render overruns across 2,720 samples, compared with two across 2,713
+stock samples. HDR PostUpdate p95 was about 0.9–1.0 ms higher in the
+diagnostic arm. Its one 8.68 ms app frame spent 6.08 ms in PostUpdate.
+The main thread spent 2.23 ms parked inside Bevy's multithreaded ECS
+executor during that span. Text measurement, layout and UI text
+together took about 0.92 ms.
+
+Six additional stock replays used only Wayland feedback and a trace
+of longer app- and render-thread waits. One warm first HDR return
+reached 12.59 ms of readiness, with 8.75 ms in graph submission.
+The render thread parked for 1.78 ms inside
+`PendingCommandBuffers::finish`. The app thread separately parked
+for 5.44 ms in pipelined extraction, overlapping about 4 ms of the
+graph submission span. These waits run on different threads. The
+finish stack identifies part of the frame delay, and the remainder
+of the submission spike is still unaccounted for. The detailed
+submission path stayed in the disposable build.
+
+In the twelve Vulkan-traced sessions, individual native queue submit
+calls within the return graph spans peaked at 0.83 ms, and individual
+command-buffer end calls peaked at 0.082 ms. The three late stock
+render samples came from the timing-only or wait-only arms, so those
+native call bounds apply to the Vulkan-traced sample. The diagnostic
+arm sometimes parked the render thread in the graph executor while
+the added submission system ran on a worker. This reinforces the
+need for a stock-path comparison before changing submission.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
