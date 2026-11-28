@@ -5012,6 +5012,51 @@ The staged game suite recorded 341 passes, 18 ignored tests and
 two failures also present in the baseline run: campaign car locks
 and a configured race's planning timing control.
 
+#### Isolating first HUD creation and the regular HDR toggle
+
+One disposable release executable compared creating the same HUD
+hierarchy at the first reveal with creating it hidden during startup
+and reusing it. Race-specific nameplates still belonged to each race.
+The controls shared the same renderer, glyph warmup, HUD hierarchy and
+race flow. Native replays used 2880 × 1920, 100% scaling, fixed 120 Hz,
+4× MSAA and fullscreen Mailbox. They toggled SDR to HDR, closed
+Settings immediately, cancelled one launch, then launched and
+relaunched. Presentation feedback and CPU readiness were measured
+independently of surface waits.
+
+| First reveal, one fresh and one warm replay per variant | Create at reveal | Retain from startup |
+| --- | ---: | ---: |
+| Peak app time near countdown | 12.70–13.04 ms | 5.38–6.05 ms |
+| PostUpdate on that frame | 8.73–9.20 ms | 2.97–3.50 ms |
+| Final text pass on that frame | 0.78–0.79 ms | 0.37–0.42 ms |
+
+The reveal window spans 40 ms before to 250 ms after the countdown
+marker because the marker and HUD preparation can occur in either order.
+All four matched relaunch reveals met the budget. The two first-launch
+replays with both retained HUD and the 2D handoff also kept their reveal
+frames within budget, at 5.22 and 6.29 ms. This isolates the lifecycle
+cost of creating the fixed HUD at reveal. The prototype leaves the
+countdown and glyph worker in place.
+
+In four regular HDR replays, each toggle produced one render frame over
+8.33 ms, at 8.36–11.44 ms excluding surface wait. Timing the body of
+Bevy's `prepare_view_targets` put 5.48–7.72 ms inside that system.
+In an additional allocator-traced replay, the 10.77 ms render frame
+included a 6.66 ms view-target body. Its stack showed a 6.43 ms
+`vkAllocateMemory` for a 256 MiB memory block inside wgpu texture
+creation, called by Bevy's texture cache. Two pipelines were pending
+on the regular toggle frames.
+
+The existing opt-in 2D handoff used on-demand targets. It completed two
+full launch replays and two HDR-on, off, and on-again round trips. All
+eight switch intervals met the app and CPU render budgets from toggle
+through 250 ms after close. The first HDR switch held Settings open for
+236–388 ms. The HDR return switches took 29–33 ms. The only presentation
+gap above 9 ms in those eight intervals was 25.0 ms after closing in SDR
+on the warm round trip, with a separately measured 56.05 ms surface span.
+These samples use the existing handoff as a whole. Earlier measurements
+also recorded CPU misses on its on-demand path.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
