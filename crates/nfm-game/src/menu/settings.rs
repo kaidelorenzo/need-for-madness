@@ -145,15 +145,13 @@ pub(super) fn input(
         })
     };
     let pending = |values: &Values| {
-        handoff.as_ref().is_some_and(|handoff| {
-            handoff
-                .request
+        rendering
+            .as_ref()
+            .is_some_and(|r| r.hdr != values.display.hdr)
+            || handoff
                 .as_ref()
+                .and_then(|handoff| handoff.request.as_ref())
                 .is_some_and(|request| !request.finished() || !matches_current(request, values))
-                || rendering
-                    .as_ref()
-                    .is_some_and(|r| r.hdr != values.display.hdr)
-        })
     };
     if !panel.open {
         changes.clear();

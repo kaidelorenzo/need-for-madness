@@ -81,7 +81,7 @@ pub(super) fn spawn(mut commands: Commands) {
                 panel.spawn(text("SETTINGS", 30.0));
                 panel.spawn((Status, text("", 16.0)));
                 panel.spawn(text(
-                    "Display/audio changes apply immediately. Simulation settings are defaults for new races.",
+                    "HDR applies when you close Settings. Simulation settings are defaults for new races.",
                     16.0,
                 ));
             });
@@ -164,17 +164,21 @@ pub(super) fn apply(
     let samples = crate::presentation::multisampling(values.display.msaa);
     let mut actual = requested;
     for (entity, hdr, mut msaa) in &mut cameras {
-        // The cover shows the selected mode while the scene keeps its
-        // current or already requested mode until Back.
-        let requested = transition
-            .as_ref()
-            .filter(|transition| transition.early_release && panel.open && !panel.closing)
-            .map_or(requested, |transition| {
-                transition
-                    .request
-                    .as_ref()
-                    .map_or(hdr, |request| request.hdr)
-            });
+        // Record every edit in the preferences. Activate the final choice
+        // on Back so reversing a selection never rebuilds the render targets.
+        let editing = panel.open
+            && !panel.closing
+            && transition
+                .as_ref()
+                .is_none_or(|transition| transition.early_release);
+        let requested = if editing {
+            transition
+                .as_ref()
+                .and_then(|transition| transition.request.as_ref())
+                .map_or(hdr, |request| request.hdr)
+        } else {
+            requested
+        };
         let mut desired = requested;
         if let Some(transition) = transition.as_deref_mut()
             && let Ok(window) = windows.single()

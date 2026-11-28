@@ -2925,7 +2925,13 @@ fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_futur
         .query_filtered::<Entity, With<crate::presentation::RaceCamera>>()
         .single(app.world())
         .unwrap();
-    assert!(!app.world().entity(camera).contains::<Hdr>());
+    assert!(app.world().entity(camera).contains::<Hdr>());
+    assert!(!app.world().resource::<settings::Values>().display.hdr);
+    for _ in 0..20 {
+        activate(&mut app, hdr);
+        assert!(app.world().entity(camera).contains::<Hdr>());
+    }
+    assert!(!app.world().resource::<settings::Values>().display.hdr);
     assert_eq!(*app.world().get::<Msaa>(camera).unwrap(), Msaa::Sample4);
     for expected in [Msaa::Off, Msaa::Sample2, Msaa::Sample4, Msaa::Off] {
         activate(
@@ -2945,7 +2951,8 @@ fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_futur
         21
     );
     settings_key(&mut app, KeyCode::Escape);
-    assert!(!app.world().resource::<settings::Panel>().open);
+    wait(&mut app, |world| !world.resource::<settings::Panel>().open);
+    assert!(!app.world().entity(camera).contains::<Hdr>());
     assert_eq!(*app.world().resource::<Page>(), Page::Home);
     assert_eq!(*app.world().resource::<Selection>(), selection);
     assert_eq!(app.world().resource::<preview::Scene>().root, root);
