@@ -5198,6 +5198,56 @@ path. The cache-disabled 35.47 ms frame was observed near worker
 completion. Its precise cause remains open. A further traced run
 timed out before menu readiness and was excluded.
 
+#### Animating the direct HDR cover with pre-uploaded frames
+
+A disposable release probe reused the direct still presentation path
+with a 24-layer spinner texture. It prepared all layer views and bind
+groups after the first window present call. The direct path selected a
+layer from real time at 48 Hz and submitted a single fullscreen draw.
+It skipped the regular view preparation, buffer uploads and render
+graph while the HDR worker had a target allocation in flight. After the
+worker completed, the existing 2D handoff resumed and waited for the
+destination scene. An otherwise identical one-layer still and the current
+opt-in handoff provided controls.
+
+Sixteen native release replays completed at 2880 × 1920, full scaling,
+120 Hz and 4× MSAA. They included fresh and seeded shader caches,
+both Mailbox and FIFO, a run through race launch and relaunch, and
+two HDR-on, off, and on-again round trips. The 20-toggle reversal to
+the original SDR mode started zero allocations and closed in 1.93 ms.
+
+| Allocation-window result | Sample | Peak range or maximum | Over 8.33 ms |
+| --- | ---: | ---: | ---: |
+| Stock 2D cover, CPU render readiness | 4 replays | 11.75–12.94 ms per replay | 4 replays |
+| Direct still, encode through present call | 4 frames | 5.63 ms maximum | 0 frames |
+| Direct spinner, encode through present call | 20 frames | 8.82 ms maximum | 1 frame |
+
+The direct rows exclude swapchain acquisition. All seven first-switch
+spinner replays peaked at 5.37–6.76 ms per replay in the direct path.
+The first switches in the two additional round trips peaked at
+5.56 and 5.86 ms. The direct frames selected distinct layers across
+the three switches in each round trip. Each brief allocation window
+used a single spinner layer. Every stock control recorded a CPU render
+miss near allocation. The spinner runs met the regular app and CPU
+render budgets while returning to 3D and in the first 250 ms after
+Settings closed. Surface waits and presentation gaps still appeared
+in separate samples.
+
+The cold repeat HDR-on switch had the 8.82 ms direct frame, made up
+of 0.12 ms encoding, 2.25 ms submitting the draw and 6.45 ms in
+the present call. The 6.32 ms native `vkQueueSubmit` inside
+wgpu's presentation path overlapped a 6.39 ms `vkAllocateMemory`
+call on the HDR worker for the 169.45 MiB block. The cold single-switch
+trace also recorded a 5.32 ms `vkBeginCommandBuffer` overlapping
+allocation. The prebuilt cover avoids scene buffer writes, and shared
+driver work can still delay the draw or its presentation.
+
+Spinner preparation coincided with 9.67–10.08 ms of render readiness
+on the first tracked startup frame in three clean replays. The two
+matched regular-cover samples measured 4.10 and 4.86 ms on that
+frame. The prototype improves the allocation window and still
+needs work on startup and the native submission tail.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
