@@ -5331,6 +5331,40 @@ slow frame recurred in the two final timing replays. One separate
 wait. The direct spinner reduces drawing work during allocation,
 and the timings leave little margin for rare queue waits.
 
+#### Repeated HDR switches at 120 Hz
+
+Thirty isolated release replays switched from SDR to HDR, back to SDR,
+and on to HDR again. Fifteen interleaved controls toggled away from and
+back to SDR in Settings before closing. The fullscreen Mailbox runs used
+2880 × 1920, fixed 120 Hz, 100% scale and 4× MSAA. Half of the round
+trips traced Vulkan calls. The other half collected CPU timings and
+Wayland feedback. Every close was measured through 250 ms after Settings
+closed.
+
+| Close | Runs | Median / p95 / peak spinner draw | App overruns | Normal render overruns | Surface waits over 8.33 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Same-mode SDR control | 15 | — | 0 | 0 | 0 |
+| First HDR | 30 | 5.99 / 6.36 / 6.74 ms | 0 | 0 | 1 |
+| Back to SDR | 30 | 0.25 / 0.30 / 0.42 ms | 0 | 0 | 1 |
+| Repeat HDR | 30 | 5.90 / 6.73 / 8.18 ms | 1 | 1 | 4 |
+
+The direct timings measure encode, submit, and present. The worst repeat
+draw took 8.27 ms including acquisition. The capture began timing the
+direct frame at acquisition. The one slow app frame took
+9.14 ms, including 8.10 ms in PostUpdate, during allocation and a 6.24 ms
+native queue submission on another thread. The 8.47 ms normal render
+frame occurred 172 ms after another close, with 0.29 ms of surface wait
+and 3.17 ms of graph submission. Three display intervals of 58.33–75.00
+ms coincided with 55.10–58.12 ms surface waits after close.
+
+All 15 traced direct draws of at least 4 ms overlapped a native queue
+submission and the worker's 169.45 MiB allocation. On the first HDR
+switch, the large allocation started 3.33–4.57 ms after the request,
+after two 64 MiB allocations, and took 6.03–6.89 ms. Repeat switches
+usually reused one 64 MiB block and reached the large allocation
+earlier. The traces identify the overlap and the native call containing
+the wait. The driver's synchronization primitive remains unknown.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
