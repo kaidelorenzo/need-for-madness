@@ -5707,6 +5707,51 @@ meshes and images, and 286 had zero waiting pipelines. The spans
 include scheduler waits between their boundaries. A per-system
 resource trace can distinguish recurring work from those waits.
 
+#### Cold preview reveal and menu MSAA headroom
+
+A release snapshot of the working-tree preview acknowledgement and
+rendering changes ran at 2880×1920, 100% scale, fixed 120 Hz, HDR and
+fullscreen Mailbox. Three fresh-cache 4× MSAA runs captured the first
+frame after the cover cleared. All three showed the ground, roads and
+scenery together, and the GPU had already drawn the ground before
+uncovering in each run. The first captured covered frame was black in
+all three. The timestamp of the first presented buffer therefore does
+not establish when the loading UI first became visible. Capture added
+large readback and encoding outliers, so those runs were excluded from
+the pacing comparison.
+
+Eighteen timing replays varied only the MSAA preference. Each sample
+count used two cold and one warm GPU run, plus two cold and one warm
+CPU run without GPU timestamps. Three extra launches seeded the warm
+shader cache. These replays ended on the main menu. The table covers
+the first two seconds after the preview was uncovered, excluding the
+first and last 50 ms for asynchronous GPU timings.
+
+| Preview sampling | CPU render readiness p95 | CPU render samples over 8.33 ms | Whole GPU p95 | GPU samples over 8.33 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 4× MSAA | 5.03 ms | 0 / 730 | 6.79 ms | 1 / 689 |
+| 2× MSAA | 4.83 ms | 0 / 937 | 5.22 ms | 0 / 778 |
+| MSAA off | 3.98 ms | 0 / 1,235 | 4.47 ms | 0 / 987 |
+
+The 4× GPU outlier took 9.31 ms. The 4× measurements were bracketed
+by stable 2800 MHz memory-clock readings after reveal. These runs did
+not reproduce the previous 1600 MHz post-reveal period. The MSAA
+comparison shows available GPU headroom on this display, but it does
+not establish the cost at the lower clock or justify changing the
+current default. Wayland presentation intervals were measured separately.
+
+In the three 4× CPU timing runs, the first buffer was presented
+284–294 ms after launch. The complete preview appeared at
+1.26–1.27 seconds with a fresh cache and 0.78 seconds with a warm
+cache. Five render-readiness overruns occurred between first present
+and uncovering, peaking at 14.15 ms. Two included 159 extracted meshes
+and two images, with 6.46 and 7.74 ms in asset preparation. A different
+12.06 ms frame had no extracted assets and spent 5.62 ms in graph
+submission with 20 pipelines pending. The post-reveal resource
+preparation overruns from the earlier baseline did not recur. The
+measured startup work still matters while the cover is on screen.
+The replay and captures stayed in the isolated release build.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
