@@ -4623,6 +4623,61 @@ headroom on the tested frame. Earlier camera-descent render
 overruns remained in both groups. The timed route ended before
 race results, so it did not measure first display of the footer.
 
+### Camera descent render readiness and surface waits
+
+Six release replays ran the live HDR toggle, Start Race, countdown
+and driving at native 2880 × 1920, fixed 120 Hz and 4× MSAA.
+The restart footer fix was active. Three runs requested FIFO and
+three requested Mailbox. All recorded Wayland presentation
+timestamps, and four sampled render-thread futex waits. GPU
+timestamp queries were disabled.
+
+| Descent result | FIFO | Mailbox |
+| --- | ---: | ---: |
+| CPU readiness p95 across runs | 6.42–7.14 ms | 4.93–5.97 ms |
+| CPU readiness over 8.33 ms, total | 1 of 302 | 1 of 529 |
+| Surface preparation over 8.33 ms, total | 89 of 302 | 1 of 529 |
+| Display intervals longer than 9 ms, by run | 51 / 51 / 51 | 0 / 0 / 1 |
+
+The two late CPU frames took 10.03 and 10.15 ms. Both had zero
+pending pipelines, a camera driver span below 0.43 ms and a
+graph submission span below 1 ms. The Mailbox frame included a
+6.30 ms futex wait in Bevy's outer render schedule. The FIFO
+frame had two waits there totaling 4.47 ms. The stacks locate
+the waiting thread without identifying the work it was waiting for.
+The compositor displayed the Mailbox replay without a gap longer
+than 9 ms during that descent. The two measurements describe
+different parts of frame delivery.
+
+A second build bracketed the render phases and counted extracted
+assets. A diagnostic switch held terrain relief indices fixed
+while the camera descended. Three runs used normal ordering and
+three paused it. This comparison kept the terrain and camera
+active, with the fixed-order variant able to draw relief overlaps
+differently. The pause removed eight writes from each paired
+descent. Normal writes moved 1,800 bytes apiece, and their CPU
+spans stayed below 0.06 ms. Per-run readiness p95 was 5.25–5.93 ms
+with normal ordering and 5.42–5.93 ms with it paused. All six
+runs were within the CPU readiness budget during descent.
+
+The lineup installed 38–42 meshes in one frame in each of the
+six phase-timing runs. Those frames took 5.25–6.30 ms of CPU
+readiness and 0.96–1.08 ms in the asset preparation bracket.
+A separate 7.72 ms CPU frame had no incoming meshes or images
+and spent 4.86 ms between the draw queue and sort markers.
+A frozen-relief sample took 8.11 ms, including 4.07 ms in graph
+submission. The timings leave more than one candidate phase and
+give no reason to keep the frozen-order diagnostic.
+
+Four cold replays repeated both presentation modes with and without
+the added phase markers. All four stayed under the CPU budget. The two
+FIFO repeats had no display intervals over 9 ms, so the surface-wait
+pattern from the first cohort did not recur every time. One Mailbox
+repeat recorded an 83.33 ms display gap. Its slow surface frame took
+67.39 ms in surface preparation and 3.43 ms in CPU readiness, with
+zero pending pipelines. The captures do not attribute that surface
+delay to a particular compositor or driver operation.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
