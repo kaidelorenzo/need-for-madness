@@ -4725,6 +4725,66 @@ also left the race-entry app stalls intact, so the production
 camera animation was retained. Surface stalls occurred under
 both camera paths and were tracked separately.
 
+#### What stalls in the Preparing Update
+
+Eight replays of the static-grid comparison binary sampled the app
+thread around the handoff, using the same native resolution, fixed
+120 Hz, HDR, 4× MSAA and live Settings switch. Two Preparing
+frames took 23.65 and 24.30 ms and spent 20.03 and 20.50 ms in
+Update. Both sampled the app in Linux's `brk` heap-growth call.
+Return-address candidates included archetype or sparse-set
+allocation and the deferred initialization of `Announcements`.
+In each capture, the sampler's stack read left a roughly 20 ms
+gap. Across that gap the I/O pool accumulated about 19 ms of CPU
+time. This measures overlap and does not establish which thread
+held the memory-map lock.
+
+The phase label is sampled at frame start. The same cohort also
+had a Preparing-labeled frame with 17.65 ms in PostUpdate,
+where the app was mostly parked in futex waits, and another
+with only 4.07 ms combined in Update and PostUpdate. Those calls
+and schedule totals cannot be assigned to the long Update
+stall based on the state label alone.
+
+The follow-up build timed the full app schedule. A fresh-cache
+and a warm control took 26.40 and 25.63 ms, with 22.46 and
+21.89 ms in Update. The other phases each stayed below 2.3 ms.
+Both captured at least six successive samples in the same
+`brk` call. Taking the first stack sample itself took about
+15.7 ms. The two stacks contained different allocator paths.
+One included the ECS schedule executor and the other included
+table growth and a queued camera component removal.
+
+Direct timers around the deferred insertions of `Race`,
+`EffectAssets` and `Announcements` logged under 0.07 ms each
+across nine traced replays. The four-run comparison that
+kept `Announcements` allocated at startup produced no long
+Preparing Updates in either arm. The experiment does not
+establish a benefit from keeping that resource, and the probe
+was removed.
+
+Two further replays timed large frees and kept syscall
+sampling independent of stack reads. The three decoded menu
+music buffers, 34.24, 12.43 and 36.18 MiB, were released on
+Bevy's I/O pool as the app left the menu. Their free calls
+overlapped each other and app-thread heap growth in both runs.
+
+| Capture | Longest music free | Repeated app samples in one `brk` | App frame |
+| --- | ---: | ---: | --- |
+| Fresh shader cache | 19.58 ms | 18 | Preparing, 23.33 ms total and 19.17 ms in Update |
+| Warm shader cache | 25.23 ms | 8 | Loading, 13.26 ms total and 10.95 ms in PostUpdate |
+
+In the fresh replay, the `brk` samples continued until the
+largest music free completed. On the warm replay the
+overlap fell in the first countdown frame. The code already
+releases the music off the app thread to unblock asset
+processing. It still releases the three buffers at the
+same point as foreground ECS work. The observed overlap makes
+that batch the leading cause to test. These traces did not
+measure kernel lock ownership. Keeping the three decoded
+tracks through race entry would retain about 83 MiB in this
+workload and still needs an isolated comparison.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
