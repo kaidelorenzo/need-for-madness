@@ -163,7 +163,6 @@ pub(super) fn atmosphere(
     track: Option<Res<nfm_sim::race::Track>>,
     journey: Res<Journey>,
     mut cameras: Query<&mut bevy::pbr::DistanceFog, With<PreviewCamera>>,
-    mut scenery: Query<&mut Visibility, With<crate::presentation::OverviewScenery>>,
 ) {
     let (Some(scene), Some(track)) = (scene, track) else {
         return;
@@ -180,14 +179,6 @@ pub(super) fn atmosphere(
             *end = end.lerp(scene.framing.radius * 5.0, overview);
         }
         *fog = driving;
-    }
-    let visibility = if overview > 0.01 {
-        Visibility::Hidden
-    } else {
-        Visibility::Inherited
-    };
-    for mut current in &mut scenery {
-        current.set_if_neq(visibility);
     }
 }
 #[derive(Component)]

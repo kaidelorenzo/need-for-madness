@@ -7,10 +7,16 @@ use crate::{
     race::{Race, RacePhase, RacePlugin, StartupStatus},
 };
 use bevy::{
+    camera::{CameraOutputMode, NormalizedRenderTarget, visibility::RenderLayers},
+    core_pipeline::blit::{BlitPipeline, BlitPipelineKey},
+    ecs::entity::ContainsEntity,
     prelude::*,
     render::{
         Extract, ExtractSchedule, Render, RenderApp, RenderSystems,
-        render_resource::{CachedPipelineState, PipelineCache},
+        camera::ExtractedCamera,
+        render_resource::{CachedPipelineState, PipelineCache, SpecializedRenderPipelines},
+        sync_world::MainEntity,
+        view::{ExtractedWindow, ResolvedCompositingSpace, prepare_view_targets, prepare_windows},
     },
     ui_widgets::{Activate, Button},
 };
@@ -22,11 +28,18 @@ use std::{
 #[derive(Resource)]
 pub(crate) struct WaitForRenderer;
 
+#[derive(Resource)]
+pub(crate) struct WaitForPreviewRenderer;
+
+#[derive(Resource)]
+pub(crate) struct PreviewGraphics(pub PendingPresentation, pub Entity);
+
 /// One startup attempt owns one acknowledgement, including across cancellation.
 #[derive(Resource, Clone)]
 pub(crate) struct PendingPresentation {
     result: Arc<OnceLock<Result<(), String>>>,
     since: Instant,
+    render_started: Arc<OnceLock<Instant>>,
 }
 
 impl Default for PendingPresentation {
@@ -34,6 +47,7 @@ impl Default for PendingPresentation {
         Self {
             result: Arc::default(),
             since: Instant::now(),
+            render_started: Arc::default(),
         }
     }
 }
@@ -59,27 +73,64 @@ impl PendingPresentation {
     }
 }
 
+impl PreviewGraphics {
+    pub(crate) fn error(&self) -> Option<String> {
+        match self.0.result.get() {
+            Some(result) => result.as_ref().err().cloned(),
+            None if self
+                .0
+                .render_started
+                .get()
+                .is_some_and(|start| start.elapsed() >= Duration::from_secs(30)) =>
+            {
+                Some("Timed out preparing track preview graphics".into())
+            }
+            None => None,
+        }
+    }
+}
+
 #[derive(Resource)]
 struct RenderPreparation {
     pending: PendingPresentation,
     first_pipeline: usize,
+    preview: bool,
 }
+
+type PreviewCameras<'w, 's> =
+    Query<'w, 's, (&'static Camera, Option<&'static RenderLayers>), With<super::RaceCamera>>;
 
 fn extract_preparation(
     mut commands: Commands,
     pending: Extract<Option<Res<PendingPresentation>>>,
+    preview: Extract<Option<Res<PreviewGraphics>>>,
+    visibility: Extract<Query<&Visibility>>,
+    cameras: Extract<PreviewCameras>,
     previous: Option<Res<RenderPreparation>>,
     cache: Option<Res<PipelineCache>>,
 ) {
-    match pending.as_ref() {
+    let preview = preview.as_ref().filter(|preview| {
+        visibility
+            .get(preview.1)
+            .is_ok_and(|visibility| *visibility != Visibility::Hidden)
+            && cameras.iter().any(|(camera, layers)| {
+                camera.is_active && layers.is_none_or(|layers| *layers != RenderLayers::none())
+            })
+    });
+    let is_preview = pending.is_none();
+    match pending
+        .as_deref()
+        .or_else(|| preview.map(|preview| &preview.0))
+    {
         Some(pending)
             if previous
                 .as_ref()
                 .is_none_or(|previous| !Arc::ptr_eq(&previous.pending.result, &pending.result)) =>
         {
             commands.insert_resource(RenderPreparation {
-                pending: (**pending).clone(),
+                pending: pending.clone(),
                 first_pipeline: cache.as_ref().map_or(0, |cache| cache.pipelines().count()),
+                preview: is_preview,
             });
         }
         None if previous.is_some() => commands.remove_resource::<RenderPreparation>(),
@@ -87,7 +138,15 @@ fn extract_preparation(
     }
 }
 
-fn finish_preparation(cache: Res<PipelineCache>, preparation: Res<RenderPreparation>) {
+fn finish_preparation(
+    cache: Res<PipelineCache>,
+    preparation: Res<RenderPreparation>,
+    views: Query<&bevy::render::view::ViewTarget>,
+) {
+    if preparation.preview && !views.iter().any(|view| view.out_texture().is_some()) {
+        return;
+    }
+    preparation.pending.render_started.get_or_init(Instant::now);
     if preparation.pending.result.get().is_some() || cache.waiting_pipelines().next().is_some() {
         return;
     }
@@ -102,11 +161,50 @@ fn finish_preparation(cache: Res<PipelineCache>, preparation: Res<RenderPreparat
         });
     if failure.is_none() {
         debug!(
+            preview = preparation.preview,
             load_ms = preparation.pending.since.elapsed().as_secs_f64() * 1000.0,
-            "race graphics ready"
+            "graphics ready"
         );
     }
     let _ = preparation.pending.result.set(failure.map_or(Ok(()), Err));
+}
+
+fn start_first_window_blit(
+    views: Query<(&ExtractedCamera, Option<&ResolvedCompositingSpace>)>,
+    windows: Query<(&MainEntity, &ExtractedWindow)>,
+    mut cache: ResMut<PipelineCache>,
+    blit: Res<BlitPipeline>,
+    mut pipelines: ResMut<SpecializedRenderPipelines<BlitPipeline>>,
+) {
+    let Ok((camera, space)) = views.single() else {
+        return;
+    };
+    let (Some(NormalizedRenderTarget::Window(target)), CameraOutputMode::Write { blend_state, .. }) =
+        (&camera.target, camera.output_mode)
+    else {
+        return;
+    };
+    let Some(format) = windows
+        .iter()
+        .find(|(entity, window)| entity.id() == target.entity() && window.needs_initial_present)
+        .and_then(|(_, window)| window.swap_chain_texture_view_format)
+    else {
+        return;
+    };
+
+    // Bevy waits synchronously for this pipeline just before the first draw.
+    // Start the same specialization now so compilation can overlap view setup.
+    pipelines.specialize(
+        &cache,
+        &blit,
+        BlitPipelineKey {
+            target_format: format,
+            blend_state,
+            samples: 1,
+            source_space: ResolvedCompositingSpace::space(space),
+        },
+    );
+    cache.process_queue();
 }
 
 #[derive(Component)]
@@ -125,7 +223,21 @@ pub(super) fn install(app: &mut App) {
                     .after(RenderSystems::Render)
                     .run_if(resource_exists::<RenderPreparation>),
             );
-        app.insert_resource(WaitForRenderer);
+        // Bevy compiles pipelines synchronously on macOS and WebAssembly.
+        if cfg!(not(any(target_os = "macos", target_arch = "wasm32"))) {
+            render.add_systems(
+                Render,
+                start_first_window_blit
+                    .in_set(RenderSystems::PrepareViews)
+                    .after(prepare_windows)
+                    .before(prepare_view_targets)
+                    .run_if(|windows: Query<&ExtractedWindow>| {
+                        windows.iter().any(|window| window.needs_initial_present)
+                    }),
+            );
+        }
+        app.insert_resource(WaitForRenderer)
+            .insert_resource(WaitForPreviewRenderer);
     }
     app.add_systems(Startup, spawn).add_systems(
         Update,

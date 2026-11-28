@@ -69,7 +69,6 @@ fn majestic_rough_road_overlap_keeps_its_flat_triangles_above_asphalt() {
                             &mut images,
                             &mut materials,
                             &mut stage_materials,
-                            &track,
                         );
                     });
             },
@@ -171,25 +170,22 @@ fn tall_ramp_paint_renders_above_but_not_below_the_surface() {
         false,
         |_| false,
     );
-    let mut materials = TrackMaterials::new(
-        &mut app.world_mut().resource_mut::<Assets<StageMaterial>>(),
-        false,
-    );
+    let mut materials = TrackMaterials::new(false);
     for surface in surfaces {
         let mesh = app
             .world_mut()
             .resource_mut::<Assets<Mesh>>()
             .add(meshes[surface.mesh].clone());
         let material = {
-            let mut assets = app.world_mut().resource_mut::<Assets<StageMaterial>>();
             let slot = materials.layer_slot(
                 surface.surface,
                 surface.layer,
                 surface.top_art,
                 surface.early,
-                &mut assets,
             );
-            materials.handles[slot].clone()
+            app.world_mut()
+                .resource_mut::<Assets<StageMaterial>>()
+                .add(materials.values[slot].clone())
         };
         app.world_mut()
             .spawn((Mesh3d(mesh), MeshMaterial3d(material)));

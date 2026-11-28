@@ -9,9 +9,28 @@ pub(super) use stats::update as update_stats;
 
 #[derive(Component)]
 pub(super) struct Overlay;
+
+pub(super) fn cover_preview(
+    scene: Option<Res<super::preview::Scene>>,
+    selection: Res<Selection>,
+    graphics: Option<Res<crate::presentation::PreviewGraphics>>,
+    mut overlay: Query<&mut BackgroundColor, With<Overlay>>,
+) {
+    let covered =
+        graphics.is_some() || scene.is_none_or(|scene| scene.selection.stage != selection.stage);
+    let color = if covered {
+        PREVIEW_BACKGROUND
+    } else {
+        Color::NONE
+    };
+    for mut background in &mut overlay {
+        background.set_if_neq(BackgroundColor(color));
+    }
+}
 #[derive(Component)]
 pub(super) struct StageTip;
 const GOLD: Color = Color::srgb(1.0, 0.78, 0.23);
+pub(super) const PREVIEW_BACKGROUND: Color = Color::srgb(0.025, 0.035, 0.05);
 #[derive(Component)]
 pub(super) enum Label {
     Title,
@@ -37,7 +56,7 @@ pub(super) fn spawn(mut commands: Commands) {
         .spawn((
             AuxiliaryHud,
             Overlay,
-            BackgroundColor(Color::NONE),
+            BackgroundColor(PREVIEW_BACKGROUND),
             DespawnOnExit(RacePhase::Menu),
             Node {
                 position_type: PositionType::Absolute,
@@ -51,6 +70,7 @@ pub(super) fn spawn(mut commands: Commands) {
         ))
         .with_children(|root| {
             root.spawn((
+                super::preview_boot::LoadingHeader,
                 Node {
                     flex_direction: FlexDirection::Column,
                     row_gap: px(6),
@@ -189,6 +209,13 @@ pub(super) fn update(
             value.set_if_neq(Text::new("Loading tracks, cars, and campaigns..."));
             continue;
         }
+        if *page == Page::Home
+            && matches!(*status, PreviewStatus::Loading)
+            && matches!(label, Label::Hint)
+        {
+            value.set_if_neq(Text::new("Loading track preview..."));
+            continue;
+        }
         if network.operation_busy() && matches!(label, Label::Hint) {
             value.set_if_neq(Text::new("Preparing race content..."));
             continue;
@@ -279,6 +306,9 @@ pub(super) fn update(
                     unreachable!()
                 };
                 format!("{error} - choose another selection to retry")
+            }
+            Label::Hint if matches!(*status, PreviewStatus::Loading) => {
+                "Loading track preview...".into()
             }
             Label::Hint => navigation_hint(*page, *prompts),
         };

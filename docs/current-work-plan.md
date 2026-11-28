@@ -5752,6 +5752,53 @@ preparation overruns from the earlier baseline did not recur. The
 measured startup work still matters while the cover is on screen.
 The replay and captures stayed in the isolated release build.
 
+#### Loading panel submission and preview mesh upload
+
+At startup, the configured scene camera submits the loading panel before
+the preview publishes its prepared track. The worker merges static opaque
+artwork into 256 m cells for the preview and collapses vertices with
+identical attributes. Triangle order and material and layer boundaries
+are retained. The ordinary direct race preparation keeps 64 m cells.
+Offline launches that reuse the preview keep its prepared geometry.
+Relief reordering updates its indices in the existing allocation.
+
+The native A/B used HDR and 4× MSAA at 2880×1920, fixed 120 Hz, and
+100% scale. The control used 64 m preview cells with no loading-frame
+gate or vertex deduplication. Each variant ran four fresh-cache CPU timing
+replays, one fresh-cache GPU timing replay, two fresh-cache screenshot
+replays, and a warm race launch. The timing replays excluded screenshot
+readback. Both retained the existing renderer acknowledgement before
+uncovering the preview.
+
+| Four CPU runs per variant | Control | Loading panel and compact preview |
+| --- | ---: | ---: |
+| Extracted meshes on logged initial upload frames | 159 | 65 |
+| Asset preparation on those frames | 4.72–6.89 ms | 3.52–6.55 ms |
+| Render readiness on those frames | 8.11–11.21 ms | 7.55–10.40 ms |
+| Render readiness p95 before reveal, after first present | 5.21 ms | 4.86 ms |
+| Render readiness overruns before reveal | 3 | 7 |
+| Render readiness overruns in the two seconds after reveal | 0 | 2 |
+
+The p95 improvement came with worse isolated readiness outliers. The
+largest covered frame reached 20.56 ms, including 7.16 ms in view
+preparation and 8.47 ms in the subsequent Prepare stage. It spent 0.15
+ms in asset preparation. We still upload the compact meshes on the
+render path, and two of the logged upload frames exceeded 8.33 ms.
+
+The earliest screenshot was black in both variants. A later captured
+loading panel preceded the complete reveal. Time to the first visible
+loading panel remains unverified. In the timing
+runs the first presented buffer was 300–304 ms after launch with the
+control and 304–319 ms with the change. An intermediate 2D-camera
+experiment caused 43–114 ms readiness spikes when activating the 3D
+camera and was discarded. The retained path uses the configured scene
+camera throughout. A loading status label was added after these replays.
+
+Both warm race launches completed. GPU p95 across eight seconds of
+driving was 6.97 ms in the control and 7.04 ms with compact meshes
+reused from the preview. Six candidate GPU samples exceeded 8.33 ms,
+compared with one in the control. This pair covers a single track.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,

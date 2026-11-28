@@ -64,6 +64,14 @@ pub(super) struct Building {
     selection: Selection,
     task: Task<Result<Prepared, String>>,
 }
+
+#[cfg(test)]
+impl Building {
+    pub(super) fn finished(&self) -> bool {
+        self.task.is_finished()
+    }
+}
+
 struct Prepared {
     track: Track,
     car: std::sync::Arc<nfm_sim::car::CarDefinition>,
@@ -90,7 +98,7 @@ fn prepare(
         PlayerCount::default(),
     );
     let track = definition.track().clone();
-    let geometry = Some(presentation::TrackGeometry::prepare(&track));
+    let geometry = Some(presentation::TrackGeometry::prepare_preview(&track));
     Ok(Prepared {
         track,
         car,
@@ -114,6 +122,7 @@ pub(super) struct Scene {
 }
 #[derive(SystemParam)]
 pub(super) struct RequestContext<'w, 's> {
+    graphics: Option<Res<'w, presentation::PreviewGraphics>>,
     library: Res<'w, super::library::Library>,
     browser: Res<'w, super::browse::Browser>,
     campaigns: Res<'w, super::campaign::Campaigns>,
@@ -144,6 +153,7 @@ pub(super) fn request(
         network,
         page,
         mut previous,
+        graphics,
     } = context;
     let (track, car) = browser.groups();
     let key = (*page, track, car);
@@ -178,7 +188,11 @@ pub(super) fn request(
             commands.entity(scene.root).insert(Visibility::Inherited);
             commands.remove_resource::<Pending>();
             commands.remove_resource::<Building>();
-            *status = PreviewStatus::Ready;
+            *status = if graphics.is_some() {
+                PreviewStatus::Loading
+            } else {
+                PreviewStatus::Ready
+            };
             return;
         }
         // A new track needs a placeholder. Car/paint changes retain the stage
@@ -209,6 +223,7 @@ pub(super) fn request(
 }
 #[derive(SystemParam)]
 pub(super) struct PreviewRender<'w, 's> {
+    first_frame: Option<Res<'w, super::preview_boot::FirstMenuFrame>>,
     meshes: ResMut<'w, Assets<Mesh>>,
     images: ResMut<'w, Assets<Image>>,
     materials: ResMut<'w, Assets<StandardMaterial>>,
@@ -218,16 +233,30 @@ pub(super) struct PreviewRender<'w, 's> {
     car_assets: ResMut<'w, presentation::CarRenderAssets>,
     camera: Single<'w, 's, Entity, With<presentation::RaceCamera>>,
 }
+#[derive(SystemParam)]
+pub(super) struct LoadWork<'w> {
+    pending: Option<Res<'w, Pending>>,
+    building: Option<ResMut<'w, Building>>,
+    existing: Option<Res<'w, Scene>>,
+    wait_for_renderer: Option<Res<'w, presentation::WaitForPreviewRenderer>>,
+    graphics: Option<Res<'w, presentation::PreviewGraphics>>,
+}
+
 pub(super) fn load(
     mut commands: Commands,
-    work: (Option<Res<Pending>>, Option<ResMut<Building>>),
-    existing: Option<Res<Scene>>,
+    work: LoadWork,
     server: Res<AssetServer>,
     assets: (Res<Assets<StageAsset>>, Res<Assets<CarAsset>>),
     mut render: PreviewRender,
     mut status: ResMut<PreviewStatus>,
 ) {
-    let (pending, building) = work;
+    let LoadWork {
+        pending,
+        building,
+        existing,
+        wait_for_renderer,
+        graphics,
+    } = work;
     let Some(pending) = pending else {
         return;
     };
@@ -243,7 +272,7 @@ pub(super) fn load(
     {
         let snapshot =
             CarSnapshot::on_grid(&stage.track, &car.0, PlayerId(0), PlayerCount::default());
-        install(
+        let root = install(
             &mut commands,
             &mut render,
             existing.as_deref(),
@@ -257,7 +286,7 @@ pub(super) fn load(
             },
         );
         commands.remove_resource::<Building>();
-        *status = PreviewStatus::Ready;
+        finish_install(&mut commands, &mut status, graphics.is_some(), root);
         return;
     }
     let Some(mut building) = building else {
@@ -284,6 +313,15 @@ pub(super) fn load(
         });
         return;
     };
+    // The worker can build geometry during the first draw, but publishing it
+    // would put all of its renderer uploads ahead of the loading UI.
+    if render
+        .first_frame
+        .as_ref()
+        .is_some_and(|frame| !frame.submitted())
+    {
+        return;
+    }
     let Some(result) = check_ready(&mut building.task) else {
         return;
     };
@@ -300,7 +338,7 @@ pub(super) fn load(
             return;
         }
     };
-    install(
+    let root = install(
         &mut commands,
         &mut render,
         existing.as_deref(),
@@ -308,7 +346,50 @@ pub(super) fn load(
         pending.stage.clone(),
         prepared,
     );
-    *status = PreviewStatus::Ready;
+    finish_install(
+        &mut commands,
+        &mut status,
+        wait_for_renderer.is_some(),
+        root,
+    );
+}
+
+fn finish_install(commands: &mut Commands, status: &mut PreviewStatus, wait: bool, root: Entity) {
+    if wait {
+        commands.insert_resource(presentation::PreviewGraphics(
+            presentation::PendingPresentation::default(),
+            root,
+        ));
+    } else {
+        *status = PreviewStatus::Ready;
+    }
+}
+
+pub(super) fn finish_graphics(
+    mut commands: Commands,
+    graphics: Res<presentation::PreviewGraphics>,
+    scene: Res<Scene>,
+    selection: Res<Selection>,
+    visibility: Query<&Visibility>,
+    mut status: ResMut<PreviewStatus>,
+) {
+    if scene.selection.stage != selection.stage
+        || visibility
+            .get(scene.root)
+            .is_ok_and(|visibility| *visibility == Visibility::Hidden)
+    {
+        return;
+    }
+    if let Some(error) = graphics.error() {
+        *status = PreviewStatus::Failed(error);
+        commands.entity(scene.root).despawn();
+        commands.remove_resource::<Scene>();
+    } else if graphics.0.ready() {
+        *status = PreviewStatus::Ready;
+    } else {
+        return;
+    }
+    commands.remove_resource::<presentation::PreviewGraphics>();
 }
 fn install(
     commands: &mut Commands,
@@ -317,7 +398,7 @@ fn install(
     selection: Selection,
     stage_asset: Handle<StageAsset>,
     prepared: Prepared,
-) {
+) -> Entity {
     let PreviewRender {
         meshes,
         images,
@@ -327,6 +408,7 @@ fn install(
         car_materials,
         car_assets,
         camera,
+        ..
     } = render;
     let camera = **camera;
     let Prepared {
@@ -412,6 +494,7 @@ fn install(
         starting: false,
     });
     commands.remove_resource::<Pending>();
+    root
 }
 
 #[derive(SystemParam)]

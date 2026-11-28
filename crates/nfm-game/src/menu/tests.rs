@@ -116,6 +116,30 @@ fn action(app: &mut App, action: Action) {
 }
 
 #[test]
+fn finished_track_waits_for_the_first_loading_frame_before_installing() {
+    use preview_boot::FirstMenuFrame;
+    let mut app = app();
+    wait(&mut app, ready);
+    let original = app.world().resource::<preview::Scene>().root;
+    let first = FirstMenuFrame::default();
+    app.insert_resource(first.clone());
+
+    action(&mut app, Action::Next);
+    wait(&mut app, |world| {
+        world
+            .get_resource::<preview::Building>()
+            .is_some_and(preview::Building::finished)
+    });
+    app.update();
+    assert!(!ready(app.world()));
+    assert_eq!(app.world().resource::<preview::Scene>().root, original);
+
+    first.submit_for_test();
+    wait(&mut app, ready);
+    assert_ne!(app.world().resource::<preview::Scene>().root, original);
+}
+
+#[test]
 fn returning_to_a_screen_restores_its_initial_focus_not_the_last_selection() {
     use bevy::input_focus::InputFocus;
     use navigation::Intent;
@@ -442,7 +466,7 @@ fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_des
     assert!(
         scenery
             .iter(app.world())
-            .all(|visibility| *visibility == Visibility::Hidden)
+            .all(|visibility| *visibility == Visibility::Inherited)
     );
     let first_root = app.world().resource::<preview::Scene>().root;
     let persistent_camera = app.world().resource::<preview::Scene>().camera;
@@ -527,6 +551,40 @@ fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_des
     assert!(!app.world().contains_resource::<preview::Scene>());
     assert!(!app.world().contains_resource::<crate::audio::MenuMusic>());
     assert!(app.world().get_entity(stage_two_root).is_ok());
+}
+
+#[test]
+fn preview_stays_covered_until_its_render_acknowledgement() {
+    use crate::presentation::{PreviewGraphics, WaitForPreviewRenderer};
+    let mut app = app();
+    app.insert_resource(WaitForPreviewRenderer);
+    wait(&mut app, World::contains_resource::<PreviewGraphics>);
+    let overlay = app
+        .world_mut()
+        .query_filtered::<Entity, With<ui::Overlay>>()
+        .single(app.world())
+        .unwrap();
+    let stage = app.world().resource::<preview::Scene>().root;
+    assert_eq!(
+        app.world().get::<Visibility>(stage),
+        Some(&Visibility::Inherited)
+    );
+    assert!(!ready(app.world()));
+    assert_eq!(
+        app.world().get::<BackgroundColor>(overlay),
+        Some(&BackgroundColor(Color::srgb(0.025, 0.035, 0.05)))
+    );
+    app.world()
+        .resource::<PreviewGraphics>()
+        .0
+        .complete_for_test(Ok(()));
+    app.update();
+    assert!(ready(app.world()));
+    assert_eq!(
+        app.world().get::<BackgroundColor>(overlay),
+        Some(&BackgroundColor(Color::NONE))
+    );
+    assert_eq!(app.world().resource::<preview::Scene>().root, stage);
 }
 
 #[test]

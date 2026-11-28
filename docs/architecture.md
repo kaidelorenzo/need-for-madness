@@ -125,13 +125,14 @@ styling and dispatch. Both rendering and event validation use the same active-la
 resolver. Preview assets load asynchronously
 through the ordinary content loaders. Track changes replace a disposable scene
 hierarchy; car changes replace only its car hierarchy. `spawn_world`, `spawn_car`
-and the camera factory are shared with the race renderer. Generated boundary
-placements carry presentation metadata; the overview hides those objects,
-decorative models and mountains. Ground meshes continue their outer tiles beyond
-the view distance, without a separate backdrop or a rectangular color seam.
-This leaves collision geometry untouched. Java also suppresses decorative
-objects during track selection (`ContO.d`, `trk == 1`), but retains mountains;
-our high overview deliberately omits them.
+and the camera factory are shared with the race renderer. At launch the menu
+submits its loading panel before publishing the prepared track. The worker
+merges static preview meshes into larger spatial batches, which stay in use
+through the offline grid handoff. Track changes keep the
+menu background opaque until the renderer acknowledges the new preview. The
+preview includes boundary artwork, decorative models and mountain backdrops
+throughout the camera move. Ground meshes continue their outer tiles beyond the
+view distance and share the track's ground color.
 
 Menu camera travel and orbit use presentation time. Selection uses a fixed grid
 anchor and orbit distance for every car. Travel interpolates the focus and polar

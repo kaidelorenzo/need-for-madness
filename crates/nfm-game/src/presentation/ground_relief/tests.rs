@@ -316,19 +316,12 @@ fn camera_and_overview_changes_update_indices_without_rebuilding_geometry() {
         .get(&mesh)
         .unwrap()
         .clone();
-    let indices = |app: &App| match app
-        .world()
-        .resource::<Assets<Mesh>>()
-        .get(&mesh)
-        .unwrap()
-        .indices()
-        .unwrap()
-    {
-        Indices::U32(v) => v.clone(),
-        Indices::U16(_) => unreachable!(),
-    };
+    let indices = |app: &App| app.world().get::<Ordered>(entity).unwrap().current.clone();
     let first = indices(&app);
     assert_eq!(first.len(), 12);
+    app.world_mut()
+        .resource_mut::<Messages<bevy::asset::AssetEvent<Mesh>>>()
+        .clear();
     *app.world_mut().get_mut::<Transform>(camera).unwrap() = Transform::from_xyz(0.0, 2.0, -8.0);
     app.update();
     assert_ne!(
@@ -347,21 +340,18 @@ fn camera_and_overview_changes_update_indices_without_rebuilding_geometry() {
     *app.world_mut().get_mut::<Transform>(camera).unwrap() = Transform::from_xyz(0.0, 2.0, 8.0);
     app.update();
     assert_eq!(indices(&app), first);
+    let geometry = app.world().resource::<Assets<Mesh>>().get(&mesh).unwrap();
+    assert_eq!(positions(geometry), positions(&original));
     assert_eq!(
-        positions(app.world().resource::<Assets<Mesh>>().get(&mesh).unwrap()),
-        positions(&original)
+        geometry.indices().unwrap().iter().collect::<Vec<_>>(),
+        original.indices().unwrap().iter().collect::<Vec<_>>()
     );
     assert_eq!(
         app.world().resource::<Assets<Mesh>>().len(),
         1,
         "all transitions reuse the mesh"
     );
-    // Flush creation/reorder events. A stationary camera must not upload the mesh again.
-    app.update();
-    app.world_mut()
-        .resource_mut::<Messages<bevy::asset::AssetEvent<Mesh>>>()
-        .clear();
-    app.update();
+    // The camera and overview changed without dirtying the vertex asset.
     assert!(
         app.world()
             .resource::<Messages<bevy::asset::AssetEvent<Mesh>>>()

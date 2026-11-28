@@ -2,6 +2,7 @@
 //! Painter ordering handles relief overlap; the pass never writes relief depth.
 mod order;
 mod pass;
+mod upload;
 use bevy::{
     asset::AssetEventSystems,
     mesh::Indices,
@@ -73,6 +74,7 @@ pub(super) fn install(app: &mut App) {
         bevy::render::extract_component::ExtractComponentPlugin::<StageOrder>::default(),
         pass::Plugin,
     ));
+    upload::install(app);
     app.add_systems(
         PostUpdate,
         (materialize, sort)
@@ -132,6 +134,7 @@ struct Ordered {
     tree: order::Node,
     mesh: Handle<Mesh>,
     overview_root: Entity,
+    index_count: usize,
     current: Vec<u32>,
     scratch: Vec<u32>,
 }
@@ -158,6 +161,7 @@ fn materialize(
                 tree: prepared.tree,
                 mesh,
                 overview_root: pending.overview_root,
+                index_count: current.len(),
                 current,
                 scratch: Vec::new(),
             },
@@ -168,7 +172,6 @@ fn sort(
     cameras: Query<(&Camera, &GlobalTransform, &Projection), With<Camera3d>>,
     visibility: Query<&Visibility>,
     mut batches: Query<&mut Ordered>,
-    mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let Some((_, pose, projection)) = cameras.iter().find(|(camera, _, _)| camera.is_active) else {
         return;
@@ -183,7 +186,6 @@ fn sort(
             .is_ok_and(|v| *v != Visibility::Hidden);
         let Ordered {
             tree,
-            mesh,
             current,
             scratch,
             ..
@@ -193,13 +195,7 @@ fn sort(
         if scratch == current {
             continue;
         }
-        if let Some(mut asset) = meshes.get_mut(&*mesh) {
-            let Some(Indices::U32(indices)) = asset.indices_mut() else {
-                unreachable!()
-            };
-            indices.clone_from(scratch);
-            std::mem::swap(current, scratch);
-        }
+        std::mem::swap(current, scratch);
     }
 }
 #[cfg(test)]

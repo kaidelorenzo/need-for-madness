@@ -17,6 +17,7 @@ mod paint;
 mod text_entry;
 pub(crate) use network::{PreparedLobby, Session as LobbySession};
 mod preview;
+mod preview_boot;
 pub(crate) mod rejoin;
 pub(crate) mod settings;
 #[cfg(test)]
@@ -69,6 +70,7 @@ impl Plugin for MenuPlugin {
         app.insert_resource(InitialServer(server));
         if self.initially_open {
             app.insert_state(RacePhase::Menu);
+            preview_boot::install(app);
         }
         settings::install(app);
         navigation::install(app);
@@ -117,11 +119,14 @@ impl Plugin for MenuPlugin {
                     music.in_set(MusicCue),
                     preview::request,
                     preview::load,
+                    preview::finish_graphics
+                        .run_if(resource_exists::<crate::presentation::PreviewGraphics>),
                     preview::roster::update,
                     preview::spawn_lineup,
                     preview::animate_arrival,
                     camera::update,
                     camera::atmosphere,
+                    ui::cover_preview,
                     ui::update,
                     ui::update_tips,
                     ui::update_stats,
@@ -362,6 +367,7 @@ fn cleanup(
     commands.remove_resource::<preview::PreloadedCars>();
     commands.remove_resource::<preview::Pending>();
     commands.remove_resource::<preview::Building>();
+    commands.remove_resource::<crate::presentation::PreviewGraphics>();
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -17,11 +17,15 @@ pub(crate) struct TrackGeometry {
     pub(super) backdrop: Option<super::backdrop::Prepared>,
     meshes: Vec<Mesh>,
     objects: Vec<ObjectGeometry>,
+    batches: std::collections::BTreeMap<BatchKey, Mesh>,
+    surface_materials: Vec<StageMaterial>,
     ground: super::ground::Ground,
     relief: Option<super::ground_relief::Prepared>,
 }
 
 struct ObjectGeometry {
+    transform: Transform,
+    overview_scenery: bool,
     surfaces: Vec<SurfaceGeometry>,
     ground: Vec<SurfaceGeometry>,
     checkpoint_art: Option<usize>,
@@ -50,41 +54,34 @@ fn track_light_material(night: bool) -> StandardMaterial {
 }
 
 struct TrackMaterials {
-    handles: Vec<Handle<StageMaterial>>,
+    values: Vec<StageMaterial>,
     layers: std::collections::BTreeMap<(usize, u16, bool, bool), usize>,
 }
 impl TrackMaterials {
-    fn new(materials: &mut Assets<StageMaterial>, night: bool) -> Self {
+    fn new(night: bool) -> Self {
         Self {
-            handles: vec![
-                materials.add(StageMaterial {
+            values: vec![
+                StageMaterial {
                     base: track_material(),
                     ..default()
-                }),
-                materials.add(StageMaterial {
+                },
+                StageMaterial {
                     base: glass_material(),
                     ..default()
-                }),
-                materials.add(StageMaterial {
+                },
+                StageMaterial {
                     base: track_light_material(night),
                     ..default()
-                }),
-                materials.add(StageMaterial {
+                },
+                StageMaterial {
                     base: track_light_material(night),
                     ..default()
-                }),
+                },
             ],
             layers: std::collections::BTreeMap::new(),
         }
     }
-    fn layer_slot(
-        &mut self,
-        surface: usize,
-        layer: u16,
-        top_art: bool,
-        early: bool,
-        materials: &mut Assets<StageMaterial>,
-    ) -> usize {
+    fn layer_slot(&mut self, surface: usize, layer: u16, top_art: bool, early: bool) -> usize {
         *self
             .layers
             .entry((surface, layer, top_art, early))
@@ -92,10 +89,7 @@ impl TrackMaterials {
                 if layer == 0 && !top_art && !early {
                     return surface;
                 }
-                let mut material = materials
-                    .get(&self.handles[surface])
-                    .expect("surface material exists")
-                    .clone();
+                let mut material = self.values[surface].clone();
                 material.base.depth_bias = layer_depth_bias(layer);
                 if early {
                     material.base.alpha_mode = AlphaMode::Blend;
@@ -108,8 +102,8 @@ impl TrackMaterials {
                     // authored color is not darkened by the face's slope.
                     material.base.unlit = true;
                 }
-                let index = self.handles.len();
-                self.handles.push(materials.add(material));
+                let index = self.values.len();
+                self.values.push(material);
                 index
             })
     }
@@ -223,6 +217,9 @@ fn prepare_layers(
 /// Keep static draw preparation bounded without turning the entire stage into
 /// one mesh that remains visible whenever any small part enters the frustum.
 const CHUNK_SIZE: f32 = 64.0;
+// The menu first draws the whole track. Use fewer uploads for its static
+// opaque artwork while retaining spatial culling through the grid handoff.
+const PREVIEW_CHUNK_SIZE: f32 = 256.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct BatchKey {
@@ -241,11 +238,12 @@ impl BatchKey {
         overview_scenery: bool,
         early: bool,
         layer: u16,
+        chunk_size: f32,
     ) -> Self {
         Self {
             cell: [
-                (position.x / CHUNK_SIZE).floor() as i32,
-                (position.z / CHUNK_SIZE).floor() as i32,
+                (position.x / chunk_size).floor() as i32,
+                (position.z / chunk_size).floor() as i32,
             ],
             material,
             overview_scenery,
@@ -269,6 +267,42 @@ fn add_to_batch(
     } else {
         batches.insert(key, mesh);
     }
+}
+
+fn prepare_batches(
+    objects: &[ObjectGeometry],
+    meshes: &[Mesh],
+    materials: &mut TrackMaterials,
+    chunk_size: f32,
+) -> std::collections::BTreeMap<BatchKey, Mesh> {
+    let mut batches = std::collections::BTreeMap::new();
+    for object in objects {
+        for surface in object.surfaces.iter().chain(&object.ground) {
+            if surface.surface == ModelSurface::Glass as usize {
+                continue;
+            }
+            let material = materials.layer_slot(
+                surface.surface,
+                surface.layer,
+                surface.top_art,
+                surface.early,
+            );
+            add_to_batch(
+                &mut batches,
+                BatchKey::new(
+                    object.transform.translation,
+                    material,
+                    object.overview_scenery,
+                    surface.early,
+                    surface.layer,
+                    chunk_size,
+                ),
+                &meshes[surface.mesh],
+                object.transform,
+            );
+        }
+    }
+    batches
 }
 
 fn spawn_batches(
@@ -359,11 +393,26 @@ fn prepare_surfaces(
 }
 
 impl TrackGeometry {
+    pub fn prepare(track: &Track) -> Self {
+        Self::prepare_with_chunk_size(track, CHUNK_SIZE)
+    }
+
+    pub fn prepare_preview(track: &Track) -> Self {
+        let mut geometry = Self::prepare_with_chunk_size(track, PREVIEW_CHUNK_SIZE);
+        for mesh in geometry.batches.values_mut() {
+            // All attributes participate in the comparison, so authored
+            // normals and colors at hard edges keep their separate vertices.
+            mesh.merge_duplicate_vertices()
+                .expect("unindexed static track triangles");
+        }
+        geometry
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "Stage assembly shares the source cache and relief builder through one object pass"
     )]
-    pub fn prepare(track: &Track) -> Self {
+    fn prepare_with_chunk_size(track: &Track, chunk_size: f32) -> Self {
         let mut mesh_data = Vec::new();
         let mut objects = Vec::with_capacity(track.objects.len());
         let mut add = |mesh| {
@@ -422,14 +471,10 @@ impl TrackGeometry {
             let mut ordinary_ground = Vec::new();
             let transform = Transform::from_translation(world_position(object.position))
                 .with_rotation(Quat::from_rotation_y((object.yaw as f32).to_radians()));
+            let overview_scenery = object.boundary || object.model.semantics().decorative;
             for (mut surface, mesh) in ground_mesh.drain(..).zip(relief_meshes) {
                 if plane.is_some() && !surface.early {
-                    relief.push(
-                        &mesh,
-                        transform,
-                        surface.layer,
-                        object.boundary || object.model.semantics().decorative,
-                    );
+                    relief.push(&mesh, transform, surface.layer, overview_scenery);
                 } else {
                     surface.mesh = add(mesh);
                     ordinary_ground.push(surface);
@@ -453,6 +498,8 @@ impl TrackGeometry {
                     ))
                 });
             objects.push(ObjectGeometry {
+                transform,
+                overview_scenery,
                 surfaces: surface_meshes,
                 ground: ground_mesh,
                 checkpoint_art: checkpoint_art_mesh,
@@ -460,18 +507,18 @@ impl TrackGeometry {
                 checkpoint_index,
             });
         }
+        let mut surface_materials = TrackMaterials::new(night);
+        let batches = prepare_batches(&objects, &mesh_data, &mut surface_materials, chunk_size);
         Self {
             backdrop: Some(super::backdrop::prepare(track)),
             meshes: mesh_data,
             objects,
+            batches,
+            surface_materials: surface_materials.values,
             ground: scenery_ground(track),
             relief: relief.finish(),
         }
     }
-    #[expect(
-        clippy::too_many_lines,
-        reason = "Keep the existing stage hierarchy and material batching together"
-    )]
     pub fn spawn(
         self,
         commands: &mut ChildSpawnerCommands,
@@ -479,34 +526,32 @@ impl TrackGeometry {
         images: &mut Assets<Image>,
         materials: &mut Assets<StandardMaterial>,
         stage_materials: &mut Assets<StageMaterial>,
-        track: &Track,
     ) {
         let TrackGeometry {
             backdrop: _,
             meshes: prepared_meshes,
             objects,
+            batches,
+            surface_materials,
             ground,
             relief,
         } = self;
-        let mut surface_materials =
-            TrackMaterials::new(stage_materials, track.atmosphere.lights_on);
+        let surface_materials: Vec<_> = surface_materials
+            .into_iter()
+            .map(|material| stage_materials.add(material))
+            .collect();
         let checkpoint_art_material = materials.add(checkpoint_art_material());
-        // One visibility owner keeps the menu's overview transition cheap and
-        // makes every decorative chunk inherit the same state.
+        // Stage boundary and decorative geometry share a scene parent.
         let overview_root = commands
             .spawn((OverviewScenery, Transform::default(), Visibility::default()))
             .id();
         if let Some(prepared) = relief {
             prepared.spawn(commands, overview_root);
         }
-        let mut batches = std::collections::BTreeMap::new();
         let mut loose_handles = std::collections::HashMap::new();
-        for (object, geometry) in track.objects.iter().zip(objects) {
-            let position = world_position(object.position);
-            let yaw = (object.yaw as f32).to_radians();
-            let transform =
-                Transform::from_translation(position).with_rotation(Quat::from_rotation_y(yaw));
-            let overview_scenery = object.boundary || object.model.semantics().decorative;
+        for geometry in objects {
+            let transform = geometry.transform;
+            let overview_scenery = geometry.overview_scenery;
             for surface in geometry.surfaces.into_iter().chain(geometry.ground) {
                 if surface.surface == ModelSurface::Glass as usize {
                     let handle = loose_handles
@@ -515,33 +560,13 @@ impl TrackGeometry {
                         .clone();
                     let mut entity = commands.spawn((
                         Mesh3d(handle),
-                        MeshMaterial3d(surface_materials.handles[surface.surface].clone()),
+                        MeshMaterial3d(surface_materials[surface.surface].clone()),
                         transform,
                         bevy::light::NotShadowCaster,
                     ));
                     if overview_scenery {
                         entity.insert(ChildOf(overview_root));
                     }
-                } else {
-                    let material = surface_materials.layer_slot(
-                        surface.surface,
-                        surface.layer,
-                        surface.top_art,
-                        surface.early,
-                        stage_materials,
-                    );
-                    add_to_batch(
-                        &mut batches,
-                        BatchKey::new(
-                            position,
-                            material,
-                            overview_scenery,
-                            surface.early,
-                            surface.layer,
-                        ),
-                        &prepared_meshes[surface.mesh],
-                        transform,
-                    );
                 }
             }
             if let Some(mesh) = geometry.checkpoint_art {
@@ -583,13 +608,7 @@ impl TrackGeometry {
                 }
             }
         }
-        spawn_batches(
-            commands,
-            meshes,
-            &surface_materials.handles,
-            batches,
-            overview_root,
-        );
+        spawn_batches(commands, meshes, &surface_materials, batches, overview_root);
         spawn_ground(commands, meshes, images, stage_materials, ground);
     }
 }
@@ -699,8 +718,7 @@ mod tests {
                 |_| false,
             );
             assert!(!surfaces.is_empty());
-            let mut assets = Assets::<StageMaterial>::default();
-            let mut materials = TrackMaterials::new(&mut assets, false);
+            let mut materials = TrackMaterials::new(false);
             for surface in surfaces {
                 assert!(surface.top_art);
                 let mesh = &meshes[surface.mesh];
@@ -718,9 +736,8 @@ mod tests {
                     surface.layer,
                     surface.top_art,
                     surface.early,
-                    &mut assets,
                 );
-                let material = &assets.get(&materials.handles[index]).unwrap().base;
+                let material = &materials.values[index].base;
                 assert_eq!(
                     material.cull_mode,
                     Some(bevy::render::render_resource::Face::Back)
@@ -736,6 +753,39 @@ mod tests {
     use crate::presentation::model_mesh::stage_ground_layers;
     use bevy::{color::ColorToComponents, mesh::VertexAttributeValues};
     use nfm_sim::model::LightChannel;
+
+    #[test]
+    fn preview_batches_reduce_uploads_and_preserve_material_and_layer_counts() {
+        let track = nfm_content::Catalog::embedded().stage("1").unwrap();
+        let driving = TrackGeometry::prepare(&track);
+        let preview = TrackGeometry::prepare_preview(&track);
+        let counts = |geometry: &TrackGeometry| {
+            let mut counts = std::collections::BTreeMap::new();
+            for (key, mesh) in &geometry.batches {
+                *counts
+                    .entry((
+                        key.material,
+                        key.overview_scenery,
+                        key.early,
+                        key.ground_order,
+                    ))
+                    .or_insert(0) += mesh
+                    .indices()
+                    .map_or_else(|| mesh.count_vertices(), bevy::mesh::Indices::len);
+            }
+            counts
+        };
+        assert_eq!(counts(&preview), counts(&driving));
+        assert!(preview.batches.len() * 2 < driving.batches.len());
+        let vertex_bytes = |geometry: &TrackGeometry| {
+            geometry
+                .batches
+                .values()
+                .map(Mesh::get_vertex_buffer_size)
+                .sum::<usize>()
+        };
+        assert!(vertex_bytes(&preview) < vertex_bytes(&driving));
+    }
 
     #[test]
     fn rough_road_prepares_full_height_relief_separate_from_solid_ground() {
@@ -1072,7 +1122,6 @@ mod tests {
                             &mut images,
                             &mut materials,
                             &mut stage_materials,
-                            &track,
                         );
                     });
                 },

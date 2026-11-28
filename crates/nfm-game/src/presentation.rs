@@ -45,6 +45,7 @@ pub(super) use navigation::NavigationSettings;
 #[cfg(test)]
 pub(crate) use startup::StartupOverlay;
 pub(super) use startup::{PendingPresentation, WaitForRenderer};
+pub(crate) use startup::{PreviewGraphics, WaitForPreviewRenderer};
 mod effects;
 mod network;
 mod repair;
@@ -352,10 +353,7 @@ fn setup_hud(mut commands: Commands, mut arrows: ResMut<Assets<navigation::Arrow
 #[derive(Component)]
 struct StageVisual;
 
-/// Perimeter and decorative scenery omitted from the high menu overview.
-/// Java also hides decorative objects for `trk == 1`:
-/// <https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L1333>.
-/// Omitting the cloud/mountain backdrops and generated perimeter artwork is a presentation choice.
+/// Groups perimeter and decorative scenery, including the relief batch's overview faces.
 #[derive(Component)]
 pub(super) struct OverviewScenery;
 
@@ -523,7 +521,7 @@ fn spawn_track(
     if !track.objects.is_empty() {
         geometry
             .unwrap_or_else(|| TrackGeometry::prepare(track))
-            .spawn(commands, meshes, images, materials, stage_materials, track);
+            .spawn(commands, meshes, images, materials, stage_materials);
         return;
     }
     let ground = materials.add(Color::srgb(0.37, 0.43, 0.32));
