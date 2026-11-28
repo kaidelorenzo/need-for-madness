@@ -10,6 +10,7 @@ use super::{
 use crate::{
     content::{CarAsset, StageAsset},
     presentation,
+    race::startup::{GridPreparation, OfflinePreload},
 };
 use bevy::{
     asset::LoadState,
@@ -416,6 +417,8 @@ fn install(
 #[derive(SystemParam)]
 pub(super) struct LineupWork<'w> {
     plan: Option<Res<'w, super::LaunchPlan>>,
+    network: Res<'w, super::network::NetworkMenu>,
+    offline: Option<ResMut<'w, OfflinePreload>>,
     preloaded: Option<Res<'w, PreloadedCars>>,
     track: Option<Res<'w, Track>>,
     scene: Option<ResMut<'w, Scene>>,
@@ -447,45 +450,25 @@ pub(super) fn spawn_lineup(
     if *page != super::Page::Starting || scene.lineup {
         return;
     }
-    let handles = plan
-        .0
-        .cars
-        .iter()
-        .map(|key| {
-            render
-                .library
-                .cars
-                .iter()
-                .position(|entry| &entry.key == key)
-                .and_then(|index| preloaded.0.get(index))
-        })
-        .collect::<Option<Vec<_>>>();
-    let Some(handles) = handles else {
-        // The race loader owns errors and works with content outside the menu
-        // index. Skip the preview lineup if it cannot represent that roster.
-        scene.lineup = true;
-        return;
+    let grid = if work.network.launch.is_some() {
+        network_grid(plan, preloaded, track, &render.library, &cars, &server)
+            .map(|definition| (definition, None))
+    } else {
+        work.offline
+            .as_deref_mut()
+            .map_or(GridPreparation::Waiting, OfflinePreload::take_menu_grid)
+            .map(|(definition, prepared)| (definition, Some(prepared)))
     };
-    if handles.iter().any(|handle| {
-        matches!(
-            server.get_load_state(handle.id()),
-            Some(LoadState::Failed(_))
-        )
-    }) {
-        scene.lineup = true;
-        return;
-    }
-    let Some(definitions) = handles
-        .iter()
-        .map(|handle| cars.get(*handle).map(|car| car.0.clone()))
-        .collect::<Option<Vec<_>>>()
-    else {
-        return;
+    let (definition, prepared) = match grid {
+        GridPreparation::Waiting => return,
+        GridPreparation::Unavailable => {
+            scene.lineup = true;
+            return;
+        }
+        GridPreparation::Ready(grid) => grid,
     };
-    let Ok(definition) = plan.0.assemble(track.clone(), definitions, plan.1) else {
-        scene.lineup = true;
-        return;
-    };
+    let mut prepared_cars =
+        prepared.map(|grid| grid.install(&mut render.car_assets, &mut render.meshes));
     let animate = scene.roster.is_none();
     commands.entity(scene.car).despawn();
     for entity in scene.other_cars.drain(..) {
@@ -493,8 +476,17 @@ pub(super) fn spawn_lineup(
     }
     for (slot, model) in definition.cars().iter().enumerate() {
         let id = PlayerId(u8::try_from(slot).expect("validated roster"));
-        let car = CarSnapshot::on_grid(definition.track(), model, id, definition.players());
-        let entity = presentation::spawn_car(
+        let (car, prepared) = match &mut prepared_cars {
+            Some(cars) => {
+                let (car, prepared) = cars.next().expect("prepared geometry for each car");
+                (car, Some(prepared))
+            }
+            None => (
+                CarSnapshot::on_grid(definition.track(), model, id, definition.players()),
+                None,
+            ),
+        };
+        let entity = presentation::spawn_prepared_car(
             &mut commands,
             &mut render.meshes,
             (&mut render.materials, &mut render.car_materials),
@@ -502,6 +494,7 @@ pub(super) fn spawn_lineup(
             model,
             definition.paint(id),
             &mut render.car_assets,
+            prepared,
         );
         commands.entity(entity).insert(ChildOf(scene.root));
         if slot == plan.2 {
@@ -516,6 +509,52 @@ pub(super) fn spawn_lineup(
     }
     scene.lineup = true;
     scene.grid = Some(definition.fingerprint());
+}
+
+fn network_grid(
+    plan: &super::LaunchPlan,
+    preloaded: &PreloadedCars,
+    track: &Track,
+    library: &super::library::Library,
+    cars: &Assets<CarAsset>,
+    server: &AssetServer,
+) -> GridPreparation<std::sync::Arc<nfm_sim::definition::RaceDefinition>> {
+    let handles = plan
+        .0
+        .cars
+        .iter()
+        .map(|key| {
+            library
+                .cars
+                .iter()
+                .position(|entry| &entry.key == key)
+                .and_then(|index| preloaded.0.get(index))
+        })
+        .collect::<Option<Vec<_>>>();
+    let Some(handles) = handles else {
+        // The race loader owns errors and works with content outside the menu
+        // index. Skip the preview lineup if it cannot represent that roster.
+        return GridPreparation::Unavailable;
+    };
+    if handles.iter().any(|handle| {
+        matches!(
+            server.get_load_state(handle.id()),
+            Some(LoadState::Failed(_))
+        )
+    }) {
+        return GridPreparation::Unavailable;
+    }
+    let Some(definitions) = handles
+        .iter()
+        .map(|handle| cars.get(*handle).map(|car| car.0.clone()))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return GridPreparation::Waiting;
+    };
+    match plan.0.assemble(track.clone(), definitions, plan.1) {
+        Ok(definition) => GridPreparation::Ready(definition),
+        Err(_) => GridPreparation::Unavailable,
+    }
 }
 
 /// Presentation-only settle onto the grid while the menu camera descends.

@@ -4865,6 +4865,34 @@ game. A single ready result there could avoid an extra task wakeup
 and keep cancellation and scene publication on the existing launch
 path. The prototype was removed from the source after measurement.
 
+#### Integrating starting-grid preparation into offline preload
+
+The existing offline preload task now publishes the race definition,
+start snapshots and prepared body and wheel meshes in one result. The
+menu installs the complete grid in a single update. The channel belongs
+to the same launch attempt as the race task, so dropping the preload
+also drops its pending grid. A matching grid transfers to the race as
+before. If it cannot transfer, race startup prepares the replacement
+on the worker. The online preview uses its existing lineup path.
+
+Nine focused menu and race tests passed. Two complete native release
+replays each cancelled a launch, started a race, returned through the
+pause menu, and started a second race. One used a fresh shader cache
+with Mailbox requested and one used a warm shader cache with FIFO.
+Both verified HDR and 4× MSAA at 2880 × 1920 and fixed 120 Hz. They
+checked that cancellation left no active race or preload, and that
+each of the four countdowns inherited the complete seven-car grid.
+A third replay timed out before the automated driver confirmed its
+cancellation and was excluded from the timing results.
+
+App time inside lineup installation and enqueueing was 0.13–0.24 ms
+across the four launches, with 1.232–1.243 seconds from Start Race
+to countdown. The cold first launch recorded a 9.06 ms CPU render
+frame during descent, after grid installation, and an 8.76 ms app
+frame during countdown with 6.49 ms in PostUpdate. No other app or
+CPU render frame exceeded 8.33 ms in the measured launch windows.
+Three separately measured surface spans exceeded the budget.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,

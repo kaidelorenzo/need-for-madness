@@ -638,15 +638,7 @@ impl PreparedRace {
                 for wheel in car.wheels.iter() {
                     wheels.add(wheel, rims);
                 }
-                Some(PreparedCar {
-                    polygons: car.body.polygons.clone(),
-                    wear: car.physics.face_wear.clone(),
-                    surfaces: build_car_surfaces(
-                        &car.body.polygons,
-                        Some(race.definition.paint(car.id)),
-                        &car.physics.face_wear,
-                    ),
-                })
+                Some(PreparedCar::new(car, race.definition.paint(car.id)))
             })
             .collect();
         Self {
@@ -657,10 +649,61 @@ impl PreparedRace {
     }
 }
 
-struct PreparedCar {
+/// Render data for the complete offline preview lineup, built with its roster.
+pub(super) struct PreparedGrid {
+    cars: Vec<(nfm_sim::race::CarSnapshot, PreparedCar)>,
+    wheels: car_assets::PreparedWheels,
+}
+
+impl PreparedGrid {
+    pub(super) fn new(definition: &nfm_sim::definition::RaceDefinition) -> Self {
+        let mut wheels = car_assets::PreparedWheels::default();
+        let cars = definition
+            .cars()
+            .iter()
+            .enumerate()
+            .map(|(slot, model)| {
+                let id = PlayerId(u8::try_from(slot).expect("validated roster"));
+                let car = nfm_sim::race::CarSnapshot::on_grid(
+                    definition.track(),
+                    model,
+                    id,
+                    definition.players(),
+                );
+                for wheel in car.wheels.iter() {
+                    wheels.add(wheel, model.model().rim_style());
+                }
+                let prepared = PreparedCar::new(&car, definition.paint(id));
+                (car, prepared)
+            })
+            .collect();
+        Self { cars, wheels }
+    }
+
+    pub(super) fn install(
+        self,
+        assets: &mut CarRenderAssets,
+        meshes: &mut Assets<Mesh>,
+    ) -> std::vec::IntoIter<(nfm_sim::race::CarSnapshot, PreparedCar)> {
+        assets.install_wheels(meshes, self.wheels);
+        self.cars.into_iter()
+    }
+}
+
+pub(super) struct PreparedCar {
     polygons: Arc<[nfm_sim::model::Polygon]>,
     wear: Arc<Vec<nfm_sim::legacy_physics::FaceWear>>,
     surfaces: [Option<Mesh>; ModelSurface::COUNT],
+}
+
+impl PreparedCar {
+    fn new(car: &nfm_sim::race::CarSnapshot, paint: CarPaint) -> Self {
+        Self {
+            polygons: car.body.polygons.clone(),
+            wear: car.physics.face_wear.clone(),
+            surfaces: build_car_surfaces(&car.body.polygons, Some(paint), &car.physics.face_wear),
+        }
+    }
 }
 
 pub(super) fn spawn_car(
@@ -681,7 +724,7 @@ pub(super) fn spawn_car(
     clippy::too_many_arguments,
     reason = "car scene installation uses shared asset collections"
 )]
-fn spawn_prepared_car(
+pub(super) fn spawn_prepared_car(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: (&mut Assets<StandardMaterial>, &mut Assets<CarMaterial>),

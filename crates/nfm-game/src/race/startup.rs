@@ -1,11 +1,15 @@
 //! Explicit application phases with owned data for settings exchange and asset loading.
 use super::{LocalPlayer, Mode, Race, RaceAssets, RacePlugin, StartSequence};
-use crate::content::{CarAsset, SelectionPaths, StageAsset};
+use crate::{
+    content::{CarAsset, SelectionPaths, StageAsset},
+    presentation::PreparedGrid,
+};
 use bevy::{
     asset::LoadState,
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
 };
+use futures::channel::oneshot;
 use nfm_config::LaunchMode;
 use nfm_content::RaceOptions;
 use nfm_net::connection::{Agreement, Connection};
@@ -158,6 +162,26 @@ struct OfflineLoad {
     assets: RaceAssets,
     settings: RaceSettings,
     work: PreloadWork,
+    grid: Option<oneshot::Receiver<MenuGrid>>,
+}
+
+// The menu consumes the complete grid while this attempt still owns the race task.
+type MenuGrid = (Arc<RaceDefinition>, PreparedGrid);
+
+pub(crate) enum GridPreparation<T> {
+    Waiting,
+    Ready(T),
+    Unavailable,
+}
+
+impl<T> GridPreparation<T> {
+    pub(crate) fn map<U>(self, ready: impl FnOnce(T) -> U) -> GridPreparation<U> {
+        match self {
+            Self::Waiting => GridPreparation::Waiting,
+            Self::Ready(value) => GridPreparation::Ready(ready(value)),
+            Self::Unavailable => GridPreparation::Unavailable,
+        }
+    }
 }
 
 enum PreloadWork {
@@ -178,7 +202,25 @@ impl OfflinePreload {
             assets,
             settings: RaceSettings { options, humans },
             work: PreloadWork::Loading,
+            grid: None,
         }))
+    }
+
+    pub(crate) fn take_menu_grid(&mut self) -> GridPreparation<MenuGrid> {
+        let Some(load) = &mut self.0 else {
+            return GridPreparation::Unavailable;
+        };
+        if matches!(load.work, PreloadWork::Failed(_)) {
+            return GridPreparation::Unavailable;
+        }
+        let Some(grid) = &mut load.grid else {
+            return GridPreparation::Waiting;
+        };
+        match grid.try_recv() {
+            Ok(Some(grid)) => GridPreparation::Ready(grid),
+            Ok(None) => GridPreparation::Waiting,
+            Err(_) => GridPreparation::Unavailable,
+        }
     }
 
     pub(crate) fn poll(
@@ -194,10 +236,21 @@ impl OfflinePreload {
             return;
         }
         load.work = match loaded(server, &load.assets, stages, cars) {
-            Ok(Some((track, cars))) => PreloadWork::Building(
-                build_on_worker(&load.settings, PendingSession::Offline, track, cars),
-                stage_song(&load.assets, stages),
-            ),
+            Ok(Some((track, cars))) => {
+                let (sender, receiver) = oneshot::channel();
+                load.grid = Some(receiver);
+                PreloadWork::Building(
+                    build_on_worker(
+                        &load.settings,
+                        PendingSession::Offline,
+                        track,
+                        cars,
+                        false,
+                        Some(sender),
+                    ),
+                    stage_song(&load.assets, stages),
+                )
+            }
             Ok(None) => PreloadWork::Loading,
             Err(error) => PreloadWork::Failed(error.to_string()),
         };
@@ -387,7 +440,10 @@ pub(super) fn finish_loading(
     (settings, campaign): (Res<RaceSettings>, Option<Res<crate::menu::ActiveCampaign>>),
     mut startup: ResMut<Startup>,
     mut phase: ResMut<NextState<RacePhase>>,
-    renderer: Option<Res<crate::presentation::WaitForRenderer>>,
+    (renderer, grid): (
+        Option<Res<crate::presentation::WaitForRenderer>>,
+        Option<Res<crate::presentation::GridHandoff>>,
+    ),
 ) {
     if let Startup::Building(task) = &mut *startup {
         let Some(result) = check_ready(task) else {
@@ -396,6 +452,19 @@ pub(super) fn finish_loading(
         *startup = Startup::Complete;
         match result {
             Ok((mut race, prepared)) => {
+                if prepared.is_none()
+                    && grid.is_none_or(|grid| grid.0 != race.definition.fingerprint())
+                {
+                    // Menu preload overlaps the camera descent. Only build a
+                    // replacement once we know the completed grid cannot transfer.
+                    *startup = Startup::Building(AsyncComputeTaskPool::get().spawn(async move {
+                        let geometry =
+                            crate::presentation::TrackGeometry::prepare(race.definition.track());
+                        let prepared = crate::presentation::PreparedRace::new(geometry, &race);
+                        Ok((race, Some(prepared)))
+                    }));
+                    return;
+                }
                 info!(humans = race.definition.humans().get(), bots = race.definition.bot_count(), stage = %race.definition.track().name, contact_history = ?race.definition.contact_history(), "race content ready");
                 if renderer.is_some() {
                     if matches!(race.mode, Mode::Offline(_)) {
@@ -412,7 +481,9 @@ pub(super) fn finish_loading(
                 commands.insert_resource(race.definition.track().clone());
                 commands
                     .insert_resource(Time::<Fixed>::from_hz(f64::from(race.definition.tick_hz())));
-                commands.insert_resource(prepared);
+                if let Some(prepared) = prepared {
+                    commands.insert_resource(prepared);
+                }
                 commands.insert_resource(race);
                 commands.remove_resource::<Startup>();
             }
@@ -431,7 +502,14 @@ pub(super) fn finish_loading(
                 fail(&mut commands, &mut phase, &"invalid loading state");
                 return;
             };
-            *startup = Startup::Building(build_on_worker(&settings, pending, track, cars));
+            *startup = Startup::Building(build_on_worker(
+                &settings,
+                pending,
+                track,
+                cars,
+                grid.is_none(),
+                None,
+            ));
         }
         Ok(None) => {}
         Err(error) => fail(&mut commands, &mut phase, &*error),
@@ -490,20 +568,30 @@ fn loaded(
         .collect::<Option<Vec<_>>>();
     Ok(track.zip(cars))
 }
-type Built = (Race, crate::presentation::PreparedRace);
+type Built = (Race, Option<crate::presentation::PreparedRace>);
 
 fn build_on_worker(
     settings: &RaceSettings,
     pending: PendingSession,
     track: Track,
     cars: Vec<Arc<nfm_sim::car::CarDefinition>>,
+    prepare_visuals: bool,
+    grid: Option<oneshot::Sender<MenuGrid>>,
 ) -> Task<Result<Built, String>> {
     let settings = RaceSettings {
         options: settings.options.clone(),
         humans: settings.humans,
     };
     AsyncComputeTaskPool::get().spawn(async move {
-        build(&settings, pending, track, cars).map_err(|error| error.to_string())
+        let built = build(&settings, pending, track, cars, prepare_visuals)
+            .map_err(|error| error.to_string());
+        if let (Some(grid), Ok((race, _))) = (grid, &built)
+            && !grid.is_canceled()
+        {
+            let prepared = PreparedGrid::new(&race.definition);
+            let _ = grid.send((Arc::clone(&race.definition), prepared));
+        }
+        built
     })
 }
 
@@ -512,9 +600,11 @@ fn build(
     session: PendingSession,
     track: Track,
     cars: Vec<Arc<nfm_sim::car::CarDefinition>>,
+    prepare_visuals: bool,
 ) -> Result<Built, Box<dyn Error>> {
     let definition = settings.options.assemble(track, cars, settings.humans)?;
-    let geometry = crate::presentation::TrackGeometry::prepare(definition.track());
+    let geometry =
+        prepare_visuals.then(|| crate::presentation::TrackGeometry::prepare(definition.track()));
     let mode = session.finish(definition.clone())?;
     let initial = mode
         .snapshot()
@@ -528,7 +618,7 @@ fn build(
         definition,
         start,
     };
-    let prepared = crate::presentation::PreparedRace::new(geometry, &race);
+    let prepared = geometry.map(|geometry| crate::presentation::PreparedRace::new(geometry, &race));
     Ok((race, prepared))
 }
 fn fail(commands: &mut Commands, phase: &mut NextState<RacePhase>, error: &dyn std::fmt::Display) {
