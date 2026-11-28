@@ -290,10 +290,7 @@ fn setup_hud(mut commands: Commands, mut arrows: ResMut<Assets<navigation::Arrow
         Text::new(""),
         CountdownHud,
         RacePresentation,
-        TextFont {
-            font_size: bevy::text::FontSize::Px(96.0),
-            ..default()
-        },
+        TextFont::from_font_size(startup::glyphs::COUNTDOWN_SIZE),
         TextColor(Color::srgb(1.0, 0.82, 0.2)),
         TextLayout::justify(Justify::Center),
         TextShadow {

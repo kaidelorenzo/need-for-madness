@@ -4973,6 +4973,45 @@ display gaps, including a 60.74 ms surface span on one relaunch.
 The worker version is a diagnostic prototype. The replay exercised
 the keyboard binding and the default Race guidance mode.
 
+#### Using prepared caption glyphs during normal race entry
+
+The race HUD glyph worker now includes the navigation caption at
+its live font size and the binding for the active local input device.
+The caption receives its icon font while it is still empty and
+keeps the normal text fallback for generic controllers. The app
+thread imports an atlas only when it adds glyph coverage. The warmup
+key includes the live font blobs and UI scale. Leaving the start page
+discards pending work, and a changed font replaces an in-flight request.
+Bevy can still prepare glyphs on demand if the worker has not finished.
+
+Four native release replays of the scoped change used the regular
+HDR toggle, 2880 × 1920, fixed 120 Hz and 4× MSAA. Each cancelled
+during menu preparation, launched, paused, returned to the menu,
+and relaunched with all seven cars. Two replays also switched from
+keyboard to a simulated Xbox controller during the first descent,
+then verified the keyboard caption on relaunch. The first two
+replays used a fresh shader cache with Mailbox requested. The
+remaining replays used a warm cache with FIFO. The benchmark build
+used the tracked HUD lifecycle.
+
+The app installed the first atlases 25–38 ms after Start Race,
+around 1.2 seconds before the cue. Installation took 0.020–0.033 ms
+across all six worker completions. The first HUD reveal still took
+11.00–13.94 ms of app time, with 8.18–10.32 ms in PostUpdate and
+0.59–0.93 ms in the final text pass. The traced reveals prepared the
+navigation caption once. All four relaunches met both the app and
+CPU render budgets from Start Race through 250 ms after the cue.
+
+The regular HDR toggle produced one over-budget CPU render frame in
+each replay, at 9.62–14.00 ms with two pipelines pending and
+0.93–5.21 ms of separately measured surface time. The next two
+repeatable paths are the rest of PostUpdate when the first HUD
+appears, and the render work on the HDR toggle frame.
+
+The staged game suite recorded 341 passes, 18 ignored tests and
+two failures also present in the baseline run: campaign car locks
+and a configured race's planning timing control.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,

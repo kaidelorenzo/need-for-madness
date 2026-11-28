@@ -16,6 +16,7 @@ use std::collections::HashMap;
 mod actions;
 mod art;
 pub(crate) use actions::Action;
+pub(crate) use art::{Fonts as InputIconFonts, InputIconText};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Device {

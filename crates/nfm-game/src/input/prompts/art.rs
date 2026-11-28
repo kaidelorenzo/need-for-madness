@@ -157,7 +157,17 @@ fn button_glyph(button: GamepadButton, brand: GamepadBrand) -> Option<String> {
 }
 
 #[derive(Resource)]
-pub(super) struct Fonts(Vec<Handle<Font>>);
+pub(crate) struct Fonts(Vec<Handle<Font>>);
+
+impl Fonts {
+    pub(crate) fn current(&self, prompts: Prompts) -> Option<&Handle<Font>> {
+        face(prompts.brand()).map(|index| &self.0[index])
+    }
+}
+
+/// Labels which use the active device's icon font even while empty.
+#[derive(Component)]
+pub(crate) struct InputIconText;
 
 pub(super) fn load(
     mut commands: Commands,
@@ -178,20 +188,20 @@ pub(super) fn load(
 pub(super) fn apply(
     prompts: Res<Prompts>,
     fonts: Option<Res<Fonts>>,
-    mut text: Query<(&Text, &mut TextFont)>,
+    mut text: Query<(&Text, &mut TextFont, Has<InputIconText>)>,
 ) {
     let Some(fonts) = fonts else {
         return;
     };
-    let Some(index) = face(prompts.brand()) else {
-        return;
-    };
-    let source = FontSource::list([
-        FontSource::default(),
-        FontSource::from(fonts.0[index].clone()),
-    ]);
-    for (text, mut font) in &mut text {
-        if text.chars().any(|c| ('\u{e000}'..='\u{f8ff}').contains(&c)) && font.font != source {
+    let icon_font = fonts.current(*prompts);
+    let source = icon_font.map_or_else(FontSource::default, |handle| {
+        FontSource::list([FontSource::default(), FontSource::from(handle.clone())])
+    });
+    for (text, mut font, uses_icons) in &mut text {
+        if (uses_icons
+            || icon_font.is_some() && text.chars().any(|c| ('\u{e000}'..='\u{f8ff}').contains(&c)))
+            && font.font != source
+        {
             font.font = source.clone();
         }
     }
@@ -200,7 +210,66 @@ pub(super) fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
     use read_fonts::{FontRef, TableProvider};
+
+    #[test]
+    fn empty_icon_label_tracks_the_active_prompt_font() {
+        use super::super::Device;
+
+        let mut world = World::new();
+        world.init_resource::<Prompts>();
+        world.init_resource::<Assets<Font>>();
+        world.run_system_once(load).unwrap();
+        let label = world.spawn((Text::default(), InputIconText)).id();
+        let plain = world.spawn(Text::default()).id();
+
+        for device in [
+            Device::Mouse,
+            Device::Controller {
+                entity: Entity::PLACEHOLDER,
+                brand: GamepadBrand::Xbox,
+            },
+            Device::Controller {
+                entity: Entity::PLACEHOLDER,
+                brand: GamepadBrand::Generic,
+            },
+            Device::Keyboard,
+        ] {
+            world.resource_mut::<Prompts>().device = device;
+            let prompts = *world.resource::<Prompts>();
+            let expected = world.resource::<Fonts>().current(prompts).map_or_else(
+                FontSource::default,
+                |handle| {
+                    FontSource::list([FontSource::default(), FontSource::from(handle.clone())])
+                },
+            );
+            world.run_system_once(apply).unwrap();
+            assert_eq!(world.get::<TextFont>(label).unwrap().font, expected);
+            assert_eq!(
+                world.get::<TextFont>(plain).unwrap().font,
+                FontSource::default()
+            );
+            let tick = world
+                .entity(label)
+                .get_ref::<TextFont>()
+                .unwrap()
+                .last_changed();
+            world.increment_change_tick();
+            world.get_mut::<Text>(label).unwrap().0 =
+                prompts.action(super::super::Action::Navigation);
+            world.run_system_once(apply).unwrap();
+            assert_eq!(
+                world
+                    .entity(label)
+                    .get_ref::<TextFont>()
+                    .unwrap()
+                    .last_changed(),
+                tick
+            );
+            world.get_mut::<Text>(label).unwrap().0.clear();
+        }
+    }
 
     #[test]
     fn required_controller_and_keyboard_glyphs_exist_in_the_bundled_fonts() {

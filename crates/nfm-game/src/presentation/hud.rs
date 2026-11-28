@@ -59,10 +59,7 @@ pub(super) fn spawn(commands: &mut Commands) {
 fn counter_label() -> impl Bundle {
     (
         Text::default(),
-        TextFont {
-            font_size: bevy::text::FontSize::Px(24.0),
-            ..default()
-        },
+        TextFont::from_font_size(super::startup::glyphs::COUNTER_SIZE),
         TextColor(Color::WHITE),
         Node {
             flex_shrink: 0.0,

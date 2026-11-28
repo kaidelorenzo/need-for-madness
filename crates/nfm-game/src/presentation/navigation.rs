@@ -37,6 +37,16 @@ pub(super) struct RacePoint {
 }
 const ROUTE_COLOR: Color = Color::srgb(1.0, 0.82, 0.2);
 const CAR_COLOR: Color = Color::srgb(0.2, 0.6, 1.0);
+pub(super) const CAPTION_SIZE: f32 = 18.0;
+const GUIDANCE: &str = "Race guidance";
+const NO_OPPONENTS: &str = "No other cars";
+const OFF: &str = "Off";
+const BEHIND: &str = " | Behind";
+
+pub(super) fn caption_glyphs(binding: &str) -> String {
+    format!("{GUIDANCE} {NO_OPPONENTS} {OFF}{BEHIND} {binding}")
+}
+
 #[derive(SystemParam)]
 pub(super) struct Visuals<'w, 's> {
     arrows: Query<
@@ -89,15 +99,13 @@ pub(super) fn spawn(commands: &mut Commands, materials: &mut Assets<arrow::Mater
             ));
             parent.spawn((
                 Label,
+                crate::input::InputIconText,
                 Node {
                     width: px(320),
                     ..default()
                 },
                 Text::new(""),
-                TextFont {
-                    font_size: bevy::text::FontSize::Px(18.0),
-                    ..default()
-                },
+                TextFont::from_font_size(CAPTION_SIZE),
                 TextLayout::justify(Justify::Center),
             ));
         });
@@ -215,8 +223,8 @@ pub(super) fn update(
         }
     }
     let mode = match settings.mode {
-        Navigation::Checkpoint => "Race guidance",
-        Navigation::Opponent => settings.opponent().map_or("No other cars", |index| {
+        Navigation::Checkpoint => GUIDANCE,
+        Navigation::Opponent => settings.opponent().map_or(NO_OPPONENTS, |index| {
             super::identity::roster_label(
                 &race.definition,
                 index,
@@ -225,7 +233,7 @@ pub(super) fn update(
                     .map_or(&[], |settings| settings.options.cars.as_slice()),
             )
         }),
-        Navigation::Off => "Off",
+        Navigation::Off => OFF,
     };
     for mut label in &mut visuals.labels {
         let hint = if race.local_wasted() {
@@ -237,7 +245,7 @@ pub(super) fn update(
             )
         };
         let direction = if angle.is_some_and(|angle| angle.cos() < 0.0) {
-            " | Behind"
+            BEHIND
         } else {
             ""
         };

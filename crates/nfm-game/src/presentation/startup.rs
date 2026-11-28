@@ -1,4 +1,6 @@
 //! Local connection and loading feedback before a race exists.
+pub(super) mod glyphs;
+
 use super::{AuxiliaryHud, GridHandoff};
 use crate::{
     input::Prompts,
@@ -113,6 +115,7 @@ pub(crate) struct StartupOverlay;
 struct Status;
 
 pub(super) fn install(app: &mut App) {
+    glyphs::install(app);
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         render
             .add_systems(ExtractSchedule, extract_preparation)
