@@ -5799,6 +5799,54 @@ driving was 6.97 ms in the control and 7.04 ms with compact meshes
 reused from the preview. Six candidate GPU samples exceeded 8.33 ms,
 compared with one in the control. This pair covers a single track.
 
+#### Startup before presentation, HDR edits, and race return
+
+Forty-two native release replays covered the first menu, Settings, and
+the offline race lifecycle at 2880×1920, fixed 120 Hz, 100% scale, and
+4× MSAA. Settings and race measurements used Mailbox. The startup
+comparison included Mailbox and the default FIFO for each treatment.
+The fixtures validated HDR and sample count at entry to the relevant
+scenes. App work, CPU render readiness, asynchronous GPU timestamps,
+swapchain acquisition and Wayland presentation were recorded separately.
+
+**Startup.** A probe rendered into the first acquired window texture and
+withheld presentation until the renderer acknowledged the complete
+preview. It used the configured HDR/4× camera throughout. The original
+path presented its first buffer in 315–380 ms. Withholding alone moved
+the 65-mesh upload before presentation and first presented at
+1.87–2.07 seconds. Waiting for the hidden GPU work between frames,
+with a final drain before presentation, reduced that to 1.12–1.16 seconds.
+The CPU-only paced replays had zero visible render overruns across 399
+samples. The two GPU timestamp replays still recorded two CPU render
+overruns in 404 visible samples and four GPU overruns in 324 samples,
+peaking at 10.96 ms on the GPU. Presentation gaps also remained,
+particularly with FIFO. The startup probes stayed in the replay build.
+
+**Settings.** Applying only the final default HDR choice on Back is in
+`424b326`. A matched cold test with 20 edits returned to the original
+mode and changed the camera zero times. The 21-edit test changed the
+camera once. The old immediate path changed it 20 and 21 times and had
+two render-readiness overruns while editing in each run, peaking at
+18.82 ms. The deferred path met the readiness budget during editing in
+both runs. The real switch still produced a 12.01 ms render frame after
+close. Two warm visible closes in the deferred path reached 11.14 and
+19.25 ms. The opt-in 2D cover met the app, render and GPU budgets after
+the four closes in one warm run, with separate overruns during editing
+in the cold burst runs. The cover remains opt-in.
+
+**Race return and pause.** Four initial lifecycle replays all uploaded
+63 meshes on return. Asset preparation took 7.76–13.99 ms and
+readiness was 10.44–18.45 ms on those frames. Two later matching
+controls reproduced both the upload and the pause-open hitch.
+In cold and warm fixture replays, retaining the 48 static opaque meshes
+left 15 fresh meshes on return. The remaining upload took 6.99–8.32 ms
+and frame readiness was 10.96–12.82 ms. Preparing the pause text during
+race setup removed the pause-open app overrun in both runs and
+introduced a 9.51–10.06 ms app frame in countdown. Neither race probe
+met the visible-frame requirement. The next distinct changes to test
+are retaining the rest of the static stage and reusing prepared pause
+UI across visibility changes.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
