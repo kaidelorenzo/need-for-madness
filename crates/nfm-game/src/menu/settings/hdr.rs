@@ -1,5 +1,6 @@
 //! Experimental native HDR handoff for the persistent game camera.
 mod cover;
+mod spinner;
 use bevy::{
     camera::{CameraMainTextureUsages, CameraOutputMode},
     ecs::schedule::ScheduleCleanupPolicy,
@@ -135,6 +136,7 @@ pub(super) fn install(app: &mut App) {
     .add_plugins(ExtractResourcePlugin::<Transition>::default());
     if early_release {
         cover::install(app);
+        spinner::install(app);
     }
 }
 
@@ -293,6 +295,7 @@ fn discard(cache: TextureCache) {
 fn progress(
     transition: Option<Res<Transition>>,
     device: Res<RenderDevice>,
+    spinner: Option<Res<spinner::Spinner>>,
     pipelines: Res<PipelineCache>,
     cameras: Res<SortedCameras>,
     views: Query<(
@@ -303,13 +306,6 @@ fn progress(
     )>,
     mut targets: ResMut<ColorTargets>,
 ) {
-    let ui = views
-        .iter()
-        .find_map(|(camera, _, view, _)| (camera.order == cover::ORDER).then_some((camera, view?)));
-    targets.presented_cover = ui.and_then(|(camera, view)| {
-        view.needs_present()
-            .then_some((camera.physical_target_size?, device.clone()))
-    });
     let desired = transition
         .as_deref()
         .and_then(|transition| transition.request.as_ref());
@@ -336,6 +332,18 @@ fn progress(
     {
         discard(obsolete.cache);
     }
+    // The spinner does not render either camera. Resume checking view readiness
+    // when the normal render graph runs again.
+    if spinner.is_some_and(|spinner| spinner.active) {
+        return;
+    }
+    let ui = views
+        .iter()
+        .find_map(|(camera, _, view, _)| (camera.order == cover::ORDER).then_some((camera, view?)));
+    targets.presented_cover = ui.and_then(|(camera, view)| {
+        view.needs_present()
+            .then_some((camera.physical_target_size?, device.clone()))
+    });
     let Some(request) = desired else { return };
     let Some((camera, usage, view, samples)) = views
         .iter()
