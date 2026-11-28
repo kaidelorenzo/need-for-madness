@@ -5623,6 +5623,38 @@ Bevy's render scheduler in their slowest early menu frames. A
 12.64 ms return frame spent 7.54 ms in that scheduler. Those stacks
 locate waits without identifying which render system delayed them.
 
+#### Diagnosing the early menu and race return
+
+Four additional cold and warm release replays used the same route.
+Two kept GPU timestamps off and bracketed Bevy's render stages while
+recording thread waits. The other two also recorded the largest GPU
+passes for frames that exceeded the interval. The game paths and
+graphics settings matched the baseline.
+
+The first ready-menu window recorded 140 late render-readiness samples
+across the four runs. Per-run median time in Bevy's Prepare stage for
+those samples was 4.54–5.24 ms. This stage prepares GPU resources and
+bind groups and includes any waits between its systems. Asset
+preparation medians were 0.18–0.31 ms. The largest isolated early-menu
+outlier reached 22.73 ms, with 7.87 ms across mesh preparation, view
+creation and specialization, and another 9.53 ms in graph submission.
+That frame had zero extracted images, meshes, or pending pipelines.
+
+In both GPU traces the ground-field pass was the largest timed pass in
+all 102 over-budget early-menu GPU samples. Its median was about
+1.95 ms and its maximum was 2.09 ms. Upscaling and tonemapping also
+contributed about 1.13 ms and 0.96 ms respectively in the cold trace.
+The other passes still contribute to the frame budget, so removing
+ground work is a candidate experiment.
+
+After returning from a race, two frames arrived with 157 extracted
+meshes and one image. Their asset-preparation spans took 5.52 and
+7.50 ms, with total readiness of 9.01 and 10.69 ms. A different
+return frame reached 14.58 ms, mostly in the 11.65 ms graph
+submission span, with zero extracted assets. Reusing prepared menu
+meshes targets the repeatable asset work. The submission outlier
+remains separate. The profiling changes stayed in the trace build.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
