@@ -5534,6 +5534,49 @@ arm sometimes parked the render thread in the graph executor while
 the added submission system ran on a worker. This reinforces the
 need for a stock-path comparison before changing submission.
 
+#### Inline command-buffer finishing at the stock submission point
+
+A disposable build patched the pinned Bevy render crate at
+`PendingCommandBuffers::finish`. Both modes used the stock submission
+system in its existing schedule. During the menu-return window the
+inline mode finished each encoder on the render thread in original
+submission order. The control used Bevy's parallel finish path. The
+timer bracketed the finish call in both modes.
+
+Twelve matched pairs used native 2880 × 1920, 100% scale, fixed 120 Hz,
+fullscreen Mailbox and 4× MSAA. Each session switched HDR on, off, and
+on again, and then closed Settings three times while staying in HDR.
+Each pair matched shader-cache and tracing conditions. Six pairs
+traced Vulkan calls, and six used a lighter thread-wait trace.
+Timings cover the first 250 ms after close.
+
+| Return | Parallel finish p95 | Inline finish p95 | Parallel readiness p95 / peak | Inline readiness p95 / peak |
+| --- | ---: | ---: | ---: | ---: |
+| First HDR | 1.43 ms | 2.24 ms | 6.75 / 9.02 ms | 7.52 / 16.11 ms |
+| Return to SDR | 0.83 ms | 1.49 ms | 4.89 / 6.42 ms | 5.30 / 6.38 ms |
+| Repeat HDR | 1.00 ms | 1.99 ms | 6.60 / 8.61 ms | 7.33 / 8.40 ms |
+| Same HDR | 0.95 ms | 1.93 ms | 6.47 / 8.67 ms | 7.25 / 9.13 ms |
+
+Readiness excludes surface acquisition. Inline finishing raised the
+median finish time in all 12 pairs for each transition. The parallel
+arm had 6 over-budget render frames in 2,656 samples, while the inline
+arm had 16 in 2,544 samples. Inline lowered the paired median app
+PostUpdate p95 by 0.32–0.37 ms across the four transitions. The sampled
+main app schedules all met the budget in both arms.
+
+The Vulkan traces verified the change in execution. All 61,798 sampled
+native command-buffer end calls in the inline return spans ran on the
+render thread. The parallel spans also recorded calls on the compute
+pool and the app thread. The worst inline frame spent 11.73 ms in
+finishing. Another 14.76 ms frame spent 10.46 ms in finishing a batch of
+13 pending buffers. In that traced frame the longest individual native
+command-buffer end and queue submit calls took 0.004 ms and 0.29 ms,
+respectively. The app thread spent 12.35 ms waiting for pipelined
+extraction during that frame, outside the PostUpdate timing. Running
+the batch inline reduced typical app PostUpdate time and increased
+render latency. The parallel finish path remains in
+the game.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
