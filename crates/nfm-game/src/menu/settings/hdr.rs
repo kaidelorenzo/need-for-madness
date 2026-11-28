@@ -526,16 +526,52 @@ mod tests {
     }
 
     #[test]
+    fn covered_edits_commit_only_the_final_choice_on_back() {
+        for toggles in [20, 21] {
+            let (mut app, camera, _) = transition_app(true);
+            for i in 1..=toggles {
+                app.world_mut()
+                    .write_message(Change::Adjust(Row::Hdr, true));
+                app.update();
+                assert_eq!(app.world().resource::<Values>().display.hdr, i % 2 == 0);
+                assert!(app.world().resource::<Transition>().request.is_none());
+                assert!(app.world().get::<Hdr>(camera).is_some());
+            }
+            app.update();
+            assert!(app.world().resource::<Transition>().request.is_none());
+            app.world_mut().write_message(Change::Back);
+            app.update();
+            if toggles % 2 == 0 {
+                assert!(!app.world().resource::<Panel>().open);
+                assert!(app.world().resource::<Transition>().request.is_none());
+            } else {
+                assert!(app.world().resource::<Panel>().closing);
+                let request = current_request(&app);
+                assert!(!request.hdr);
+                assert!(app.world().get::<Hdr>(camera).is_some());
+                request.stage.store(2, Ordering::Release);
+                app.update();
+                assert!(app.world().resource::<Panel>().warm_scene);
+                assert!(app.world().get::<Hdr>(camera).is_none());
+                request.stage.store(3, Ordering::Release);
+                app.update();
+                assert!(!app.world().resource::<Panel>().open);
+            }
+        }
+    }
+
+    #[test]
     fn returning_to_hdr_after_retirement_recovers_the_original_format_before_back() {
-        let (mut app, camera, _) = transition_app(true);
+        let (mut app, camera, window) = transition_app(true);
         let toggle = Change::Adjust(Row::Hdr, true);
         app.world_mut().write_message(toggle);
         app.update();
-        let retired = current_request(&app);
-        app.world()
-            .resource::<Transition>()
-            .cover_required
-            .store(true, Ordering::Release);
+        // Model the render world retiring a scene for a previously submitted request.
+        let size = app.world().get::<Window>(window).unwrap().physical_size();
+        let retired = Request::new(false, size, Msaa::Sample2);
+        let mut transition = app.world_mut().resource_mut::<Transition>();
+        transition.request = Some(retired.clone());
+        transition.cover_required.store(true, Ordering::Release);
 
         app.world_mut().write_message(toggle);
         app.world_mut().write_message(Change::Back);

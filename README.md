@@ -572,8 +572,9 @@ Mailbox presentation in windowed mode or `NFM_EXPERIMENT_FULLSCREEN_MAILBOX=1`
 to try it in fullscreen. Bevy falls back to FIFO on surfaces without
 Mailbox support.
 On Linux, set both `NFM_EXPERIMENT_HDR_HANDOFF=1` and
-`NFM_EXPERIMENT_HDR_2D=1` to try an animated cover that stays visible
-while the game prepares the new HDR or SDR view. This experiment asks wgpu
+`NFM_EXPERIMENT_HDR_2D=1` to try an animated cover for HDR changes. Settings
+shows the selected mode immediately. Back applies the final choice and
+keeps the cover visible until the new view is ready. This experiment asks wgpu
 to use smaller Vulkan memory blocks to reduce render-thread waits during
 background allocation.
 The Settings page controls fullscreen on the current monitor and saves the

@@ -153,6 +153,7 @@ pub(super) fn apply(
     mut cameras: Query<(Entity, Has<Hdr>, &mut Msaa), With<crate::presentation::RaceCamera>>,
 ) {
     if !values.is_changed()
+        && !panel.is_changed()
         && transition
             .as_ref()
             .is_none_or(|transition| transition.request.is_none())
@@ -163,6 +164,17 @@ pub(super) fn apply(
     let samples = crate::presentation::multisampling(values.display.msaa);
     let mut actual = requested;
     for (entity, hdr, mut msaa) in &mut cameras {
+        // The cover shows the selected mode while the scene keeps its
+        // current or already requested mode until Back.
+        let requested = transition
+            .as_ref()
+            .filter(|transition| transition.early_release && panel.open && !panel.closing)
+            .map_or(requested, |transition| {
+                transition
+                    .request
+                    .as_ref()
+                    .map_or(hdr, |request| request.hdr)
+            });
         let mut desired = requested;
         if let Some(transition) = transition.as_deref_mut()
             && let Ok(window) = windows.single()
