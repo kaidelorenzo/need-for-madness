@@ -5057,6 +5057,58 @@ on the warm round trip, with a separately measured 56.05 ms surface span.
 These samples use the existing handoff as a whole. Earlier measurements
 also recorded CPU misses on its on-demand path.
 
+#### Retained HUD lifecycle and HDR reversal stress
+
+The fixed HUD is now created hidden at application startup. It is
+revealed with the race and reused when the player returns to the menu
+and launches again. Race-specific nameplates are created on the first
+visible update of each race. The focused tests verified the retained
+entity and visibility across the renderer wait, return, and relaunch.
+The game suite had 341 passes, 18 ignored tests, and the same two
+baseline menu failures.
+
+Eight initial stress replays exercised the opt-in 2D handoff at
+2880 × 1920, 100% scaling, fixed 120 Hz and 4× MSAA. Four turned HDR
+on, off, and back on on consecutive updates before requesting Back.
+Four reopened Settings between each switch and requested Back after
+each change. The sample crossed fresh and warm shader caches with
+both Mailbox and FIFO. The final camera mode matched the request in each replay.
+
+All 16 measured switch intervals met both app and CPU render budgets
+through 250 ms after close. Wayland reported eight presentation gaps
+above 9 ms, all after Settings closed. The longest separately recorded
+surface span was 14.05 ms. The rapid reversals took 334–360 ms from the
+first toggle to Settings closing.
+
+Two native release replays of the integrated HUD verified that the same
+entity survived cancellation, return to menu, and relaunch. One used
+the regular HDR path with a fresh shader cache, and one used the 2D
+handoff with a warm cache and a switch to a simulated Xbox controller
+during the first launch. The highest app frame around the first
+countdown was 6.09 and 5.58 ms respectively. The corresponding relaunch
+windows peaked at 4.75 and 4.80 ms. A separate warm first-launch
+menu frame earlier in descent reached 8.39 ms.
+
+The regular HDR toggle reached 15.66 ms of CPU render readiness.
+With the opt-in handoff the warm full replay still reached 10.04 ms
+while the preparation worker delivered the replacement target set.
+The render frame measured 0.11 ms in surface preparation, 0.34 ms in
+graph submission and had zero pending pipelines. Target installation
+followed on a subsequent frame.
+
+Four additional runs issued 15 or 16 toggle requests in 71–126 ms
+before Back. Both final HDR and SDR were verified against the camera
+and setting. The app stages all met budget. All four runs had CPU
+render misses while Settings was open, 17 frames in total at
+8.74–11.41 ms. Each had zero pending pipelines, at most 1.60 ms of
+surface wait, and 0.26–0.38 ms of graph submission. The two bursts
+ending in the original SDR mode installed no replacement targets.
+None of the four bursts had an app or CPU render miss in the first
+250 ms after close. The handoff remains experimental. The next
+comparison can isolate preparation work across superseded requests.
+Initial longer scripts reached a race-only harness assertion in
+Settings and were excluded.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
