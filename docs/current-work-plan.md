@@ -5400,6 +5400,48 @@ in the disposable probe. The narrower follow-up is to use Bevy's
 upload budget to queue asset uploads during the direct spinner and
 defer 3D light preparation for those covered frames.
 
+#### Deferring uploads and 3D light preparation during the spinner
+
+A release probe selected the spinner before asset preparation. The
+upload variant gave Bevy a zero upload budget on spinner frames so
+sized assets went through the existing retry queue. The light variant
+skipped PBR light preparation only while the spinner presented. The
+four modes shared the same build, instrumentation, and on-demand
+HDR target allocation order.
+
+Eight matched groups completed fullscreen Mailbox at 2880 × 1920,
+fixed 120 Hz, 100% scale and 4× MSAA. Four groups used fresh caches
+and four used seeded caches. Four groups also traced Vulkan calls.
+
+| Spinner work deferred | First HDR readiness, median / peak | Repeat HDR readiness, median / peak | HDR switches with a spinner frame >8.33 ms |
+| --- | ---: | ---: | ---: |
+| Neither | 7.78 / 8.42 ms | 7.15 / 8.19 ms | 1 of 16 |
+| Uploads | 7.22 / 8.22 ms | 8.83 / 10.04 ms | 7 of 16 |
+| 3D light preparation | 7.79 / 8.89 ms | 6.22 / 7.29 ms | 1 of 16 |
+| Both | 4.96 / 7.58 ms | 4.83 / 6.01 ms | 0 of 16 |
+
+These are full render-schedule measurements through presentation,
+excluding swapchain acquisition. All 32 SDR spinner intervals also
+met this budget. Deferring both improved the paired median by 2.77 ms
+on first HDR switches and 2.30 ms on repeat HDR switches. The upload-only
+10.04 ms frame included 1.94 ms waiting in PBR light staging while the
+worker allocated 64 MiB, followed by a 5.67 ms submit span while the
+worker allocated the 169.45 MiB block.
+
+An upload was queued during the first switch of every combined run.
+All first five normal render frames after every spinner stayed within
+budget, across all four modes. The combined mode's peak in those five
+frames was 3.84 ms. After Settings closed, one combined repeat switch
+had a 16.61 ms readiness frame 32.81 ms after close. Its graph submit
+span was 13.38 ms. That repeat switch had zero deferred images, and the
+native trace showed no overlapping target allocation. The earlier
+same-mode HDR control also had a late menu frame after close. The
+remaining after-close stall needs a separate explanation.
+
+The combined probe also completed fresh- and warm-cache race launch
+and relaunch. A rapid 20-toggle reversal to the original mode started
+zero target allocations. The comparison stayed in the replay build.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
