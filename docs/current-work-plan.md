@@ -5365,6 +5365,41 @@ usually reused one 64 MiB block and reached the large allocation
 earlier. The traces identify the overlap and the native call containing
 the wait. The driver's synchronization primitive remains unknown.
 
+#### Allocating the multisampled HDR target first
+
+A disposable release build compared the existing allocation order
+with preparing the same multisampled HDR target ahead of the two
+single-sample targets. Twelve matched round trips per order included
+fresh and seeded caches, with eight pairs traced at the Vulkan level.
+The probe also measured the full render schedule through direct
+presentation, with swapchain acquisition timed separately.
+
+| Switch | Existing order, peak readiness | Multisampled target first, peak readiness |
+| --- | ---: | ---: |
+| First HDR | 12.87 ms, 1 of 12 over budget | 11.07 ms, 1 of 12 over budget |
+| Back to SDR | 3.39 ms, 0 of 12 over budget | 3.39 ms, 0 of 12 over budget |
+| Repeat HDR | 10.10 ms, 2 of 12 over budget | 7.39 ms, 0 of 12 over budget |
+
+The large-first traces started the 169.45 MiB allocation within
+0.13–0.27 ms of the worker request. The first HDR draw peaked at 2.24
+ms through presentation, down from 4.35 ms with the existing order.
+The full first-switch frame still overran. In the slowest control, the
+draw took 0.45 ms of the 12.87 ms frame. Symbolized mutex waits before
+the draw went through Bevy's GPU image preparation and PBR light
+preparation, both creating staging buffers on the same device during
+the worker's allocations. The large-first replay still had those
+waits, including about 5 ms in image staging. In the earlier 30-cycle
+sample, the 9.14 ms app frame spent about 6.84 ms parked in Bevy's
+multithreaded schedule while allocation and submission overlapped.
+
+One of eight additional same-mode HDR closes reached 8.88 ms of
+normal render readiness after close. The large-first path also had
+one 8.41 ms normal-render frame after a repeat close. Those frames
+sit outside the direct spinner interval. The allocation order stays
+in the disposable probe. The narrower follow-up is to use Bevy's
+upload budget to queue asset uploads during the direct spinner and
+defer 3D light preparation for those covered frames.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
