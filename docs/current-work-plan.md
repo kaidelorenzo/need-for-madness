@@ -5071,8 +5071,8 @@ Eight initial stress replays exercised the opt-in 2D handoff at
 2880 × 1920, 100% scaling, fixed 120 Hz and 4× MSAA. Four turned HDR
 on, off, and back on on consecutive updates before requesting Back.
 Four reopened Settings between each switch and requested Back after
-each change. The sample crossed fresh and warm shader caches with
-both Mailbox and FIFO. The final camera mode matched the request in each replay.
+each change. The sample used fresh caches or ran with Mesa caching
+disabled, with both Mailbox and FIFO. Every replay ended in the requested mode.
 
 All 16 measured switch intervals met both app and CPU render budgets
 through 250 ms after close. Wayland reported eight presentation gaps
@@ -5083,14 +5083,14 @@ first toggle to Settings closing.
 Two native release replays of the integrated HUD verified that the same
 entity survived cancellation, return to menu, and relaunch. One used
 the regular HDR path with a fresh shader cache, and one used the 2D
-handoff with a warm cache and a switch to a simulated Xbox controller
+handoff with caching disabled and a switch to a simulated Xbox controller
 during the first launch. The highest app frame around the first
 countdown was 6.09 and 5.58 ms respectively. The corresponding relaunch
-windows peaked at 4.75 and 4.80 ms. A separate warm first-launch
+windows peaked at 4.75 and 4.80 ms. A separate cache-disabled first-launch
 menu frame earlier in descent reached 8.39 ms.
 
 The regular HDR toggle reached 15.66 ms of CPU render readiness.
-With the opt-in handoff the warm full replay still reached 10.04 ms
+With the opt-in handoff the cache-disabled full replay reached 10.04 ms
 while the preparation worker delivered the replacement target set.
 The render frame measured 0.11 ms in surface preparation, 0.34 ms in
 graph submission and had zero pending pipelines. Target installation
@@ -5129,7 +5129,7 @@ were excluded.
 | Burst and requested final mode | Current allocations / late CPU render frames | 150 ms quiet period | Apply on Back |
 | --- | ---: | ---: | ---: |
 | 20 toggles, SDR restored, fresh cache | 10 / 10 | 0 / 0 | 0 / 0 |
-| 21 toggles, HDR applied, warm cache | 11 / 11 | 1 / 1 | 1 / 1 |
+| 21 toggles, HDR applied, caching disabled | 11 / 11 | 1 / 1 | 1 / 1 |
 
 The 20-toggle prototypes closed 1.82–2.03 ms after Back, compared with
 17.57 ms in the control. The 21-toggle prototypes closed 324–356 ms
@@ -5148,13 +5148,55 @@ render frame. Applying on Back started zero allocations, met both
 CPU budgets and closed after 8.09 ms. When the final choice was HDR,
 both policies prepared it once, and close took 310–325 ms.
 
-With a 350 ms pause before Back in the warm Mailbox HDR case, the
-quiet-period policy installed its targets about 178 ms before Back.
+With a 350 ms pause before Back in the cache-disabled Mailbox HDR case,
+the quiet-period policy installed its targets about 178 ms before Back.
 The destination scene still took about 358 ms after Back to render.
 Close took 359 ms with early preparation and 354 ms with apply on
 Back. Across these samples, applying on Back avoids preparing choices
 the player reverses after a pause. The destination scene handoff and
 contention during the one necessary allocation remain separate work.
+
+The reused-cache runs in these two stress comparisons had Mesa shader
+caching disabled because their cache path exceeded the symlink limit.
+
+#### Applying HDR on Back and tracing the first real switch
+
+The opt-in 2D handoff now applies the final HDR choice on Back.
+Settings updates the displayed preference immediately. Reversing to
+the active mode before Back can close without a render request.
+The focused HDR tests passed for 20 and 21 edits, stale request
+recovery, resize and the separate live handoff. The broader test run
+reported the two known menu failures and two additional menu tests
+that passed on a serial retry.
+
+Thirteen native release replays completed at 2880 × 1920, 100% scale,
+120 Hz and 4× MSAA with a fresh or locally seeded Mesa shader cache.
+The two 20-edit reversals to the active SDR mode started zero
+allocations and met both CPU budgets. Back closed in 2.39 and 8.85 ms.
+The first reversal still displayed a 58.34 ms presentation gap.
+The eleven SDR-to-HDR transitions each started one allocation on
+Back. The corrected sample had two CPU render overruns at 12.16 and
+12.76 ms, with no app overruns. Back to closed took 216–259 ms with
+the seeded cache and 300–416 ms with a fresh cache.
+
+Five Vulkan traces captured the allocation worker and render
+preparation on the same switch. The worker allocated two 64 MiB blocks
+and one 169.45 MiB block. While it allocated the largest block,
+Bevy's view and previous-view uniforms, fog, clustered decals and
+cluster bindings waited 1.83–3.86 ms in wgpu buffer creation. The
+stack enters the same device allocator through staging or GPU buffer
+creation. The render schedule was also parked while those systems
+waited. The 8.76–10.92 ms from starting the allocation to collecting
+the result spans more than one frame. The five traced replays met
+the CPU render budget, while the timing-only replays still caught
+the intermittent misses.
+
+An initial reused-cache path exceeded the filesystem's symlink limit,
+and the initial native trace was missing its profiler library. Those
+runs were replaced with a locally seeded cache and a direct profiler
+path. The cache-disabled 35.47 ms frame was observed near worker
+completion. Its precise cause remains open. A further traced run
+timed out before menu readiness and was excluded.
 
 ### Nimi's Stage 26 opening
 
