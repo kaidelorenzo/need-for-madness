@@ -4825,6 +4825,46 @@ about 82–85 MiB across the four pairs. The audio lifecycle regression
 checks the same cached handle IDs through launch, countdown and return
 to the menu, with the preloaded stage track continuing into the race.
 
+#### Preparing the menu starting grid on a worker
+
+The three remaining app overruns in the retained-soundtrack replays
+fell 100–111 ms after Start Race. The new probe matched the app
+frame number with the seven-car lineup installation. On the normal
+path, the menu builds each car's snapshot and meshes in Update,
+then queues the entity hierarchy for installation.
+
+Eight release replays compared that path with a worker that built
+the initial snapshots and body and wheel geometry after the offline
+lineup became available. The app still installed the complete lineup
+in one Update using the same camera descent and arrival animation.
+Both arms retained the soundtrack cache and ran the HDR switch,
+countdown and eight seconds of driving at native 2880 × 1920, fixed
+120 Hz, HDR and 4× MSAA, with fullscreen Mailbox requested. Each
+arm had two warm and two fresh shader-cache runs.
+
+| Measured result | App-built grid | Worker-built grid |
+| --- | ---: | ---: |
+| App time in lineup construction and enqueueing | 1.14–2.55 ms | 0.14–0.22 ms |
+| Start Race to lineup enqueue | 64–102 ms | 100–110 ms |
+| Start Race to countdown | 1.235–1.242 s | 1.237–1.241 s |
+| App frames over 8.33 ms through 250 ms after countdown | 3 | 0 |
+| CPU render frames over 8.33 ms in the same window | 2 | 0 |
+
+All three app overruns matched the lineup frame. They took 8.78–9.04 ms
+in total, including 3.76–3.84 ms in Update and 3.63–3.93 ms in
+PostUpdate. The worker ran for 2.87–3.19 ms. The app timing
+around lineup construction ends when it queues the entities, so the
+frame totals also include the cost of applying those commands.
+One worker replay still had a 25 ms display interval during descent
+while all CPU render frames met their budget.
+
+This was a disposable offline launch prototype and used a separate
+job after the grid definition arrived. The existing offline preload
+worker is the natural place to build that geometry for the normal
+game. A single ready result there could avoid an extra task wakeup
+and keep cancellation and scene publication on the existing launch
+path. The prototype was removed from the source after measurement.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
