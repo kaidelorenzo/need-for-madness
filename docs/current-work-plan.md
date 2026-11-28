@@ -5248,6 +5248,60 @@ matched regular-cover samples measured 4.10 and 4.86 ms on that
 frame. The prototype improves the allocation window and still
 needs work on startup and the native submission tail.
 
+#### Shader cover and a one-time multisampled HDR target reservation
+
+A disposable release comparison replaced the spinner texture array
+with a fullscreen shader. The shader derives its phase from the draw's
+instance index. The prototype queues its pipeline after the initial
+present call. During allocation it follows the same direct cover path,
+with a single draw and no texture or animation buffer upload.
+
+The reservation variant creates only the 4× multisampled HDR color
+target before the first present in an SDR launch. The first matching
+HDR request consumes it, with viewport size, sample count and render
+device checked. It still creates the two single-sample HDR targets on
+demand. The second HDR-on switch after returning to SDR uses the
+ordinary allocation path.
+
+Sixteen native release replays completed at 2880 × 1920, 100% scale,
+fixed 120 Hz and 4× MSAA. The sample includes a shader-cache seeding
+run, two pre-uploaded spinner controls, fresh and seeded Mailbox
+round trips, a traced cold pair, a cold FIFO pair, and one full
+launch and relaunch.
+
+Queueing the shader pipeline took about 0.004–0.010 ms. In the clean
+Mailbox controls, the first tracked render frame took 4.04–5.42 ms
+with the shader and 9.19–10.22 ms with the pre-uploaded spinner.
+The earlier texture preparation itself took 4.90–5.54 ms in the
+matched cold and seeded samples. The shader used different phases
+on consecutive direct draws in multiple allocation windows.
+
+| Four clean Mailbox round trips per policy | Shader, on demand | Shader, one target reserved |
+| --- | ---: | ---: |
+| First present, fresh cache | 341–363 ms | 322–348 ms |
+| First present, seeded cache | 278–284 ms | 278–287 ms |
+| Resident graphics memory before Settings | 550.2–551.1 MiB | 700.7–720.1 MiB |
+| First HDR switch, peak direct work per run | 2.47–5.84 ms | 2.60–2.81 ms |
+| Repeat HDR switch, peak direct work per run | 3.87–5.45 ms | 4.11–4.86 ms |
+
+Direct work measures encode, submit and present call time separately
+from surface acquisition. Reservation itself took 3.21–3.80 ms
+before first present in the matched runs. The first-present samples
+varied across launches. By the return to SDR, resident memory had
+converged to 624–625 MiB in both groups.
+
+The native trace confirmed that the reserved first switch allocated
+the two 64 MiB blocks and reused the preallocated 169.45 MiB
+multisample block. Both repeat switches allocated the 169.45 MiB
+block, at 3.27–3.42 ms. The cold FIFO pair confirmed the reserve
+was consumed once and added 169.4 MiB before Settings. Both policies
+met the measured app and CPU render budgets around the three switches.
+No direct frame in this comparison reproduced the earlier 8.82 ms
+outlier. Separate Wayland gaps and surface waits still appeared,
+including in the first 250 ms after close. These runs show a smaller
+first-switch allocation workload in exchange for startup work and
+memory, with the repeat switch following the original allocation path.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
