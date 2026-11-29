@@ -6692,6 +6692,72 @@ finalization preserves CPU headroom. The experiment leaves the exact
 cause of the original startup outlier and sporadic parallel-race
 overruns open.
 
+#### Queue CPU attribution and delaying first presentation
+
+A disposable release instrumented the wgpu queue with wall and thread
+CPU clocks. It kept the game's native 2880×1920, HDR, 4× MSAA,
+120 Hz fullscreen Mailbox settings and the experimental HDR cover.
+The replays ran on AC power with muted audio. Four fresh-cache pairs
+compared releasing first presentation when preview meshes were
+resident with holding it until the renderer acknowledged the preview.
+Two pairs enabled GPU timestamps. The holds released after that
+acknowledgment and before the five-second fallback.
+
+| Fresh-cache runs | Time to first presentation | CPU overruns in first visible 600 ms |
+| --- | ---: | ---: |
+| Existing mesh gate | 403–602 ms | 0 |
+| Hold until preview ready | 1,150–1,303 ms | 4 |
+
+The original path had two later startup CPU overruns, at 8.67 and
+8.93 ms, while the preview was still covered. The first included a
+4.35 ms encoder batch and a worker that used 4.20 ms of thread CPU.
+The second included 2.80 ms of encoder finalization and 2.82 ms in
+wgpu submission for 18 command buffers. The largest part of that
+queue call was 2.14 ms preparing command buffers and resource
+barriers, with 2.12 ms of thread CPU. Initial locks took about
+0.001 ms and native submission plus tracking took 0.29 ms.
+
+In the held runs the graphics acknowledgment preceded first
+presentation by 42–119 ms. The subsequent overruns all had zero
+pending pipelines. One 8.44 ms frame included 3.07 ms in wgpu
+submission, with 1.72 ms of device maintenance and 0.87 ms of native
+submission plus tracking. Another 8.88 ms frame spent 4.15 ms in
+render preparation and 3.03 ms in the queue API, including 1.30 ms
+preparing command buffers and barriers. Delaying first presentation
+moved pipeline compilation out of the visible window and left CPU
+overruns from preparation and submission. The original 16.94 ms
+startup spike did not recur.
+
+Seven 18-second Stage 26 runs kept the original parallel finalization
+and matched the driving inputs and roster within each seed. The four
+runs with GPU timing off had zero CPU readiness overruns across
+10,381 graph flushes. Two of the three GPU-timed runs recorded a
+combined 11 CPU overruns, at different simulation ticks than the
+original three. They ranged from 8.35–9.68 ms. The worst frame was
+at tick 1014, in the infield beside a takeoff ramp while following
+the opening straight. It had 5.46 ms in pre-submit work and 4.21 ms
+in the submission span. Within the latter, wgpu's device maintenance
+took 1.88 ms, including 1.78 ms recycling completed submissions
+(1.74 ms of thread CPU). Initial locks and the fence check together
+took about 0.01 ms. The principal native submit took 0.48 ms.
+
+The nine-overrun replay used separate memory buffers for the native,
+Rust and wgpu records after one merged record had to be excluded from
+the shared-buffer startup runs. Its frames were spread over the first
+9.39 seconds, and some had a nearby 16.67 ms presentation interval.
+Queue device maintenance ranged from 0.86–2.03 ms on those frames.
+An additional separately buffered cold start caught an 8.36 ms
+covered-preview frame with 3.87 ms in encoder finalization and
+0.68 ms in the queue call.
+
+The sampled CPU overruns involve varying amounts of preparation,
+encoder finalization, and completed-work recycling. The repeated
+Stage 26 section gives no evidence of a specific track asset or
+simulation tick causing a repeatable CPU hitch under normal
+GPU-timing-off operation. These fixed-throttle runs are short and
+do not establish a bound for all races. The preview hold remained
+a replay experiment.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
