@@ -6070,6 +6070,74 @@ met both app and CPU render readiness budgets. The warm Mailbox GPU
 replay recorded 26 samples in those windows, peaking at 6.71 ms.
 The full game suite passed 351 tests with 18 ignored.
 
+#### Stock command-buffer timing after HDR Settings closes
+
+Thirty release replays used 2880×1920, 100% scale, 4× MSAA and
+fixed 120 Hz with fullscreen Mailbox. Twenty-two opened Settings
+and switched SDR to HDR, back to SDR and back to HDR, then did one
+same-HDR close in the same process. Eight other replays started in
+HDR and closed Settings without changing the mode. Samples below
+cover the first 250 ms after each application close marker.
+Render readiness excludes swapchain image acquisition.
+
+Six covered round trips ran without the new command-buffer timers,
+GPU queries, or native waits tracing. All 979 render samples in
+the close windows met the 8.33 ms budget. The largest display gap,
+66.67 ms, accompanied a 64.42 ms surface wait in a window whose
+app and render readiness stayed within budget.
+
+The corrected disposable profiler recorded the beginning of
+Bevy's stock parallel command-buffer finish, the beginning of
+the queue submission call, and its return. It kept Bevy's
+submission system and scheduling. A preliminary build timed the
+explicit flush helper, which the primary graph does not call.
+Those runs were omitted from the results.
+
+| First 250 ms after close | Render samples over 8.33 ms | Peak readiness |
+| --- | ---: | ---: |
+| Covered, first HDR switch | 2 / 705 | 11.18 ms |
+| Covered, switch to SDR | 0 / 1,114 | 5.72 ms |
+| Covered, repeat HDR switch | 0 / 688 | 7.80 ms |
+| Covered, same HDR after round trip | 2 / 699 | 15.16 ms |
+| Direct, real switch in either direction | 4 / 258 | 18.77 ms |
+| Direct, same HDR after round trip | 0 / 69 | 5.70 ms |
+
+The two covered same-HDR misses occurred 29–35 ms after close
+with zero pending pipelines. Readiness reached 11.39 and 15.16 ms.
+Finishing command buffers accounted for 8.12 and 10.07 ms, and
+the queue submission call took 1.38 and 2.57 ms. The maximum
+asset preparation span on those frames was 0.04 ms. One miss
+occurred with GPU queries disabled. Covered first-HDR misses
+had 3.10–4.90 ms of finishing and 1.42–2.85 ms in queue
+submission. The app thread also parked in pipelined extraction,
+overlapping those spans. It was waiting for the render sub-app.
+
+The direct switches had a different profile. Their four misses
+spent 6.77–14.97 ms in view preparation, including less than
+0.93 ms of surface work. Graph submission was 0.86–2.84 ms.
+App work met its budget in all close windows. GPU
+timestamps recorded five overruns across 690 samples in the
+covered round trips.
+
+The eight isolated same-HDR closes changed only whether Settings
+used the cover or kept the 3D camera drawing. Both variants met
+readiness throughout all four close windows each, across 133
+covered and 132 continuously drawn frames. The camera comparison
+did not reproduce the larger same-mode tails seen after a round
+trip. Startup also showed a long finish span, including 6.45 ms
+of finishing on a 9.18 ms readiness frame in one fresh-cache run.
+Other startup overruns had shorter submissions and spent most of
+their time before that phase.
+
+The native traces did not reproduce either large same-HDR finishing
+spike. In those captured close windows, individual Vulkan calls
+inside the measured finish and queue spans peaked at 0.124 ms for
+`vkEndCommandBuffer` and 0.863 ms for `vkQueueSubmit`. Captured
+render-thread futex waits at the probe's 1.5 ms threshold did not
+overlap those two spans. The large finish spans are isolated, while
+the split between encoder work and waiting for finish workers on
+those particular frames remains open.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
