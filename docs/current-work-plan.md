@@ -6192,6 +6192,51 @@ outliers are still unverified. The traces also leave open whether the
 allocations were from fresh command pools or greater use of existing
 pools.
 
+#### Warming Vulkan command pools before first presentation
+
+A disposable release build submits a batch of tiny buffer clears on the
+game's existing wgpu device before the first render frame. Holding all
+finished commands through one submission gives each command its own pool,
+and waiting for the submission at startup returns the pools to wgpu's
+recycler. HDR handoffs can then draw from the same warmed pools. The probe
+changes startup work only and uses public wgpu APIs.
+
+Eight settings replays at each reserve size used native 2880 × 1920,
+100% scale, fixed 120 Hz, fullscreen Mailbox, and 4× MSAA. Each replay
+opened the menu, switched SDR to HDR, back to SDR and then to HDR again,
+and closed Settings once while staying in HDR. Five runs per arm used
+CPU-only timing and three also used GPU queries. Each profile matched the
+fresh or seeded shader cache and query settings across arms. The 80-pool
+series followed the alternating reference and 48-pool runs. A Vulkan
+probe recorded every command-pool creation and allocation with its handle.
+
+| Pools warmed at startup | Native allocation calls after first presentation, median / range per replay | Native allocation calls in the four close windows, total | Close readiness overruns / samples | Peak close finish |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 46 / 31–56 | 93 | 1 / 1,274 | 3.39 ms |
+| 48 | 13 / 1–33 | 64 | 3 / 1,264 | 8.67 ms |
+| 80 | 0 / 0–1 | 3 | 1 / 1,267 | 1.62 ms |
+
+All observed close-window allocations used a newly created pool. With
+48 pools warmed, two repeat-HDR frames reached 11.63 and 11.86 ms
+readiness. On the 11.63 ms frame, ten overlapping allocations took
+6.79–7.11 ms each and started within 0.24 ms of the batch beginning.
+Another allocation began as those calls returned. The whole batch took
+8.67 ms. This trace captures a long allocation-driven finishing spike.
+
+With 80 pools warmed, none of the 811 close frames in the five CPU-only
+replays exceeded 8.33 ms. One warm GPU-timing replay reached 9.04 ms
+readiness, with 1.01 ms in finishing and 3.33 ms in queue submission.
+Its one native command-buffer allocation took 0.40 ms, about 31 ms before
+that frame's finish span. Startup and presentation still showed separate
+overruns. The 80-pool run moves the measured allocation bursts ahead of
+the first presentation and leaves the remaining late frame in other work.
+
+The 80-pool warmup itself took 38.34–42.53 ms. Across the eight matched
+profiles, the median increase in observed time to first present was
+24.63 ms and the median peak process RSS increase was 13.29 MiB.
+The result is a prototype for this device and workload. The appropriate
+reserve for other drivers and race transitions remains unmeasured.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
