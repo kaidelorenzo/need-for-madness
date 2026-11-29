@@ -6464,6 +6464,85 @@ CPU-only rates were close. The post-submit I/O stall also reproduced
 on external power with file-backed tracing. Comparisons should hold
 power mode fixed and buffer diagnostic output in memory.
 
+#### Plugged-in 120 Hz acceptance pass
+
+An optimized build of `10a3bcf` with a disposable replay driver used
+2880×1920, 100% scale, fixed 120 Hz, fullscreen Mailbox and 4× MSAA.
+The game was plugged in with the experimental HDR loading cover
+enabled. Audio was disabled in the replay configuration. The replays
+activated the normal menu controls. The CPU-only baseline used the
+game's existing timers and Wayland presentation feedback. Logs went to
+a memory file until the process exited. The first five starts used
+fresh shader caches. The one-minute throttle races used a seeded cache
+and verified the stage, HDR camera and sample count.
+
+The startup gate confirmed that preview meshes were resident before the
+first presentation in all five cold runs. The first frame took
+388–601 ms. Between first presentation and the menu-ready marker,
+each run had 3–7 display gaps above 12 ms, peaking at 25.00 ms. None
+recorded an app or render readiness overrun during that interval.
+
+All five first Settings openings and three same-mode closes maintained
+the nominal presentation cadence. Two replays started SDR and enabled
+HDR. The 347 and 368 ms loading covers maintained that cadence as
+well. One run had two 16.67 ms gaps in the first 250 ms after the
+cover closed. One occurred near a 14.16 ms surface wait while the
+render work and graph submission took 4.56 ms. The other run had zero
+gaps in the same window. Neither had a CPU readiness overrun through
+the transition.
+
+| Stage | Presented FPS while driving | App / render CPU overruns | Gaps above 12 ms | Longest display gap |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 118.36 | 0 / 0 | 39 | 83.34 ms |
+| 17 | 118.40 | 0 / 0 | 32 | 75.00 ms |
+| 26 | 118.32 | 0 / 0 | 41 | 75.00 ms |
+
+Race launches and countdowns also had zero app and render readiness
+overruns. The longest race gaps repeated at about ten-second intervals
+across replays with different start times. This matches the earlier
+GNOME GJS collection signature reproduced in standalone clients. Race
+surface preparation reached 63.66–65.95 ms, while none of the old
+25–32 ms submission intervals recurred. The presentation timestamps
+have no game frame ID, so isolated short gaps cannot be assigned to
+specific game frames from this capture.
+
+Three targeted cold runs enabled GPU queries. One of two HDR starts
+had 9.18 and 8.58 ms GPU frames near the first completed preview.
+The single SDR start had no visible startup GPU overrun. It reached
+8.70 ms on the GPU around 16 ms after the HDR cover closed, with a
+normal reported presentation cadence there. The largest named GPU pass
+in the 9.18 ms startup sample was the decorative ground field at
+2.84 ms. In the matched second HDR startup, GPU time peaked at
+7.82 ms in the first diagnostic reporting window.
+
+On the first timestamped Stage 26 race, the two-second driving windows
+had GPU p95 values of 6.19–7.33 ms. All 13 above-refresh samples followed
+four 58.33–83.34 ms presentation gaps. They were reported 11–62 ms after
+the gaps ended, peaking at 10.84 ms. There were no CPU readiness overruns
+on this replay. These samples establish recovery-period GPU pressure.
+They leave the individual GPU pass times sensitive to device clock
+behavior and the effect of GPU timestamp queries.
+
+A second Stage 26 pass buffered read-only GPU clock samples at roughly
+25 ms intervals. In all six periodic gaps, the nearest samples showed
+the core falling from 2.1–2.3 GHz to about 800 MHz and memory falling
+from 2800 MHz to 1000–1600 MHz. Sixteen of its 22 over-budget driving
+GPU samples came 19–63 ms after those gaps. The other six formed a
+cluster about seven seconds into the race, reaching 8.76 ms with nearby
+clock samples at 2.1 GHz core and 2800 MHz memory. One app and one
+render CPU overrun occurred around 13.30 s, at 10.40 and 10.49 ms.
+This pass averaged 118.50 presented FPS. The clock readings bracket
+the GPU samples and do not measure instantaneous in-pass frequency.
+
+Two extra timestamped cold starts with clock sampling recorded zero
+visible GPU overruns. One recorded adjacent 12.43 ms app and 12.99 ms
+render readiness overruns around 645 ms after the first frame. Those
+overruns included app PostUpdate and render graph submission time.
+The cold startup tail and the isolated Stage 26 work remain open.
+The steady race CPU baseline and the HDR cover passed their measured
+budgets, while zero game-side overruns across the complete flow
+remains unverified.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
