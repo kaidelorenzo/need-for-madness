@@ -584,6 +584,7 @@ The HDR handoff also warms Vulkan command pools before the first frame so
 later switches can reuse them.
 The 2D cover prepares its textures and pipelines before the first draw.
 While the cover is idle, a resize prepares replacement textures on a worker.
+The first presentation waits for the initial preview meshes to upload.
 The Settings page controls fullscreen on the current monitor and saves the
 preference in `menu.toml`.
 On Wayland, fullscreen is borderless: the desktop compositor controls the display

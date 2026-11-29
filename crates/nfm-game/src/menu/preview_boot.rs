@@ -1,5 +1,6 @@
 //! Submit the first loading panel before publishing the track's render assets.
 #![allow(clippy::needless_pass_by_value)]
+mod presentation_gate;
 
 use bevy::{
     camera::NormalizedRenderTarget,
@@ -70,6 +71,9 @@ pub(super) fn install(app: &mut App) {
             );
         app.init_resource::<FirstMenuFrame>()
             .insert_resource(ClearColor(super::ui::PREVIEW_BACKGROUND));
+        if crate::display::experimental_hdr_cover_enabled() {
+            presentation_gate::install(app);
+        }
     }
 }
 

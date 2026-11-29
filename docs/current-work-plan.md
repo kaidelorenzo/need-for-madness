@@ -6331,6 +6331,76 @@ the physical runs. The driver reported about 64 MiB more resident
 graphics memory just before first Settings open. The nine focused
 Settings tests passed, including the GPU cover comparison.
 
+#### Startup mesh upload before first presentation and one-minute races
+
+The Linux 2D HDR experiment now lets the loading panel submit normally
+while holding the first surface texture. It releases presentation after
+the initial preview meshes are resident in the render world. The
+existing preview acknowledgement keeps the geometry covered until its
+pipelines are ready. The startup gate also releases on a completed or
+failed preview, or after five seconds.
+
+Twelve matched release starts on the physical display compared the
+existing loading panel, holding until the meshes were resident, and
+holding until the complete preview was ready. All used native
+2880×1920, 100% scale, fixed 120 Hz, fullscreen Mailbox, HDR, and
+4× MSAA. Each arm ran two CPU-only starts with fresh shader caches,
+one with a seeded cache, and one fresh start with GPU timestamps.
+The notebook was on battery. Each capture included startup plus two
+seconds after the replay's menu-ready marker.
+
+| Startup behavior | First presentation range | Visible CPU render overruns / samples | Peak visible readiness |
+| --- | ---: | ---: | ---: |
+| Existing loading panel | 359–511 ms | 316 / 1,411 | 16.51 ms |
+| Release when meshes are resident | 417–464 ms | 253 / 1,418 | 17.30 ms |
+| Release when the whole preview is ready | 810–1,365 ms | 324 / 928 | 16.76 ms |
+
+The mesh gate released after holding two surface frames in all four trials.
+In the three mesh-gated uploads that reached the detailed logging
+threshold, the 65-mesh frame finished 20.90–24.66 ms before first
+presentation. The same uploads in the controls finished 7.37–17.45 ms
+after first presentation. The median paired increase in time to first
+presentation was 36.96 ms. The full-preview hold did not improve the
+visible tail. The worst mesh-gated visible frame reached 17.30 ms,
+including 7.99 ms in queue submission with zero extracted meshes and
+zero pending pipelines. The sampled native queue submit took 1.02 ms,
+and some command-pool reset calls also fell inside the measured span.
+Visible startup still has preparation and submission overruns.
+
+Three one-minute throttle replays verified the selected stages and
+started in HDR at the same resolution, refresh, and sample count.
+They timed the game through queue submission independently of waiting
+for a swapchain image. The driver held throttle, exercising repeated
+race frames and AI cars along those inputs.
+
+| Stage | Presented FPS | CPU render overruns | GPU p95 | GPU overruns / samples | GPU peak |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 117.52 | 10 | 7.08 ms | 19 / 7,775 | 10.69 ms |
+| 17 | 117.87 | 3 | 6.59 ms | 12 / 7,956 | 9.09 ms |
+| 26 | 113.56 | 164 | 7.61 ms | 64 / 6,635 | 10.18 ms |
+
+All three launch and countdown windows met the app, CPU readiness, and
+GPU budgets. The peak Stage 1 driving readiness was 35.71 ms, with
+32.02 ms in graph submission and 0.21 ms acquiring the surface. One
+native `vkQueueSubmit` took 0.56 ms in that span. Most of the graph
+delay remains unattributed. The decorative ground field was the
+largest named GPU pass in the worst sample on each track, ranging
+from 2.29 to 2.84 ms. Presented FPS includes additional display gaps.
+
+A second one-minute Stage 26 run disabled GPU timestamp queries. It
+averaged 118.08 presented FPS and had three CPU render overruns and one
+app overrun. The biggest readiness spike still reached 30.50 ms. It
+spent 26.72 ms in graph submission and 0.25 ms acquiring an image.
+The traced native submit took 0.54 ms near the beginning of that span.
+Both long captures therefore hit a submission delay while rendering
+at full resolution. The game still has sporadic misses with GPU
+timestamp queries disabled.
+
+An optimized development-build smoke test of the integrated gate
+reported that the initial meshes were ready before Wayland's first
+presentation feedback. The renderer then acknowledged the complete
+preview in the same launch. All twelve focused preview tests passed.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
