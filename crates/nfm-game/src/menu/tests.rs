@@ -3602,6 +3602,8 @@ fn creator_can_rejoin_an_empty_private_server_room() {
 #[test]
 #[allow(clippy::too_many_lines)]
 fn p2p_menu_spectators_join_before_and_during_racing_and_return() {
+    use crate::race::{PauseChoice, PausePage, RaceUi};
+
     let (mut host, mut driver, address) = casual_lobby();
     let mut watcher = home_app();
     enter_casual(&mut watcher, address, network::Choice::SpectateCasual);
@@ -3646,6 +3648,18 @@ fn p2p_menu_spectators_join_before_and_during_racing_and_return() {
     assert_eq!(race.mode.player(), None);
     assert_eq!(race.definition.humans().get(), 2);
     let frame = race.current.frame;
+    settings_key(&mut watcher, KeyCode::Escape);
+    assert_eq!(watcher.world().resource::<RaceUi>().page, PausePage::Menu);
+    activate(&mut watcher, navigation::Intent::Pause(PauseChoice::Controls));
+    assert_eq!(watcher.world().resource::<RaceUi>().page, PausePage::Controls);
+    pump_apps(&mut [&mut host, &mut driver, &mut watcher], |apps| {
+        apps[2].world().resource::<Race>().current.frame > frame + 12
+    });
+    assert!(!watcher.world().resource::<Time<Virtual>>().is_paused());
+    activate(&mut watcher, navigation::Intent::PauseBack);
+    activate(&mut watcher, navigation::Intent::Pause(PauseChoice::Resume));
+    assert_eq!(watcher.world().resource::<RaceUi>().page, PausePage::Closed);
+    let frame = watcher.world().resource::<Race>().current.frame;
     let mut late = home_app();
     enter_casual(&mut late, address, network::Choice::SpectateCasual);
     pump_apps(

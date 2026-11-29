@@ -3,7 +3,9 @@
 use bevy::{input::InputSystems, prelude::*};
 use nfm_sim::input::Input;
 mod prompts;
-pub(crate) use prompts::{Action as PromptAction, InputIconFonts, InputIconText, Prompts};
+pub(crate) use prompts::{
+    Action as PromptAction, FixedInputIconText, InputIconFonts, InputIconText, Prompts,
+};
 /// Merged native gamepad state for the one local player. No synthetic keyboard
 /// events: keyboard and gamepad actions meet at the existing input boundary.
 #[derive(Resource, Default)]

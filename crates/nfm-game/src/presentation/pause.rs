@@ -1,24 +1,33 @@
 //! Pause backdrop and race information. Interactive buttons live in menu navigation.
-use super::{AuxiliaryHud, CameraSettings};
+use super::{AuxiliaryHud, CameraSettings, RaceHudLayer};
 use crate::{
-    input::Prompts,
+    input::{FixedInputIconText, InputIconFonts, PromptAction, Prompts},
     race::{Mode, PausePage, Race, RaceUi},
 };
-use bevy::{ecs::system::SystemParam, prelude::*};
+use bevy::{prelude::*, text::FontSource};
 
 #[derive(Component)]
-struct Root;
-#[derive(Component)]
-enum Label {
-    Title,
-    Status,
-    Controls,
-    Hint,
+pub(super) enum Part {
+    Backdrop,
+    Page(PausePage),
+    Mode(bool),
+    Status(bool),
+    ConnectionError,
+    Prompt(Prompts),
+    Camera,
 }
-pub(super) fn spawn(commands: &mut ChildSpawnerCommands) {
+
+pub(super) fn spawn(
+    mut commands: Commands,
+    hud: Single<Entity, With<RaceHudLayer>>,
+    prompts: Res<Prompts>,
+    fonts: Option<Res<InputIconFonts>>,
+    camera: Res<CameraSettings>,
+) {
     commands
         .spawn((
-            Root,
+            ChildOf(*hud),
+            Part::Backdrop,
             AuxiliaryHud,
             Visibility::Hidden,
             GlobalZIndex(40),
@@ -26,63 +35,140 @@ pub(super) fn spawn(commands: &mut ChildSpawnerCommands) {
                 position_type: PositionType::Absolute,
                 width: percent(100),
                 height: percent(100),
-                align_items: AlignItems::FlexStart,
-                justify_content: JustifyContent::FlexStart,
                 ..default()
             },
             BackgroundColor(Color::srgba(0.01, 0.015, 0.025, 0.8)),
         ))
         .with_children(|root| {
-            root.spawn(Node {
-                width: percent(55),
-                max_width: px(760),
-                padding: UiRect::all(px(22)),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(12),
-                ..default()
-            })
-            .with_children(|panel| {
-                for (label, size) in [(Label::Title, 32.0), (Label::Status, 18.0)] {
-                    panel.spawn((
-                        label,
-                        Text::new(""),
-                        TextColor(Color::WHITE),
-                        TextFont {
-                            font_size: bevy::text::FontSize::Px(size),
-                            ..default()
-                        },
-                    ));
-                }
-                panel.spawn((
-                    Label::Controls,
-                    Text::new(""),
-                    TextColor(Color::WHITE),
-                    TextFont {
-                        font_size: bevy::text::FontSize::Px(16.0),
-                        ..default()
-                    },
+            for page in [PausePage::Menu, PausePage::Controls] {
+                root.spawn((
+                    Part::Page(page),
+                    Visibility::Hidden,
                     Node {
-                        display: Display::None,
+                        position_type: PositionType::Absolute,
+                        width: percent(55),
+                        max_width: px(760),
+                        padding: UiRect::all(px(22)),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(12),
                         ..default()
                     },
-                ));
-                panel.spawn((
-                    Label::Hint,
-                    Text::new(""),
-                    TextColor(Color::srgb(0.75, 0.8, 0.9)),
-                    TextFont {
-                        font_size: bevy::text::FontSize::Px(16.0),
-                        ..default()
-                    },
-                ));
-            });
+                ))
+                .with_children(|panel| {
+                    if page == PausePage::Controls {
+                        panel.spawn(label("CONTROLS", 32.0));
+                    } else {
+                        panel.spawn(overlap()).with_children(|title| {
+                            for (offline, text) in [(true, "PAUSED"), (false, "RACE MENU")] {
+                                title.spawn((Part::Mode(offline), layer(), label(text, 32.0)));
+                            }
+                        });
+                    }
+                    panel.spawn(overlap()).with_children(|status| {
+                        for (offline, text) in [
+                            (true, "Race paused"),
+                            (false, "Online race continues while this menu is open"),
+                        ] {
+                            status.spawn((Part::Status(offline), layer(), label(text, 18.0)));
+                        }
+                        status.spawn((Part::ConnectionError, layer(), label("", 18.0)));
+                    });
+                    if page == PausePage::Controls {
+                        prompt_labels(
+                            panel,
+                            *prompts,
+                            fonts.as_deref(),
+                            Color::WHITE,
+                            Prompts::controls,
+                        );
+                        panel.spawn((Part::Camera, label(&camera_hint(&camera, false), 16.0)));
+                    }
+                    prompt_labels(
+                        panel,
+                        *prompts,
+                        fonts.as_deref(),
+                        Color::srgb(0.75, 0.8, 0.9),
+                        |style| {
+                            if page == PausePage::Controls {
+                                format!("{} | Back", style.back())
+                            } else {
+                                format!(
+                                    "{} | {}: resume",
+                                    style.navigation(false, "resume"),
+                                    style.action(PromptAction::Pause),
+                                )
+                            }
+                        },
+                    );
+                });
+            }
         });
 }
 
-#[derive(SystemParam)]
-pub(super) struct Visuals<'w, 's> {
-    roots: Query<'w, 's, &'static mut Visibility, With<Root>>,
-    labels: Query<'w, 's, (&'static Label, &'static mut Text, &'static mut Node)>,
+fn label(text: &str, size: f32) -> (Text, TextFont, TextColor) {
+    (
+        Text::new(text),
+        TextFont::from_font_size(size),
+        TextColor(Color::WHITE),
+    )
+}
+
+fn prompt_labels(
+    parent: &mut ChildSpawnerCommands,
+    prompts: Prompts,
+    fonts: Option<&InputIconFonts>,
+    color: Color,
+    text: impl Fn(Prompts) -> String,
+) {
+    parent.spawn(overlap()).with_children(|row| {
+        for style in prompts.styles() {
+            let font = fonts
+                .and_then(|fonts| fonts.current(style))
+                .map_or_else(FontSource::default, |font| {
+                    FontSource::list([FontSource::default(), FontSource::from(font.clone())])
+                });
+            row.spawn((
+                Part::Prompt(style),
+                layer(),
+                Text::new(text(style)),
+                TextFont {
+                    font,
+                    ..TextFont::from_font_size(16.0)
+                },
+                FixedInputIconText,
+                TextColor(color),
+            ));
+        }
+    });
+}
+
+fn camera_hint(camera: &CameraSettings, wasted: bool) -> String {
+    let selection = if wasted {
+        "Cycle viewed cars (including yours)"
+    } else {
+        "Navigation: route / nearest car / off"
+    };
+    format!("Camera: {}\n{selection}", camera.label())
+}
+
+// Overlapping cells keep every variant at its final width while hidden.
+fn overlap() -> Node {
+    Node {
+        display: Display::Grid,
+        grid_template_columns: vec![RepeatedGridTrack::flex(1, 1.0)],
+        ..default()
+    }
+}
+
+fn layer() -> (Visibility, Node) {
+    (
+        Visibility::Hidden,
+        Node {
+            grid_column: GridPlacement::start(1),
+            grid_row: GridPlacement::start(1),
+            ..default()
+        },
+    )
 }
 
 pub(super) fn update(
@@ -90,77 +176,45 @@ pub(super) fn update(
     ui: Res<RaceUi>,
     prompts: Res<Prompts>,
     camera: Res<CameraSettings>,
-    mut visuals: Visuals,
+    mut parts: Query<(&Part, &mut Visibility, Option<&mut Text>)>,
     lobby: Option<Res<crate::menu::LobbySession>>,
     settings: Option<Res<crate::menu::settings::Panel>>,
 ) {
-    for mut visibility in &mut visuals.roots {
-        visibility.set_if_neq(
-            if ui.is_open() && !settings.as_ref().is_some_and(|s| s.open) {
-                Visibility::Inherited
-            } else {
-                Visibility::Hidden
-            },
-        );
-    }
-    if !ui.is_open() {
-        return;
-    }
-    for (label, mut text, mut node) in &mut visuals.labels {
-        if matches!(label, Label::Controls) {
-            let display = if ui.page == PausePage::Controls {
-                Display::Flex
-            } else {
-                Display::None
-            };
-            if node.display != display {
-                node.display = display;
-            }
-        }
-        let value = match label {
-            Label::Title => if ui.page == PausePage::Controls {
-                "CONTROLS"
-            } else if matches!(race.mode, Mode::Offline(_)) {
-                "PAUSED"
-            } else {
-                "RACE MENU"
-            }
-            .into(),
-            Label::Status if lobby.as_ref().and_then(|l| l.error()).is_some() => format!(
-                "Lobby connection lost: {}. Return to the main menu to reconnect.",
-                lobby.as_ref().and_then(|l| l.error()).unwrap()
-            ),
-            Label::Status => if matches!(race.mode, Mode::Offline(_)) {
-                "Race paused"
-            } else {
-                "Online race continues while this menu is open"
-            }
-            .into(),
-            Label::Controls => controls(&race, &camera, *prompts),
-            Label::Hint => {
-                if ui.page == PausePage::Controls {
-                    format!("{} | Back", prompts.back())
-                } else {
-                    format!(
-                        "{} | {}: resume",
-                        prompts.navigation(false, "resume"),
-                        prompts.action(crate::input::PromptAction::Pause)
-                    )
+    let page = if settings.as_ref().is_some_and(|s| s.open) {
+        PausePage::Closed
+    } else {
+        ui.page
+    };
+    let offline = matches!(race.mode, Mode::Offline(_));
+    let error = lobby.as_ref().and_then(|session| session.error());
+    for (part, mut visibility, text) in &mut parts {
+        let shown = match *part {
+            Part::Backdrop => page != PausePage::Closed,
+            Part::Page(own_page) => own_page == page,
+            Part::Mode(own_mode) => own_mode == offline,
+            Part::Status(own_mode) => error.is_none() && own_mode == offline,
+            Part::ConnectionError => {
+                if let (Some(error), Some(mut text)) = (error, text) {
+                    text.set_if_neq(Text::new(format!(
+                        "Lobby connection lost: {error}. Return to the main menu to reconnect.",
+                    )));
                 }
+                error.is_some()
+            }
+            Part::Prompt(style) => prompts.same_style(style),
+            Part::Camera => {
+                if page == PausePage::Controls
+                    && let Some(mut text) = text
+                {
+                    text.set_if_neq(Text::new(camera_hint(&camera, race.local_wasted())));
+                }
+                true
             }
         };
-        text.set_if_neq(Text::new(value));
+        visibility.set_if_neq(if shown {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
     }
-}
-fn controls(race: &Race, camera: &CameraSettings, prompts: Prompts) -> String {
-    let selection = if race.local_wasted() {
-        "Cycle viewed cars (including yours)"
-    } else {
-        "Navigation: route / nearest car / off"
-    };
-    format!(
-        "{}\n\nCamera: {}\n{selection}",
-        prompts.controls(),
-        camera.label()
-    )
 }

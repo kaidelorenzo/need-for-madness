@@ -169,6 +169,10 @@ impl Fonts {
 #[derive(Component)]
 pub(crate) struct InputIconText;
 
+/// Text with an explicit font for a prepared input style.
+#[derive(Component)]
+pub(crate) struct FixedInputIconText;
+
 pub(super) fn load(
     mut commands: Commands,
     fonts: Option<ResMut<Assets<Font>>>,
@@ -188,7 +192,7 @@ pub(super) fn load(
 pub(super) fn apply(
     prompts: Res<Prompts>,
     fonts: Option<Res<Fonts>>,
-    mut text: Query<(&Text, &mut TextFont, Has<InputIconText>)>,
+    mut text: Query<(&Text, &mut TextFont, Has<InputIconText>), Without<FixedInputIconText>>,
 ) {
     let Some(fonts) = fonts else {
         return;

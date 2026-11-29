@@ -16,7 +16,7 @@ use std::collections::HashMap;
 mod actions;
 mod art;
 pub(crate) use actions::Action;
-pub(crate) use art::{Fonts as InputIconFonts, InputIconText};
+pub(crate) use art::{FixedInputIconText, Fonts as InputIconFonts, InputIconText};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Device {
@@ -34,6 +34,29 @@ pub(crate) struct Prompts {
     glyphs: bool,
 }
 impl Prompts {
+    pub(crate) fn styles(self) -> impl Iterator<Item = Self> {
+        use GamepadBrand::{Generic, Nintendo, PlayStation, Xbox};
+        [
+            None,
+            Some(Xbox),
+            Some(PlayStation),
+            Some(Nintendo),
+            Some(Generic),
+        ]
+        .into_iter()
+        .map(move |brand| Self {
+            glyphs: self.glyphs,
+            device: brand.map_or(Device::Keyboard, |brand| Device::Controller {
+                entity: Entity::PLACEHOLDER,
+                brand,
+            }),
+        })
+    }
+
+    pub(crate) fn same_style(self, other: Self) -> bool {
+        self.brand() == other.brand() && self.glyphs == other.glyphs
+    }
+
     pub fn mouse(self) -> bool {
         matches!(self.device, Device::Mouse)
     }

@@ -147,6 +147,7 @@ impl Plugin for PresentationPlugin {
                 .run_if(resource_added::<Race>)
                 .after(RaceSystems::Load),
         );
+        app.add_systems(PostStartup, pause::spawn);
         app.add_systems(
             Update,
             (
@@ -343,7 +344,6 @@ fn setup_hud(mut commands: Commands, mut arrows: ResMut<Assets<navigation::Arrow
             hud::spawn(root);
             network::spawn(root);
             announcements::spawn(root);
-            pause::spawn(root);
             navigation::spawn(root, &mut arrows);
             power::spawn(root);
             result::prepare(root);
