@@ -5993,6 +5993,48 @@ ground field. The largest cold second-countdown frame took 9.54 ms,
 with 2.20 ms in the layer-zero ground phase. Clock samples nearest both
 spikes reported 2800 MHz memory, the same as nearby ordinary frames.
 
+#### Ground sampling and the grid camera sweep
+
+Ten Stage 1 launch and relaunch replays used native 2880×1920,
+100% scale, HDR, 4× MSAA, and fixed 120 Hz. Eight compared the
+existing ground texture with an sRGB-correct mip chain. The mip
+prototype retained nearest sampling within each level and blended
+between levels. Two more kept the original texture and held the
+car-selection camera for the original launch interval, then cut
+to the grid. The cut kept the ordinary lineup and readiness gates.
+
+| GPU interval | Existing camera and texture | Ground mip chain | Grid camera cut |
+| --- | ---: | ---: | ---: |
+| First descent p95 | 7.15 ms | 7.12 ms | 6.69 ms |
+| First descent over 8.33 ms | 5 / 612 | 4 / 624 | 0 / 322 |
+| Second descent p95 | 7.07 ms | 7.05 ms | 6.70 ms |
+| Second descent over 8.33 ms | 0 / 654 | 0 / 654 | 0 / 321 |
+
+The per-pair ground-pass medians on the first descent differed by
+at most 0.01 ms. A cold Mailbox control had a 10.21 ms first-descent
+peak with 3.37 ms in the ground field. In the repeated pair the mip
+variant reached 10.95 ms in the first descent and the control stayed
+within budget. Both sides of that pair recorded second-countdown
+peaks over 11 ms. Nearby core clock samples were 1053 MHz and
+800 MHz respectively with memory at 2800 MHz. The sampling change
+provided little steady-state headroom and its peak improvement
+reversed in the repeated pair.
+
+The cut lowered descent p95 by roughly 0.4–0.5 ms in the two runs.
+Both descent windows in each cut run stayed within GPU budget. Overruns still
+appeared after the cut, including 9.04 ms at countdown and 10.81 ms
+during driving. Both of those peaks had a nearby core clock sample of
+800 MHz and a memory clock sample of 1600 MHz. Clock readings describe
+nearby samples rather than the instantaneous clock during each pass.
+Both ground changes remained in the diagnostic build.
+
+The warm cut run also reproduced a separate app overrun 1.44 seconds
+after the first driving marker. It reached 16.81 ms app time with
+12.15 ms in final UI text preparation. A prior fresh-cache pause
+control reached 16.52 ms at 1.46 seconds with 11.98 ms in that same
+phase. This is a separate event from the GPU spikes and from opening
+Pause.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
