@@ -6,22 +6,27 @@ use bevy::{
     ecs::schedule::ScheduleCleanupPolicy,
     prelude::*,
     render::{
-        Render, RenderApp, RenderSystems,
+        Render, RenderApp, RenderStartup, RenderSystems,
         camera::{ExtractedCamera, SortedCameras},
         extract_resource::{ExtractResource, ExtractResourcePlugin},
         render_resource::{
+            BufferDescriptor, BufferUsages, COPY_BUFFER_ALIGNMENT, CommandEncoderDescriptor,
             Extent3d, PipelineCache, PollType, TextureDescriptor, TextureDimension, TextureFormat,
             TextureUsages,
         },
-        renderer::RenderDevice,
+        renderer::{RenderAdapterInfo, RenderDevice, RenderQueue},
+        settings::Backends,
         texture::TextureCache,
         view::{ExtractedView, ViewTarget, prepare_view_targets},
     },
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
 };
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, AtomicU8, Ordering},
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU8, Ordering},
+    },
+    time::{Duration, Instant},
 };
 
 #[derive(Clone)]
@@ -107,6 +112,7 @@ pub(super) fn install(app: &mut App) {
         return;
     };
     render.init_resource::<ColorTargets>();
+    render.add_systems(RenderStartup, warm_command_pools);
     // Bevy 0.20 exposes the target preparation system and the texture cache separately.
     // Run the same system with a private color cache, leaving the shared cache available
     // to all other render passes. Ordering after the original set retains its prerequisites.
@@ -137,6 +143,51 @@ pub(super) fn install(app: &mut App) {
     if early_release {
         cover::install(app);
         spinner::install(app);
+    }
+}
+
+fn warm_command_pools(
+    adapter: Res<RenderAdapterInfo>,
+    device: Res<RenderDevice>,
+    queue: Res<RenderQueue>,
+) {
+    if Backends::from(adapter.backend) != Backends::VULKAN {
+        return;
+    }
+    // Size the reserve for the measured full-resolution 4× MSAA handoff.
+    const POOLS: u64 = 80;
+    let started = Instant::now();
+    let scratch = device.create_buffer(&BufferDescriptor {
+        label: Some("HDR command pool warmup"),
+        size: POOLS * COPY_BUFFER_ALIGNMENT,
+        usage: BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    // Keep the finished commands alive together to fill distinct pools. Wait
+    // for this submission before the first frame so wgpu can recycle them.
+    let commands: Vec<_> = (0..POOLS)
+        .map(|index| {
+            let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor {
+                label: Some("HDR command pool warmup"),
+            });
+            encoder.clear_buffer(
+                &scratch,
+                index * COPY_BUFFER_ALIGNMENT,
+                Some(COPY_BUFFER_ALIGNMENT),
+            );
+            encoder.finish()
+        })
+        .collect();
+    let submission = queue.submit(commands);
+    match device.poll(PollType::Wait {
+        submission_index: Some(submission),
+        timeout: Some(Duration::from_millis(250)),
+    }) {
+        Ok(_) => debug!(pools = POOLS, elapsed = ?started.elapsed(), "Warmed HDR command pools"),
+        Err(error) => warn!(
+            ?error,
+            "HDR command pool warmup did not complete at startup"
+        ),
     }
 }
 

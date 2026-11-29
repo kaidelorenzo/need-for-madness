@@ -6237,6 +6237,51 @@ profiles, the median increase in observed time to first present was
 The result is a prototype for this device and workload. The appropriate
 reserve for other drivers and race transitions remains unmeasured.
 
+#### Startup command-pool warmup in the HDR experiment
+
+The existing Linux HDR handoff runs an 80-pool warmup in Bevy's
+`RenderStartup` on Vulkan. It submits short buffer clears on the
+existing device and gives the startup submission up to 250 ms to
+finish. A wait failure is logged and startup continues. The measured
+warmup median was 37.75 ms. Fifteen of sixteen runs took 35.87–40.67 ms,
+and the first cold run took 127.57 ms. All sixteen logged warmup
+completion before their first presentation.
+
+Seventeen native release replays used 2880 × 1920, 100% scale, fixed
+120 Hz, fullscreen Mailbox, and 4× MSAA. Eight CPU-only HDR round
+trips covered first HDR, SDR, repeat HDR, and same-HDR Settings
+closes. Four CPU-only burst replays applied 20 or 21 successive HDR
+edits, with fresh and seeded shader caches for each burst length.
+Even bursts installed zero replacement sets and odd bursts installed
+one. Each saved the expected final HDR choice.
+
+Four HDR race replays, including two with GPU queries, canceled a
+launch, started and drove a race, returned to the menu, and relaunched.
+They checked the 4× HDR render configuration, the seven-car grid, and
+reuse of the race HUD. All measured app and CPU render work in the race
+launch, running, return, and relaunch windows met 8.33 ms, and GPU
+queries met that budget in the two race captures. A separate 40.22 ms
+render result was logged after the final exit marker, with most of its
+time before command submission. The ordinary live-HDR replay also
+completed the two-race flow and exercised startup without the warmup.
+
+The eight round trips recorded zero CPU readiness overruns across
+1,342 render samples in the first 250 ms after each Settings close.
+Peak readiness was 6.98 ms. The longest finish span was 1.28 ms and
+the longest queue-submit span was 2.74 ms, on different frames. The
+earlier late queue-submission frame did not recur with GPU queries off.
+All four rapid-edit close windows also met the app and CPU render
+budgets. The sixteen warmup runs recorded two native command-buffer
+allocations after first presentation, both in race replays with GPU
+queries. The first took 1.20 ms after closing Settings, and the second
+took 0.86 ms during the second countdown.
+
+Opening Settings still produced a readiness overrun in thirteen of
+sixteen warmup runs, peaking at 14.28 ms, mainly in view and resource
+preparation. None of the first Settings-open windows recorded a
+native command-buffer allocation. Startup asset uploads and
+presentation waits also produced separate overruns.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,

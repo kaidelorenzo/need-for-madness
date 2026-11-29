@@ -580,6 +580,8 @@ Queued asset uploads and 3D light preparation resume when normal rendering
 returns.
 This experiment asks wgpu to use smaller Vulkan memory blocks to reduce
 render-thread waits during background allocation.
+The HDR handoff also warms Vulkan command pools before the first frame so
+later switches can reuse them.
 The Settings page controls fullscreen on the current monitor and saves the
 preference in `menu.toml`.
 On Wayland, fullscreen is borderless: the desktop compositor controls the display
