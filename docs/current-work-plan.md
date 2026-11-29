@@ -6401,6 +6401,69 @@ reported that the initial meshes were ready before Wayland's first
 presentation feedback. The renderer then acknowledged the complete
 preview in the same launch. All twelve focused preview tests passed.
 
+#### Racing submission delays and power mode
+
+The Stage 26 fixture started in HDR and ran the same one-minute
+throttle replay at 2880×1920, 100% scale, fixed 120 Hz, fullscreen
+Mailbox, and 4× MSAA. A native recorder timed Vulkan calls and futex
+waits. It sampled power source and GPU clocks every 100 ms. Matching
+release binaries used the same seeded shader cache. The CPU's reported
+energy preference was balance-power on battery and balance-performance
+on external power. The CPU governor and GPU auto policy stayed constant.
+
+The battery replay with GPU queries disabled averaged 118.54 presented
+FPS and recorded two late CPU render frames. Their readiness times were
+35.29 and 32.55 ms, including 32.06 and 29.08 ms in graph submission.
+The native Vulkan submission calls took 0.58 and 0.42 ms. The app thread
+parked in Bevy's pipelined extraction while the render sub-app was busy.
+The render thread had no matching futex wait captured by the tracer's
+1.5 ms threshold. During the comparable earlier Stage 26 spike nearest
+GPU sampling showed the normal 2800 MHz memory clock.
+
+A separate disposable release added timing inside wgpu's queue submit,
+fence checks, and cleanup of completed submissions. It recorded both wall
+time and CPU time on the thread executing those operations and matched
+them to the stock Bevy finish, queue submit, and graph boundaries.
+
+A plugged-in frame reached 29.68 ms readiness. Bevy spent 0.27 ms
+finishing encoders and 25.36 ms in the queue call. wgpu's native-submit
+and submission-tracking interval took 24.10 ms wall time with 0.51 ms
+of thread CPU time. The native Vulkan call returned 0.40 ms after it
+started near the beginning of that interval. Subsequent device
+maintenance took 0.96 ms.
+
+A second plugged-in capture sampled the render thread from Linux's
+process interface. Two delays in the same interval, just after Vulkan
+returned, had repeated uninterruptible I/O samples. The kernel wait
+locations included `rq_qos_wait`, `btrfs_start_ordered_extent_nowriteback`,
+and `folio_wait_bit_common`. The recorder writes a line synchronously
+to the workspace filesystem after timing the native call and before
+returning to wgpu. This accounts for the file-I/O delays captured by
+the sampler. The largest earlier intervals share that timing signature.
+Those captures lacked kernel task samples.
+
+A control with only Wayland presentation feedback and the Rust timers
+recorded two CPU overruns, with 9.07 ms peak readiness. Another pair
+kept the Vulkan timing recorder and timed its file writes. The file
+run had a 1.11 ms recorder write. The memory-backed run had zero
+recorder writes over 1 ms, with 11.02 ms peak readiness and four CPU
+overruns. The 25–32 ms submission pattern did not recur in either the
+feedback-only or memory-backed control. The new Rust timers stayed in
+the disposable profiler.
+
+| Same original release binary, Stage 26 | Battery | External power |
+| --- | ---: | ---: |
+| Presented FPS with GPU queries off | 118.54 | 118.24 |
+| Presented FPS with GPU queries on | 113.56 | 118.27 |
+| GPU p95 with queries on | 7.61 ms | 6.68 ms |
+| GPU overruns with queries on | 64 / 6,635 | 11 / 8,117 |
+
+These are single one-minute samples per power and query condition.
+The GPU-timed external-power capture had more headroom, while the
+CPU-only rates were close. The post-submit I/O stall also reproduced
+on external power with file-backed tracing. Comparisons should hold
+power mode fixed and buffer diagnostic output in memory.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
