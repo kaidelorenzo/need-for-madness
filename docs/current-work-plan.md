@@ -6286,6 +6286,51 @@ The eight focused Settings tests and the GPU cover comparison
 passed. The campaign car-lock and timing-preference tests failed in
 both complete game-suite runs, with and without the warmup code.
 
+#### Preparing the idle Settings cover before first open
+
+The Linux 2D HDR handoff prepares its two single-sample cover textures
+and the UI and output pipelines when the first scene output format is
+available, before drawing. The cover camera stays inactive until it
+owns the window. While the cover is idle, a worker prepares replacement
+textures after a resize. The render world installs a finished cache
+only when its device, extent, and format match. The normal camera
+preparation handles a cover opened before the replacement is ready.
+
+The comparison used the same instrumented release build in both arms,
+with the 80 command pools already warmed. Replays started in SDR,
+opened Settings, switched to HDR, switched back to SDR and then HDR,
+and finally closed Settings without a mode change. The CPU-only
+captures used a 120 Hz output, 100% scale, and 4× MSAA on the scene.
+The reported first-open window is 250 ms. Resize replays left fullscreen
+and set 2080×1300 in a separate action 350 ms later. They opened
+Settings 750 ms after requesting that size and verified its dimensions
+on close.
+
+| First Settings open | Control peak | Warm peak | Control overruns / samples | Warm overruns / samples |
+| --- | ---: | ---: | ---: | ---: |
+| Physical display, 2880×1920 | 13.15 ms | 2.96 ms | 2 / 236 | 0 / 234 |
+| Physical display, after resize | 9.69 ms | 2.64 ms | 1 / 287 | 0 / 301 |
+| Virtual display, 2880×1920 | 13.14 ms | 4.81 ms | 3 / 384 | 0 / 389 |
+| Virtual display, after resize | 7.73 ms | 2.95 ms | 0 / 461 | 0 / 453 |
+
+The six virtual pairs ran while the physical display was locked.
+Four earlier full-size pairs supplied CPU timings without presentation
+feedback. In all ten warmed runs with presentation feedback, the first
+open made zero cover texture allocations. Every matching control
+allocated two. Both arms met the measured app budget and displayed each
+refresh in the opening windows on the physical display. The warmed
+physical runs also met the render budget in the sampled HDR, SDR,
+repeat-HDR, and same-HDR close windows. A few display gaps still occurred
+in the close windows.
+
+On the physical display, the two resized covers were ready about
+15 ms after the size request. Render readiness from the size request
+to first open peaked at 5.86 ms during warmup, compared with 5.72 ms
+in the control. The startup cover preparation took 5.54–28.84 ms in
+the physical runs. The driver reported about 64 MiB more resident
+graphics memory just before first Settings open. The nine focused
+Settings tests passed, including the GPU cover comparison.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,

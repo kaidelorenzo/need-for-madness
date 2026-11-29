@@ -98,6 +98,8 @@ struct Prepared {
 struct ColorTargets {
     active: TextureCache,
     cover: TextureCache,
+    prepared_cover: Option<(UVec2, TextureFormat, RenderDevice)>,
+    cover_task: Option<Task<Prepared>>,
     spare: Option<Prepared>,
     task: Option<Task<Prepared>>,
     presented_cover: Option<(UVec2, RenderDevice)>,
@@ -288,12 +290,82 @@ fn prepare(world: &mut World) {
                     .map(|usage| (scene, usage))
             });
             prepare_with_cache(world, &mut targets.cover);
+            if let Some(size) = world
+                .get::<ExtractedCamera>(entity)
+                .and_then(|camera| camera.physical_target_size)
+                && let Some(output) = world
+                    .get::<ViewTarget>(entity)
+                    .and_then(ViewTarget::out_texture_view_format)
+            {
+                targets.prepared_cover = Some((size, output, device.clone()));
+            }
             if let Some((scene, usage)) = scene_usage {
                 world.entity_mut(scene).insert(usage);
             }
         }
         world.insert_resource(normal);
+        if ui.is_none()
+            && transition.as_ref().is_some_and(|t| t.early_release)
+            && let Some((_, Some(size), _, _)) = actual
+            && let Some(output) = scene_entity
+                .and_then(|scene| world.get::<ViewTarget>(scene))
+                .and_then(ViewTarget::out_texture_view_format)
+        {
+            warm_cover(world, &mut targets, &device, size, output);
+        }
     });
+}
+
+fn warm_cover(
+    world: &mut World,
+    targets: &mut ColorTargets,
+    device: &RenderDevice,
+    size: UVec2,
+    output: TextureFormat,
+) {
+    let format = sdr_view_format(output);
+    let usage = CameraMainTextureUsages::default().0;
+    if targets.prepared_cover.is_none() {
+        // The first output format is available during view preparation, before the first draw.
+        targets.cover = allocate(
+            Request::new(false, size, Msaa::Off),
+            device.clone(),
+            format,
+            usage,
+        )
+        .cache;
+        cover::warm_pipelines(world, format, output, true);
+        targets.prepared_cover = Some((size, output, device.clone()));
+        debug!(?size, "Prepared Settings cover before first draw");
+        return;
+    }
+    let current = targets
+        .prepared_cover
+        .as_ref()
+        .is_some_and(|(extent, color, owner)| {
+            *extent == size && *color == output && owner.wgpu_device() == device.wgpu_device()
+        });
+    if let Some(prepared) = targets.cover_task.as_mut().and_then(check_ready) {
+        targets.cover_task = None;
+        if !current
+            && prepared.request.size == size
+            && prepared.format == format
+            && prepared.device.wgpu_device() == device.wgpu_device()
+        {
+            discard(std::mem::replace(&mut targets.cover, prepared.cache));
+            cover::warm_pipelines(world, format, output, false);
+            targets.prepared_cover = Some((size, output, device.clone()));
+            debug!(?size, "Prepared resized Settings cover");
+            return;
+        }
+        discard(prepared.cache);
+    }
+    if !current && targets.cover_task.is_none() {
+        let device = device.clone();
+        targets.cover_task = Some(AsyncComputeTaskPool::get().spawn(async move {
+            allocate(Request::new(false, size, Msaa::Off), device, format, usage)
+        }));
+    }
 }
 
 fn wants_early_release(camera_hdr: bool, request: &Request) -> bool {
@@ -441,16 +513,19 @@ fn progress(
         let Some(format) = output.and_then(ViewTarget::out_texture_view_format) else {
             return;
         };
-        if format == TextureFormat::Bgra8UnormSrgb {
-            TextureFormat::Rgba8UnormSrgb
-        } else {
-            format
-        }
+        sdr_view_format(format)
     };
     let (request, device, usage) = (request.clone(), device.clone(), usage.0);
     targets.task = Some(
         AsyncComputeTaskPool::get().spawn(async move { allocate(request, device, format, usage) }),
     );
+}
+
+fn sdr_view_format(output: TextureFormat) -> TextureFormat {
+    match output {
+        TextureFormat::Bgra8UnormSrgb => TextureFormat::Rgba8UnormSrgb,
+        other => other,
+    }
 }
 
 fn allocate(

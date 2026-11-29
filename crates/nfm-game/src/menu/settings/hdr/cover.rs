@@ -4,14 +4,17 @@ use crate::{menu::settings::Panel, presentation::RaceCamera};
 use bevy::{
     camera::{CameraOutputMode, ClearColorConfig, visibility::RenderLayers},
     core_pipeline::{
-        core_2d::prepare_core_2d_depth_textures, schedule::camera_driver, upscaling::upscaling,
+        blit::{BlitPipeline, BlitPipelineKey},
+        core_2d::prepare_core_2d_depth_textures,
+        schedule::camera_driver,
+        upscaling::upscaling,
     },
     ecs::schedule::ScheduleLabel,
     prelude::*,
     render::{
         Render, RenderSystems,
         camera::{CameraRenderGraph, ExtractedCamera, SortedCameras},
-        render_resource::{BlendState, PipelineCache, SpecializedRenderPipelines},
+        render_resource::{BlendState, PipelineCache, SpecializedRenderPipelines, TextureFormat},
         renderer::RenderGraph,
         view::ExtractedView,
     },
@@ -55,6 +58,45 @@ fn configure_render(app: &mut App) {
         .add_systems(SettingsUi, (ui_pass, upscaling).chain())
         .add_systems(Render, queue_scene_ui.in_set(RenderSystems::Queue))
         .add_systems(RenderGraph, select_draw.before(camera_driver));
+}
+
+pub(super) fn warm_pipelines(
+    world: &mut World,
+    format: TextureFormat,
+    output_format: TextureFormat,
+    blocking: bool,
+) {
+    let ui = world.resource_scope(
+        |world, mut pipelines: Mut<SpecializedRenderPipelines<UiPipeline>>| {
+            pipelines.specialize(
+                world.resource::<PipelineCache>(),
+                world.resource::<UiPipeline>(),
+                UiPipelineKey {
+                    target_format: format,
+                    anti_alias: true,
+                },
+            )
+        },
+    );
+    let blit = world.resource_scope(
+        |world, mut pipelines: Mut<SpecializedRenderPipelines<BlitPipeline>>| {
+            pipelines.specialize(
+                world.resource::<PipelineCache>(),
+                world.resource::<BlitPipeline>(),
+                BlitPipelineKey {
+                    target_format: output_format,
+                    blend_state: Some(BlendState::REPLACE),
+                    samples: 1,
+                    source_space: None,
+                },
+            )
+        },
+    );
+    if blocking {
+        let mut pipelines = world.resource_mut::<PipelineCache>();
+        pipelines.block_on_render_pipeline(ui);
+        pipelines.block_on_render_pipeline(blit);
+    }
 }
 
 fn skip_cover_depth(
