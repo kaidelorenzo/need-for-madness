@@ -6758,6 +6758,61 @@ GPU-timing-off operation. These fixed-throttle runs are short and
 do not establish a bound for all races. The preview hold remained
 a replay experiment.
 
+#### Coarser preview batching at native 120 Hz
+
+A disposable release compared the existing 256 m static preview
+batches with 512 and 1024 m cells. The variants kept the same
+materials, geometry, HDR and 4× MSAA at native 2880×1920 and fixed
+120 Hz, with the experimental HDR cover and fullscreen Mailbox.
+The laptop was on AC power and replay audio was muted. An initial
+12-run pass verified mesh counts. The per-frame CPU target was
+missing from its logging filter, so a further 12 fresh-cache starts
+captured the timing comparison with two runs per stage and cell size.
+
+| Stage and cell | Static batches | Covered CPU readiness p95 / peak | CPU samples above 8.33 ms | Settled preview CPU p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Stage 1, 256 m | 48 | 4.69 / 6.62 ms | 0 / 284 | 4.54 ms |
+| Stage 1, 512 m | 34 | 4.75 / 8.08 ms | 0 / 308 | 5.21 ms |
+| Stage 1, 1024 m | 34 | 4.73 / 7.27 ms | 0 / 304 | 5.40 ms |
+| Stage 26, 256 m | 174 | 5.72 / 8.99 ms | 1 / 227 | 5.20 ms |
+| Stage 26, 512 m | 91 | 5.51 / 10.15 ms | 2 / 263 | 4.96 ms |
+| Stage 26, 1024 m | 59 | 5.11 / 9.25 ms | 1 / 256 | 4.72 ms |
+
+The covered interval runs from first physical presentation to the
+renderer acknowledging the preview. The settled interval begins
+250 ms after that acknowledgment. Combining cells reduced static
+vertex bytes by less than 0.02% on either stage. Stage 26's typical
+settled render time improved, while all sizes still exceeded budget
+during the first covered frames. Stage 1 was already within budget
+and its settled p95 increased with either larger size. None of the
+three sizes exceeded budget in the first 250 ms after the preview
+acknowledgment on either stage.
+
+The Stage 26 route replay followed the fourth AI car (`lescrab`), in
+seed 2 while the normal physics and six-car opposing lineup ran.
+Both 60-second releases with GPU timing off completed the same
+first two checkpoints. This exercised steering, traffic, and the
+opening turns and ramps without covering the entire stage. Both
+recorded zero CPU readiness overruns and averaged 118.27 FPS
+(256 m) and 118.26 FPS (512 m), including display-path stalls.
+Three 18-second GPU-timed runs followed the same car and recorded
+overlapping GPU p95 ranges of roughly 6.4–7.6 ms across all sizes.
+
+A cold SDR-to-HDR Settings replay at each of 256 and 512 m stayed
+within both CPU budgets in Settings and through Back. Each had one
+display gap in the measured Back window. Separate settled Stage 26
+snapshots at 2880×1920 matched the 256 m control in 99.77% of color
+channels at 512 m and 97.91% at 1024 m. The independent captures
+include small frame-to-frame differences.
+
+The additional Stage 1 route run used the existing 256 m setting and
+the same chase-camera method with GPU timing off. The tracked car
+completed three laps in 60 seconds, with zero CPU readiness overruns
+and 118.40 presented FPS. The experiment retains 256 m cells. It found
+no reduction in visible startup misses from larger batches, while
+the larger Stage 26 settled-scene gains and Stage 1 tradeoffs were
+measured on two cold starts per configuration.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
