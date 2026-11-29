@@ -6854,6 +6854,75 @@ cover and return. A short Stage 26 race launch, countdown, and
 18-second steering replay also stayed within the CPU budget. The
 race presentation capture still included the periodic surface waits.
 
+#### Cold startup CPU tail after skipping covered scene draws
+
+A Stage 26 outlier in the first covered-draw comparison spent
+9.92 ms before graph submission and had 37 pipelines pending.
+A nearby app frame took 15.75 ms, including 7.18 ms in Update.
+A subsequent optimized probe split the render preparation region
+and counted newly extracted mesh and image assets. Its Stage 26
+cold starts kept HDR, 4× MSAA, native 2880×1920 and fixed 120 Hz.
+All used the integrated preview cover, fullscreen Mailbox and
+the experimental HDR handoff. Standard audio was muted and GPU
+timestamp queries were disabled.
+
+Six fresh-cache launches per arm compared the usual worker
+settings, two async workers, and the usual async worker count at
+a lower Linux scheduler priority. The two-worker arm retained
+the original compute pool's eight-thread limit on this host.
+
+| Async pool | Median first frame | Median preview ready | Covered render p99 / p99.9 / peak | Render overruns |
+| --- | ---: | ---: | ---: | ---: |
+| Normal | 552 ms | 1,212 ms | 3.08 / 3.49 / 3.50 ms | 0 / 1,147 |
+| Two workers | 1,104 ms | 2,048 ms | 2.82 / 4.56 / 4.74 ms | 0 / 1,823 |
+| Lower-priority workers | 544 ms | 1,194 ms | 3.85 / 7.74 / 10.70 ms | 1 / 1,089 |
+
+The lower-priority arm also had four app frames over 8.33 ms in
+one launch. Its 10.70 ms render frame had no newly extracted mesh
+or image. Asset preparation took 0.13 ms. The interval covering
+mesh setup, view creation and pipeline specialization took
+3.08 ms, while render resource preparation took 3.57 ms, of
+which the batch and phase-buffer write region accounted for
+1.92 ms. The swapchain wait was 0.18 ms. The sample identifies
+work outside asset upload and presentation. It does not isolate
+which worker or render system caused the original outlier. Main
+thread CPU readings from this probe were discarded because the
+timing systems could run on different executor threads.
+
+The earlier 11.12 ms CPU outlier was within a 33.33 ms Wayland
+presentation interval. Presentation feedback lacks the game
+frame identifier needed to pair the delayed buffer with that sample.
+
+The next scratch release kept the default workers and compared
+the integrated cover with a UI-only schedule while the preview
+pipelines were pending. The variant omitted 3D batch preparation
+and the corresponding phase-buffer writes and collection during
+that interval. The UI-only schedule kept the UI and final window
+blit. The full 3D schedule ran with its usual batch preparation
+before the preview acknowledgment. The two arms alternated six
+fresh-cache Stage 26 launches each. Main schedule CPU timestamp
+systems were pinned to the main thread in this build.
+
+| Covered render readiness | Integrated cover | UI-only and no hidden batches |
+| --- | ---: | ---: |
+| p99 | 3.08 ms | 2.28 ms |
+| p99.9 | 3.70 ms | 4.22 ms |
+| Peak | 4.19 ms | 4.46 ms |
+| Samples above 8.33 ms | 0 / 1,091 | 0 / 1,502 |
+| Median time to first frame | 547 ms | 549 ms |
+| Median time to preview acknowledgment | 1,190 ms | 1,256 ms |
+
+Neither arm had an app or render overrun during visible loading
+or the first 250 ms after reveal. A Stage 1 smoke test passed and
+separate Stage 26 captures showed the opaque loading panel and
+complete track. The UI-only schedule lowered ordinary frame work
+but did not improve the tail or reproduce the earlier hitch.
+Across both experiments, all 12 launches with the current worker
+and covered-draw settings had zero visible covered render
+overruns. The exact cause of the previous 11.12 ms frame remains
+unverified. The worker and batch scheduling changes stayed in the
+scratch builds.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
