@@ -6543,6 +6543,73 @@ The steady race CPU baseline and the HDR cover passed their measured
 budgets, while zero game-side overruns across the complete flow
 remains unverified.
 
+#### Per-pass timings at preview reveal and in Stage 26
+
+Disposable optimized builds used native 2880×1920, 100% scale, fixed
+120 Hz, HDR, 4× MSAA and fullscreen Mailbox on AC power. They buffered
+per-frame GPU diagnostics and read-only GPU clock samples in memory.
+The probes used the experimental HDR cover and disabled audio.
+
+Three fresh shader-cache pairs compared the regular decorative ground
+with the same geometry and a solid stage-palette color. The largest
+GPU frame in the first quarter-second with a measurable decorative
+ground draw was 8.12 ms with the texture and 7.38 ms with flat ground.
+All six runs stayed under 8.33 ms during that window. GPU p95 ranges
+overlapped at 6.76–7.25 ms with the texture and 6.79–7.14 ms with flat
+ground. The texture removal did not consistently lower steady-menu
+GPU time.
+
+One of the cold controls reached 16.94 ms CPU render readiness about
+246 ms before the renderer marked the preview ready. It spent 14.15 ms
+in graph submission and 0.76 ms in surface preparation, with 18
+pipelines pending. The full-screen loading panel was still up. The
+timestamps identify the delayed region, but do not establish whether
+pipeline work caused the stall.
+
+The first short Stage 26 replays fixed the simulation seed but Freeplay
+still shuffled car and role selections independently. One player was
+eliminated before two seconds in one run and survived in the nominally
+paired run. Those runs did not reproduce the earlier normal-clock
+burst near seven seconds. Their trajectory difference precludes a
+direct rendering comparison. The follow-up fixed the roster and roles
+as well as the seed and held throttle before the countdown ended.
+
+Two further cold pairs omitted the four constant-color ground skirts,
+keeping the patterned field and authored road and rough relief. In the
+first 250 ms with a measurable ground draw, GPU p95 fell from
+6.77–8.25 ms to 6.33–6.41 ms. The original had two over-budget samples,
+peaking at 10.14 ms. The trimmed runs had zero and peaked at 6.69 ms.
+In the settled menu, the ground-pass median fell from 1.28–1.61 ms to
+0.50–0.53 ms, and whole-frame GPU p95 fell from 6.65–6.95 ms to
+5.98–5.99 ms. The mode changes the distant view. The comparison measured
+timing without capturing matched screenshots.
+
+All six fixed-roster Stage 26 runs kept the player in the race for
+18 seconds. Each variant matched its original-ground control at every
+shared sampled simulation tick. Nominal-clock samples were bracketed
+by readings at or above 1700 MHz core and 2800 MHz memory, and excluded
+the period from 20 ms before long display gaps to 120 ms after them.
+
+| Ground variant | GPU p95, 6.5–7.6 s, seeds 1 / 2 | GPU p95, full 18 s, seeds 1 / 2 |
+| --- | ---: | ---: |
+| Original | 6.90 / 7.03 ms | 6.92 / 6.93 ms |
+| Flat field | 6.91 / 6.99 ms | 6.86 / 6.91 ms |
+| No distant skirts | 6.95 / 6.94 ms | 6.94 / 6.86 ms |
+
+None of the 14,086 nominal-clock driving samples exceeded 8.33 ms.
+The unfiltered traces had 26 GPU samples above budget, distributed
+across the six runs. Removing the skirts lowered the 18-second median
+by 0.49 ms on seed 2 and left it unchanged on seed 1. It had little
+effect on race p95. The two original-ground runs logged three isolated
+driving render CPU overruns at 8.41–9.12 ms. The variants had zero
+in these runs, which is too sparse to establish a CPU effect.
+
+The results support a preview-specific change to the far ground
+coverage if visual comparisons are satisfactory. The Stage 26 burst
+from the earlier randomized lineup remains unreproduced. The startup
+CPU stalls need their own investigation. The rendering experiments
+were confined to the replay builds.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
