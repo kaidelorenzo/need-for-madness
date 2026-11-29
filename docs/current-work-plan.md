@@ -5926,6 +5926,73 @@ keyboard input. It defers the Controls guide until requested, so
 the first Controls visit, controller prompts, and online pause
 still need validation before adopting the probe as game behavior.
 
+#### Retained pause pages and native transition recheck
+
+The game now lays out both pause pages before the first visible
+frame. The Controls guide and button hints have fixed versions for
+keyboard, Xbox, PlayStation, Nintendo and generic controller prompts.
+Opening the pages or changing the active prompt style reveals the
+prepared labels. The multiplayer integration test opens Controls as a
+spectator and verifies the race continues advancing through Pause,
+Controls, Back and Resume.
+
+A release replay on the same 2880×1920, 120 Hz, HDR, and 4× MSAA
+display exercised keyboard Pause, Controls, Back and Resume, then
+opened the same pages using a newly connected simulated Xbox pad.
+The replay verified all input-guide layouts at the first menu and the
+correct visible guide on both visits. The cold FIFO and warm Mailbox
+controls had 10.71 and 11.22 ms app frames on the first controller
+input, of which 6.16 and 6.72 ms were in final text preparation.
+The other changed labels included the 15 px Resume and Settings
+captions and the 18 px compass caption. One trace showed the compass
+font switching one frame ahead of its glyph string. Preparing those
+sizes before the first frame eliminated the app overrun in both
+matching trials. The compass text now updates before font selection.
+Four release replays of the integrated fix covered keyboard-first and
+Xbox-first visits, checked the selected font and visible guide, and
+recorded zero app overruns in Pause, Controls, Back or Resume. One
+separate warm Back window reached 9.05 ms in render readiness and
+12.64 ms on the GPU after a 66.89 ms surface wait. Its largest named
+GPU pass was the ground field (2.88 ms) and the nearby sample saw a
+955 MHz GPU core clock. Those timings fall outside UI text preparation.
+
+Ten startup replays compared the default loading panel, holding
+presentation with an idle wait while preparing the preview, and
+holding presentation for three additional settled frames. All used
+the same app build, with FIFO and Mailbox represented. The default
+presented a buffer in 316–319 ms. In the six delayed runs, the bigger
+mesh upload moved 493–873 ms before first presentation. The first
+buffer took 1.15–1.22 seconds with a fresh cache and 808 ms with a warm
+one. The matched runs still had visible readiness overruns, including
+10.06 ms in a lightweight run with zero waiting pipelines and 6.06 ms
+in graph submission. The warm run with GPU timing also recorded
+multiple readiness overruns with zero waiting pipelines. Extra settling
+did not remove that class of late frame. Delaying first presentation
+remains an experiment.
+
+The Settings comparison paired a cold FIFO and a warm Mailbox round
+trip, plus a fresh-cache burst of 21 consecutive HDR edits. The ordinary
+path's five late readings in the first 250 ms after each changed close
+were 9.76–11.77 ms, with 7.51–13.59 ms in the view-preparation span.
+That span includes surface time where applicable. The animated cover
+avoided those allocations on the active camera path. Closing on the
+first switch took 284–386 ms under the cover. The warmed Mailbox run
+still recorded 8.47 and 9.92 ms readiness frames after close with zero
+waiting pipelines, and the covered trials included GPU overruns up to
+8.92 ms. Both burst runs applied the final mode once and met the app
+and render budgets while editing. The covered burst kept CPU readiness
+within budget after close. The cover remains opt-in.
+
+The Stage 1 cold FIFO and warm Mailbox race lifecycle replays had no
+app or render-readiness overruns from Start Race through the second
+drive. Return to the ready menu took 31–34 ms. All 1,297 GPU samples
+across the four driving windows were below 8.33 ms, with a maximum
+of 7.19 ms. The second launch still produced GPU overruns. The peak
+was 10.07 ms in the warm descent, including 3.29 ms in the decorative
+ground field. The largest cold second-countdown frame took 9.54 ms,
+with 2.20 ms in the layer-zero ground phase. Clock samples nearest both
+spikes reported 2800 MHz memory, the same as nearby ordinary frames.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,

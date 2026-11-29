@@ -40,6 +40,9 @@ pub(super) fn spawn(
             BackgroundColor(Color::srgba(0.01, 0.015, 0.025, 0.8)),
         ))
         .with_children(|root| {
+            if let Some(fonts) = fonts.as_deref() {
+                warm_shared_prompts(root, *prompts, fonts);
+            }
             for page in [PausePage::Menu, PausePage::Controls] {
                 root.spawn((
                     Part::Page(page),
@@ -122,11 +125,7 @@ fn prompt_labels(
 ) {
     parent.spawn(overlap()).with_children(|row| {
         for style in prompts.styles() {
-            let font = fonts
-                .and_then(|fonts| fonts.current(style))
-                .map_or_else(FontSource::default, |font| {
-                    FontSource::list([FontSource::default(), FontSource::from(font.clone())])
-                });
+            let font = fonts.map_or_else(FontSource::default, |fonts| fonts.source(style));
             row.spawn((
                 Part::Prompt(style),
                 layer(),
@@ -140,6 +139,51 @@ fn prompt_labels(
             ));
         }
     });
+}
+
+fn warm_shared_prompts(
+    parent: &mut ChildSpawnerCommands,
+    prompts: Prompts,
+    fonts: &InputIconFonts,
+) {
+    // The retained pages use 16 px text. Pause also exposes menu buttons and
+    // can change the input device shown on the race compass in the same frame.
+    parent
+        .spawn((
+            Visibility::Hidden,
+            Node {
+                position_type: PositionType::Absolute,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
+        .with_children(|root| {
+            for style in prompts.styles() {
+                let back = style.badge(PromptAction::Back);
+                let select = style.badge(PromptAction::Select);
+                let navigation = style.action(PromptAction::Navigation);
+                let font = fonts.source(style);
+                for (text, size) in [
+                    (
+                        format!("Back {back} Resume {back} {select}"),
+                        crate::menu::MENU_CAPTION_SIZE,
+                    ),
+                    (
+                        super::navigation::caption_glyphs(&navigation),
+                        super::navigation::CAPTION_SIZE,
+                    ),
+                ] {
+                    root.spawn((
+                        Text::new(text),
+                        TextFont {
+                            font: font.clone(),
+                            ..TextFont::from_font_size(size)
+                        },
+                        FixedInputIconText,
+                    ));
+                }
+            }
+        });
 }
 
 fn camera_hint(camera: &CameraSettings, wasted: bool) -> String {

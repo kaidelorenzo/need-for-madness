@@ -10,6 +10,7 @@ pub(crate) use campaign::{Active as ActiveCampaign, ContinueSingleplayer};
 mod input;
 mod library;
 mod navigation;
+pub(crate) use navigation::CAPTION_SIZE as MENU_CAPTION_SIZE;
 mod nearby;
 mod network;
 mod opponents;

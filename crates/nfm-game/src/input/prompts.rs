@@ -33,6 +33,10 @@ pub(crate) struct Prompts {
     device: Device,
     glyphs: bool,
 }
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct PromptFonts;
+
 impl Prompts {
     pub(crate) fn styles(self) -> impl Iterator<Item = Self> {
         use GamepadBrand::{Generic, Nintendo, PlayStation, Xbox};
@@ -176,6 +180,7 @@ pub(super) fn install(app: &mut App) {
         .add_systems(
             PostUpdate,
             art::apply
+                .in_set(PromptFonts)
                 .before(bevy::text::load_font_assets_into_font_collection)
                 .before(bevy::ui::UiSystems::Prepare),
         )

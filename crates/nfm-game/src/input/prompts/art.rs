@@ -163,6 +163,13 @@ impl Fonts {
     pub(crate) fn current(&self, prompts: Prompts) -> Option<&Handle<Font>> {
         face(prompts.brand()).map(|index| &self.0[index])
     }
+
+    pub(crate) fn source(&self, prompts: Prompts) -> FontSource {
+        self.current(prompts)
+            .map_or_else(FontSource::default, |handle| {
+                FontSource::list([FontSource::default(), FontSource::from(handle.clone())])
+            })
+    }
 }
 
 /// Labels which use the active device's icon font even while empty.
@@ -198,9 +205,7 @@ pub(super) fn apply(
         return;
     };
     let icon_font = fonts.current(*prompts);
-    let source = icon_font.map_or_else(FontSource::default, |handle| {
-        FontSource::list([FontSource::default(), FontSource::from(handle.clone())])
-    });
+    let source = fonts.source(*prompts);
     for (text, mut font, uses_icons) in &mut text {
         if (uses_icons
             || icon_font.is_some() && text.chars().any(|c| ('\u{e000}'..='\u{f8ff}').contains(&c)))

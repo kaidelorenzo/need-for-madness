@@ -141,13 +141,13 @@ impl Plugin for PresentationPlugin {
             OnEnter(crate::race::RacePhase::Menu),
             (cleanup, network::reset_notice, result::reset).in_set(crate::menu::MenuSetup::Cleanup),
         );
+        app.add_systems(PostStartup, pause::spawn);
         app.add_systems(
             Update,
             setup
                 .run_if(resource_added::<Race>)
                 .after(RaceSystems::Load),
         );
-        app.add_systems(PostStartup, pause::spawn);
         app.add_systems(
             Update,
             (
@@ -208,6 +208,7 @@ impl Plugin for PresentationPlugin {
                 nameplates::update,
             )
                 .after(bevy::camera::CameraUpdateSystems)
+                .before(crate::input::PromptFonts)
                 .before(bevy::ui::UiSystems::Prepare)
                 .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
                 .run_if(hud_visible),

@@ -385,10 +385,7 @@ fn spawn_control(
             button: button.id(),
         },
         Text::new(&spec.label),
-        TextFont {
-            font_size: bevy::text::FontSize::Px(15.0),
-            ..default()
-        },
+        TextFont::from_font_size(CAPTION_SIZE),
         TextColor(if spec.enabled {
             Color::WHITE
         } else {
@@ -495,6 +492,8 @@ struct Caption {
     back: bool,
     button: Entity,
 }
+pub(crate) const CAPTION_SIZE: f32 = 15.0;
+
 fn captions(
     prompts: Res<crate::input::Prompts>,
     focus: Res<InputFocus>,
