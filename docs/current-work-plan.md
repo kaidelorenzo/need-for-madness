@@ -6276,11 +6276,15 @@ allocations after first presentation, both in race replays with GPU
 queries. The first took 1.20 ms after closing Settings, and the second
 took 0.86 ms during the second countdown.
 
-Opening Settings still produced a readiness overrun in thirteen of
+Opening Settings still produced a readiness overrun in fifteen of
 sixteen warmup runs, peaking at 14.28 ms, mainly in view and resource
 preparation. None of the first Settings-open windows recorded a
 native command-buffer allocation. Startup asset uploads and
 presentation waits also produced separate overruns.
+
+The eight focused Settings tests and the GPU cover comparison
+passed. The campaign car-lock and timing-preference tests failed in
+both complete game-suite runs, with and without the warmup code.
 
 ### Nimi's Stage 26 opening
 
