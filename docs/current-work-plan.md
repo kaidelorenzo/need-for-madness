@@ -5878,6 +5878,54 @@ logging. One warm reuse run still had an 8.53 ms app frame, including
 intervals above 12 ms occurred seven times on the control and once on
 reuse, over windows of different lengths.
 
+#### Preparing the pause overlay at startup
+
+The pause backdrop and its label entities already survive between
+pauses. The labels start empty, and opening Pause writes the full
+Controls guide even though its node has `Display::None`. Bevy's
+text measurement system still handles changed text on that node.
+The pause navigation buttons use a separate path that recreates
+them when the page opens.
+
+The release replay launched Stage 1 and opened and resumed Pause
+three times at 2880×1920, 100% scale, HDR, 4× MSAA and fixed 120 Hz
+with fullscreen Mailbox. Each variant in the CPU-only comparison
+ran once with a fresh shader cache and once with a warm one. The
+overlay probe seeded the offline title, status, and resume hint on
+the initial app frame and skipped the guide text while its page
+was hidden. The button probe kept the offline button tree laid out
+and activated it only when Pause opened.
+
+| CPU-only comparison | First pause app frames over 8.33 ms | Over-budget app time |
+| --- | ---: | ---: |
+| Control | 2 / 2 openings | 9.62–10.28 ms |
+| Retain buttons | 2 / 2 openings | 8.90–10.10 ms |
+| Prepare overlay | 0 / 2 openings | — |
+| Prepare overlay and retain buttons | 0 / 2 openings | — |
+
+The four slow frames had 3.76–5.09 ms in final UI text
+preparation. The four prepared-overlay runs also stayed within
+the app and CPU render budgets from Start Race through countdown
+and across the later pause and resume windows. The extra text work
+was visible in the first app frame, before the first presentation.
+Render-readiness overruns after first presentation still occurred
+during startup, with or without the pause preparation.
+
+Two more fresh/warm pairs with GPU queries reproduced the result.
+The controls took 9.32–9.33 ms on first pause. The prepared-overlay
+runs had zero app or CPU render overruns through countdown or in
+any of the six pause and six resume windows. Their 220 GPU samples
+across those pause and resume windows peaked at 7.44 ms. The warm
+trial still had a 16.67 ms Wayland interval on one resume.
+A fresh-cache trial also had a 12.51 ms CPU render readiness frame
+during startup, including 9.65 ms of graph submission with
+18 pending pipelines. That frame preceded the race launch.
+
+The probe covers the ordinary offline pause and resume path using
+keyboard input. It defers the Controls guide until requested, so
+the first Controls visit, controller prompts, and online pause
+still need validation before adopting the probe as game behavior.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
