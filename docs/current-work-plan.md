@@ -6138,6 +6138,60 @@ overlap those two spans. The large finish spans are isolated, while
 the split between encoder work and waiting for finish workers on
 those particular frames remains open.
 
+#### Measuring each encoder during parallel finishing
+
+Twelve matched release pairs repeated startup, three HDR transitions, and
+a same-HDR Settings close at 2880 × 1920, 100% scale, fixed 120 Hz,
+fullscreen Mailbox, and 4× MSAA. Each pair used the same disposable
+profiler, matched the shader-cache and GPU query settings, and balanced
+which arm ran first. The control used Bevy's stock parallel scope. The
+second arm kept workers parallel and turned off the render thread's
+participation in the shared compute executor during the scope. Each
+encoder recorded its enqueue, start, finish and thread CPU time.
+Readiness excludes surface acquisition.
+
+| First 250 ms after close | Stock readiness misses / samples | Workers-only readiness misses / samples | Stock finish p95 / peak | Workers-only finish p95 / peak |
+| --- | ---: | ---: | ---: | ---: |
+| First HDR | 1 / 399 | 3 / 410 | 1.02 / 4.18 ms | 0.99 / 8.40 ms |
+| SDR | 0 / 638 | 0 / 662 | 0.47 / 1.26 ms | 0.49 / 1.22 ms |
+| Repeat HDR | 1 / 428 | 0 / 426 | 0.78 / 10.04 ms | 0.67 / 2.92 ms |
+| Same HDR | 1 / 446 | 0 / 446 | 0.66 / 5.61 ms | 0.62 / 3.04 ms |
+
+On the stock repeat-HDR frame with 13.64 ms readiness, the last
+encoder waited 5.37 ms to start and spent 4.65 ms finishing, including
+4.28 ms of thread CPU time. The longest encoder on that frame used
+5.16 ms of CPU. With render-thread participation disabled, the first-HDR
+frame with 13.18 ms readiness showed the same two parts. The last
+encoder waited 5.74 ms and spent 2.66 ms finishing, including 2.52 ms
+on CPU. Nine early encoders started within 0.08 ms and each spent
+5.28–5.61 ms on CPU. The late starts lined up with early encoders
+finishing. That replay had GPU queries disabled.
+
+At the stock same-HDR close, 5.61 ms of finishing contributed to
+10.35 ms readiness. The last encoder waited 3.13 ms and spent 2.46 ms
+finishing, including 1.55 ms on CPU. One earlier encoder spent 3.78 ms
+in finish with 1.04 ms on CPU. The thread CPU clock leaves the source
+of that off-CPU time open. All six over-budget close frames had zero
+pending pipelines. Across eight close batches that spent at least
+3 ms finishing, the scope returned within 0.013 ms of the last encoder
+finishing. The measured backlog was ahead of individual encoder start,
+while the final scope return and buffer ordering added a few microseconds.
+
+Eight additional release replays traced Vulkan calls at the same display
+mode. Two late first-HDR frames reached 8.56 and 9.25 ms readiness,
+including 3.44 and 3.85 ms of finishing. Both showed overlapping
+`vkAllocateCommandBuffers` calls early in the batch and again as later
+encoders started. Individual allocation calls took up to 1.76 and
+1.69 ms. On the workers-only frame, a worker's 1.18 ms allocation
+started 2.22 ms into the finish batch, matching the last encoder's
+start time. The pinned Vulkan backend allocates 16 native command
+buffers at a time when a command pool runs out of free buffers. Native
+allocation accounts for much of the measured finishing delay on these
+two frames. The individual native operations on the larger timing-only
+outliers are still unverified. The traces also leave open whether the
+allocations were from fresh command pools or greater use of existing
+pools.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
