@@ -8,13 +8,17 @@ use crate::{
 };
 use bevy::{
     camera::{CameraOutputMode, NormalizedRenderTarget, visibility::RenderLayers},
-    core_pipeline::blit::{BlitPipeline, BlitPipelineKey},
+    core_pipeline::{
+        Core3d, Core3dSystems,
+        blit::{BlitPipeline, BlitPipelineKey},
+    },
     ecs::entity::ContainsEntity,
     prelude::*,
     render::{
         Extract, ExtractSchedule, Render, RenderApp, RenderSystems,
         camera::ExtractedCamera,
         render_resource::{CachedPipelineState, PipelineCache, SpecializedRenderPipelines},
+        renderer::{RenderGraph, RenderGraphSystems},
         sync_world::MainEntity,
         view::{ExtractedWindow, ResolvedCompositingSpace, prepare_view_targets, prepare_windows},
     },
@@ -97,6 +101,37 @@ struct RenderPreparation {
     preview: bool,
 }
 
+#[derive(Resource, Default)]
+struct CoveredPreviewDraw {
+    skip_scene: bool,
+    skipped_frames: u32,
+}
+
+fn choose_covered_preview_draw(
+    mut draw: ResMut<CoveredPreviewDraw>,
+    preparation: Option<Res<RenderPreparation>>,
+    cache: Res<PipelineCache>,
+) {
+    // The menu covers the preview while it awaits the render acknowledgement.
+    // Keep the view prepared for pipeline specialization, but skip drawing it
+    // until the first frame that can render the whole scene under that cover.
+    let skip = preparation.is_some_and(|prep| prep.preview && prep.pending.result.get().is_none())
+        && cache.waiting_pipelines().next().is_some();
+    if skip {
+        draw.skipped_frames += 1;
+    } else if draw.skip_scene {
+        debug!(
+            skipped_frames = draw.skipped_frames,
+            "Resume covered preview scene drawing"
+        );
+    }
+    draw.skip_scene = skip;
+}
+
+fn draw_preview_scene(draw: Option<Res<CoveredPreviewDraw>>) -> bool {
+    draw.is_none_or(|draw| !draw.skip_scene)
+}
+
 type PreviewCameras<'w, 's> =
     Query<'w, 's, (&'static Camera, Option<&'static RenderLayers>), With<super::RaceCamera>>;
 
@@ -142,12 +177,17 @@ fn finish_preparation(
     cache: Res<PipelineCache>,
     preparation: Res<RenderPreparation>,
     views: Query<&bevy::render::view::ViewTarget>,
+    covered_draw: Option<Res<CoveredPreviewDraw>>,
+    mut commands: Commands,
 ) {
     if preparation.preview && !views.iter().any(|view| view.out_texture().is_some()) {
         return;
     }
     preparation.pending.render_started.get_or_init(Instant::now);
-    if preparation.pending.result.get().is_some() || cache.waiting_pipelines().next().is_some() {
+    if preparation.pending.result.get().is_some()
+        || cache.waiting_pipelines().next().is_some()
+        || (preparation.preview && covered_draw.as_ref().is_some_and(|draw| draw.skip_scene))
+    {
         return;
     }
     let failure = cache
@@ -167,6 +207,9 @@ fn finish_preparation(
         );
     }
     let _ = preparation.pending.result.set(failure.map_or(Ok(()), Err));
+    if preparation.preview && covered_draw.is_some() {
+        commands.remove_resource::<CoveredPreviewDraw>();
+    }
 }
 
 fn start_first_window_blit(
@@ -216,7 +259,22 @@ pub(super) fn install(app: &mut App) {
     glyphs::install(app);
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         render
+            .init_resource::<CoveredPreviewDraw>()
             .add_systems(ExtractSchedule, extract_preparation)
+            .add_systems(
+                RenderGraph,
+                choose_covered_preview_draw
+                    .in_set(RenderGraphSystems::Begin)
+                    .run_if(resource_exists::<CoveredPreviewDraw>),
+            )
+            .configure_sets(
+                Core3d,
+                (
+                    Core3dSystems::Prepass.run_if(draw_preview_scene),
+                    Core3dSystems::MainPass.run_if(draw_preview_scene),
+                    Core3dSystems::PostProcess.run_if(draw_preview_scene),
+                ),
+            )
             .add_systems(
                 Render,
                 finish_preparation

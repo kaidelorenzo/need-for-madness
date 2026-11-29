@@ -6813,6 +6813,47 @@ no reduction in visible startup misses from larger batches, while
 the larger Stage 26 settled-scene gains and Stage 1 tradeoffs were
 measured on two cold starts per configuration.
 
+#### Skip covered scene drawing before the first preview
+
+The render graph keeps preparing the first menu preview and drawing
+the opaque loading panel while asynchronous pipelines are pending.
+It skips the covered 3D prepass, main pass, and post-processing until
+the preview can execute a complete draw under the panel. The
+render acknowledgment checks whether the draw was skipped. After
+the first preview has a result, the startup resource is removed.
+The prototype used the same UI, native window size, HDR, and 4× MSAA.
+
+Three cold release pairs per stage used 2880×1920, fixed 120 Hz,
+fullscreen Mailbox and the experimental HDR cover. GPU queries were
+off. The frames below were sampled after the first presentation and
+before the first preview acknowledgment.
+
+| Stage and renderer | CPU readiness p95 | p99 | Peak | Samples above 8.33 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Stage 1, original | 4.19 ms | 5.20 ms | 8.25 ms | 0 / 446 |
+| Stage 1, skip covered draws | 2.42 ms | 2.79 ms | 3.44 ms | 0 / 713 |
+| Stage 26, original | 5.59 ms | 6.60 ms | 9.26 ms | 2 / 345 |
+| Stage 26, skip covered draws | 2.88 ms | 4.95 ms | 11.12 ms | 1 / 506 |
+
+With this sample size p99.9 would pick the maximum in each group.
+The Stage 26 outlier had 9.92 ms in pre-submit work and 1.20 ms
+in graph submission. All four groups stayed within the CPU budget
+in the 250 ms after preview acknowledgment. In that window p99 is
+the peak for each group. It moved from 5.92 to 6.58 ms on Stage 1
+and 5.46 to 6.77 ms on Stage 26. The optimization reduced covered
+draw work and left other cold setup and presentation costs visible.
+
+The integrated release drew the opaque panel and a complete
+preview on Stages 1 and 26 in both the default FIFO configuration
+and the experimental HDR cover configuration. Separate screenshot
+runs captured both checkpoints. Some very early screenshot requests
+returned black in both the original and prototype runs, so those
+captures do not establish every displayed frame. The integrated
+Stage 26 SDR-to-HDR switch stayed within the CPU budget through the
+cover and return. A short Stage 26 race launch, countdown, and
+18-second steering replay also stayed within the CPU budget. The
+race presentation capture still included the periodic surface waits.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
