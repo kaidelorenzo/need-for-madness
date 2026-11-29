@@ -6035,6 +6035,41 @@ control reached 16.52 ms at 1.46 seconds with 11.98 ms in that same
 phase. This is a separate event from the GPU spikes and from opening
 Pause.
 
+#### First race-result text
+
+Six Stage 1 replays traced changed HUD labels in the opening seconds
+of driving. One reproduced the UI text spike while the renderer
+revealed the local elimination result. On that frame the title
+became `WASTED` at 64 px and the result detail first included the
+elimination message, Continue prompt and DNF time at 26 px. App time
+was 15.82 ms, including 11.46 ms in final text preparation. A
+checkpoint notice was absent from that frame.
+
+The next six native release replays forced the same elimination
+presentation on tick 120 in both races. Each variant ran in a new
+process with a fresh FIFO shader cache and a warm Mailbox shader
+cache. All used 2880×1920, 100% scale, HDR, 4× MSAA and fixed 120 Hz,
+with GPU queries disabled.
+
+| Before first visible frame | Fresh FIFO, first result | Warm Mailbox, first result |
+| --- | ---: | ---: |
+| Regular result preparation | 16.55 ms app | 16.95 ms app |
+| Warm title glyphs | Within 8.33 ms | 12.39 ms app |
+| Warm title and detail glyphs | Within 8.33 ms | Within 8.33 ms |
+
+The controls spent 12.00 and 12.43 ms in final text preparation.
+All six second reveals met the app budget. In the two combined
+runs, app work on the initial frame before presentation took
+62–66 ms, versus about 52 ms in the paired controls. The game now
+prepares the common heading, elimination, timing and Continue
+glyphs before presenting the first frame.
+
+Three release replays of the integrated implementation repeated
+the same forced reveal in both races. All six 100 ms reveal windows
+met both app and CPU render readiness budgets. The warm Mailbox GPU
+replay recorded 26 samples in those windows, peaking at 6.71 ms.
+The full game suite passed 351 tests with 18 ignored.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,

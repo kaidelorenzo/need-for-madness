@@ -1,10 +1,24 @@
 //! Disposable in-race result presentation derived from authoritative snapshots.
-use crate::race::{Race, RaceSettings};
-use bevy::{color::Alpha, prelude::*};
+use crate::{
+    input::{FixedInputIconText, InputIconFonts, PromptAction, Prompts},
+    race::{Race, RaceSettings},
+};
+use bevy::{color::Alpha, prelude::*, text::FontSource};
 use nfm_sim::{
     definition::RaceDefinition,
     race::{Outcome, PlayerId, Snapshot, Victory},
 };
+
+const TITLE_SIZE: f32 = 64.0;
+const DETAIL_SIZE: f32 = 26.0;
+const VICTORY: &str = "VICTORY";
+const ELIMINATION_VICTORY: &str = "YOU WASTED 'EM!";
+const WASTED: &str = "WASTED";
+const FINISHED: &str = "FINISHED";
+const RACE_OVER: &str = "RACE OVER";
+const NO_SURVIVORS: &str = "NO SURVIVORS";
+const ELIMINATED: &str = "Your car has been eliminated.";
+const DNF_TIME: &str = "Elapsed (DNF)";
 
 #[derive(Component, Default)]
 pub(super) struct ResultOverlay {
@@ -129,6 +143,27 @@ type DetailQuery<'w, 's> = Query<
 >;
 
 pub(super) fn prepare(commands: &mut ChildSpawnerCommands) {
+    // Rasterize the large title glyphs before the first visible frame. The
+    // live result panel begins without a title while the outcome is unknown.
+    commands.spawn((
+        Visibility::Hidden,
+        Node {
+            position_type: PositionType::Absolute,
+            ..default()
+        },
+        TextLayout::no_wrap(),
+        Text::new(
+            [
+                VICTORY,
+                ELIMINATION_VICTORY,
+                FINISHED,
+                RACE_OVER,
+                NO_SURVIVORS,
+            ]
+            .join(" "),
+        ),
+        TextFont::from_font_size(TITLE_SIZE),
+    ));
     commands
         .spawn((
             ResultOverlay::default(),
@@ -150,10 +185,7 @@ pub(super) fn prepare(commands: &mut ChildSpawnerCommands) {
             panel.spawn((
                 ResultTitle,
                 Text::new(""),
-                TextFont {
-                    font_size: bevy::text::FontSize::Px(64.0),
-                    ..default()
-                },
+                TextFont::from_font_size(TITLE_SIZE),
                 TextColor(Color::NONE),
                 TextLayout::justify(Justify::Center),
                 TextShadow {
@@ -164,15 +196,46 @@ pub(super) fn prepare(commands: &mut ChildSpawnerCommands) {
             panel.spawn((
                 ResultDetail,
                 Text::new(""),
-                TextFont {
-                    font_size: bevy::text::FontSize::Px(26.0),
-                    ..default()
-                },
+                TextFont::from_font_size(DETAIL_SIZE),
                 TextColor(Color::NONE),
                 TextLayout::justify(Justify::Center),
             ));
             super::standings::spawn(panel);
         });
+}
+
+pub(super) fn warm_detail(
+    mut commands: Commands,
+    hud: Single<Entity, With<super::RaceHudLayer>>,
+    prompts: Res<Prompts>,
+    fonts: Option<Res<InputIconFonts>>,
+) {
+    // The first elimination also introduces the timing digits and the
+    // current device's Continue glyph at the result font size.
+    for style in prompts.styles() {
+        let font = fonts
+            .as_deref()
+            .map_or_else(FontSource::default, |fonts| fonts.source(style));
+        commands.spawn((
+            ChildOf(*hud),
+            Visibility::Hidden,
+            Node {
+                position_type: PositionType::Absolute,
+                ..default()
+            },
+            TextLayout::no_wrap(),
+            Text::new(format!(
+                "{ELIMINATED} {} {}",
+                continue_hint(style),
+                result_times("--", DNF_TIME, "0123456789"),
+            )),
+            TextFont {
+                font,
+                ..TextFont::from_font_size(DETAIL_SIZE)
+            },
+            FixedInputIconText,
+        ));
+    }
 }
 
 pub(super) fn reset(mut overlays: Query<&mut ResultOverlay>) {
@@ -241,9 +304,9 @@ pub(super) fn animate(
             })
             .filter(|s| !s.is_empty());
         format!(
-            "{}\n{}: continue",
+            "{}\n{}",
             custom.unwrap_or(&message.detail),
-            prompts.select()
+            continue_hint(*prompts)
         )
     } else {
         message.detail.clone()
@@ -255,18 +318,17 @@ pub(super) fn animate(
         .map(|car| {
             let progress = &car.progress;
             let elapsed = progress.elapsed_ticks;
-            format!(
-                "Best lap: {}    {}: {}",
-                progress.best_lap_ticks.map_or_else(
+            result_times(
+                &progress.best_lap_ticks.map_or_else(
                     || "--".into(),
-                    |ticks| time_label(ticks, race.definition.tick_hz())
+                    |ticks| time_label(ticks, race.definition.tick_hz()),
                 ),
                 if progress.finished_at.is_some() {
                     "Race time"
                 } else {
-                    "Elapsed (DNF)"
+                    DNF_TIME
                 },
-                time_label(elapsed, race.definition.tick_hz())
+                &time_label(elapsed, race.definition.tick_hz()),
             )
         });
     detail.set_if_neq(Text::new(timing.map_or_else(
@@ -359,40 +421,38 @@ fn message(
 ) -> ResultMessage {
     let (title, detail, accent) = match key {
         ResultKey::Victory(Victory::Race) => (
-            "VICTORY",
+            VICTORY,
             "You crossed the finish first.".into(),
             Color::srgb(1.0, 0.78, 0.12),
         ),
         ResultKey::Victory(Victory::Elimination) => (
-            "YOU WASTED 'EM!",
+            ELIMINATION_VICTORY,
             "You are the last car running.".into(),
             Color::srgb(1.0, 0.78, 0.12),
         ),
         ResultKey::Wasted(Outcome::Draw) => (
-            "WASTED",
+            WASTED,
             "No cars survived.".into(),
             Color::srgb(1.0, 0.16, 0.08),
         ),
         ResultKey::Wasted(Outcome::Won { player, by }) => (
-            "WASTED",
+            WASTED,
             winner_detail(
                 super::identity::roster_label(definition, usize::from(player.0), car_keys),
                 by,
             ),
             Color::srgb(1.0, 0.16, 0.08),
         ),
-        ResultKey::Wasted(Outcome::Racing) => (
-            "WASTED",
-            "Your car has been eliminated.".into(),
-            Color::srgb(1.0, 0.16, 0.08),
-        ),
+        ResultKey::Wasted(Outcome::Racing) => {
+            (WASTED, ELIMINATED.into(), Color::srgb(1.0, 0.16, 0.08))
+        }
         ResultKey::Finished(rank) => (
-            "FINISHED",
+            FINISHED,
             format!("Position {rank} of {cars}"),
             Color::srgb(0.15, 0.85, 1.0),
         ),
         ResultKey::OpponentWon(player, by) => (
-            "RACE OVER",
+            RACE_OVER,
             winner_detail(
                 super::identity::roster_label(definition, usize::from(player.0), car_keys),
                 by,
@@ -400,7 +460,7 @@ fn message(
             Color::srgb(1.0, 0.48, 0.12),
         ),
         ResultKey::Draw => (
-            "NO SURVIVORS",
+            NO_SURVIVORS,
             "The race ends in a draw.".into(),
             Color::srgb(0.82, 0.86, 0.92),
         ),
@@ -428,6 +488,14 @@ fn time_label(ticks: u32, hz: u32) -> String {
         millis / 1000 % 60,
         millis % 1000
     )
+}
+
+fn continue_hint(prompts: Prompts) -> String {
+    format!("{}: continue", prompts.action(PromptAction::Select))
+}
+
+fn result_times(best_lap: &str, status: &str, elapsed: &str) -> String {
+    format!("Best lap: {best_lap}    {status}: {elapsed}")
 }
 
 fn smoothstep(value: f32) -> f32 {

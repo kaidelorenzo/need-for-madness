@@ -141,7 +141,7 @@ impl Plugin for PresentationPlugin {
             OnEnter(crate::race::RacePhase::Menu),
             (cleanup, network::reset_notice, result::reset).in_set(crate::menu::MenuSetup::Cleanup),
         );
-        app.add_systems(PostStartup, pause::spawn);
+        app.add_systems(PostStartup, (pause::spawn, result::warm_detail));
         app.add_systems(
             Update,
             setup
