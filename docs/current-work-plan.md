@@ -6610,6 +6610,88 @@ from the earlier randomized lineup remains unreproduced. The startup
 CPU stalls need their own investigation. The rendering experiments
 were confined to the replay builds.
 
+#### Startup and Stage 26 CPU overrun attribution
+
+The three original-ground Stage 26 CPU overruns from the fixed-lineup
+GPU tests were single frames on two 18-second throttle runs. The car
+position samples were about 100 ms apart. Interpolating the authored
+X/Z coordinates gives these approximate locations.
+
+| Seed | Since Go | CPU readiness | Location |
+| --- | ---: | ---: | --- |
+| 1 | 5.81 s | 8.41 ms | Off the course at (29, −187) m, about 41 m from the center of the nearby turn |
+| 2 | 13.91 s | 9.12 ms | Infield at (48, 489) m, beside the first long straight approaching the first checkpoint |
+| 2 | 16.26 s | 8.54 ms | Infield at (48, 595) m, beyond the first checkpoint and its turn |
+
+None of these positions updated checkpoint progress or coincided with
+a newly recorded car-to-car collision. All three frames had zero pending
+pipelines and 0.25–0.59 ms of surface preparation. No Wayland
+presentation gap above 12 ms began within 45 ms of any of the
+overruns. This establishes budget overruns in CPU readiness, with
+regular presentation around those events. The feedback has no game
+frame ID.
+
+A follow-up with GPU queries disabled compared normal parallel encoder
+finalization with finalization on the render thread. The four cold
+runs per arm had zero visible render-readiness overruns before the
+menu-ready marker. The warm inline run hit 9.69 ms, including 9.03 ms
+before graph submission and 0.66 ms in the submission span. The two
+original-scheduler Stage 26 runs with GPU queries off had zero driving
+CPU overruns. The inline run on seed 1 hit 10.43 ms at 5.69 s, close to
+the earlier seed-1 location, with 8.29 ms before graph submission and
+2.15 ms in submission. The other inline run stayed in budget.
+
+Three fresh-cache pairs with GPU queries and buffered Vulkan tracing
+included one parallel cold frame at 10.46 ms readiness and 6.89 ms
+in graph submission, with six pipelines pending. An encoder task in
+that span took 3.18 ms wall time and 3.15 ms of thread CPU, with 0.08 ms
+between enqueue and start. The principal native Vulkan submission was
+0.41 ms. Several graphics pipeline calls were in flight on other
+threads. The worker's CPU time establishes real encoder work during this
+frame, while the Vulkan calls and overlapping compilations alone do
+not explain the whole delay. The inline arm had a 9.40 ms startup
+frame, with 7.67 ms before submission. A separate seed-2 race overrun
+was 8.63 ms at 9.35 s, beside the opening straight near the takeoff,
+with zero pending pipelines.
+
+Both of those follow-up race overruns had a nearby 16.67 ms display
+interval. The earlier three readiness overruns had no such interval.
+The temporal proximity in the follow-ups does not pair the CPU
+timing sample with a specific presented buffer.
+
+A second optimized probe timed the root render graph's final encoder
+batch and wgpu queue call separately. It kept 2880×1920, fixed 120 Hz,
+100% scaling, 4× MSAA and HDR fullscreen Mailbox on AC power, with
+the experimental cover and muted audio. Traces stayed in memory
+until exit. Four cold pairs enabled GPU queries and the Vulkan probe.
+One more cold pair disabled both. Timing was evaluated after first
+presentation and before the menu-ready marker.
+
+The parallel arm had one visible startup CPU overrun, at 9.37 ms.
+This frame arrived at the end of a periodic 75 ms presentation gap
+and spent 63.91 ms in surface preparation. Independently of that wait,
+its encoder batch took 3.60 ms, including a worker that used 3.45 ms
+of thread CPU, and wgpu submission took 2.99 ms with 2.96 ms of
+thread CPU. Pipelines were still compiling concurrently. The inline
+arm also had one overrun. Its 8.75 ms frame had 3.72 ms in render
+resource preparation and 2.35 ms of encoder finalization for 14
+command buffers. The main native submit call took 0.18 ms.
+The original 16.94 ms visible frame did not recur.
+
+All four additional Stage 26 runs retained the same roster and
+matched their partner at every overlapping sampled simulation tick.
+Both parallel runs stayed under the CPU readiness budget while
+driving. The inline runs recorded seven and one overruns. Encoder
+finalization p95 rose from 0.68–0.69 ms to 1.61–1.66 ms. In the slower
+inline seed-1 frames, 1.35–1.83 ms of encoder work and 2.50–3.31 ms
+inside the queue API added to ordinary render preparation. The main
+native submits during those frames took 0.51–0.83 ms. The seven
+overruns occurred at 7.34 s and 15.04–17.04 s. The original race
+overruns did not recur at the same ticks. Keeping normal parallel
+finalization preserves CPU headroom. The experiment leaves the exact
+cause of the original startup outlier and sporadic parallel-race
+overruns open.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
