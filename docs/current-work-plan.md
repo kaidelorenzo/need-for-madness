@@ -7073,6 +7073,55 @@ and included 3.69–3.90 ms of graph submission. Both had zero extracted
 assets and no render-thread futex wait above the probe's 1.5 ms
 threshold. The remaining app and render tails are open.
 
+#### Stage 26 GPU check after reusing terrain indices
+
+Three matched one-minute replays used the updated terrain order with
+the same Stage 26 seed, lineup, followed driver and throttled inputs.
+The native release settings remained 2880×1920, 100% scale, fixed
+120 Hz, fullscreen Mailbox, HDR and 4× MSAA on AC power. Audio was
+muted. Two runs enabled GPU timestamp queries and polled GPU clocks.
+The CPU-only control left both probes off. Sampled car positions
+and progress matched at shared simulation ticks.
+
+| Driving measurements | Samples | p99 | p99.9 | Peak | Above 8.33 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GPU, all samples | 15,465 | 7.66 ms | 8.92 ms | 13.22 ms | 38 |
+| GPU, away from long presentation gaps | 15,276 | 7.60 ms | 7.83 ms | 8.04 ms | 0 |
+| GPU, away from gaps with nominal bracketing clocks | 15,156 | 7.60 ms | 7.83 ms | 8.04 ms | 0 |
+| CPU render readiness, queries on | 16,151 | 6.78 ms | 7.82 ms | 9.22 ms | 5 |
+| CPU render readiness, queries off | 8,535 | 6.37 ms | 7.00 ms | 9.92 ms | 1 |
+
+The earlier 8.60 ms nominal-clock GPU overrun away from gaps did
+not recur. All 38 new GPU overruns were reported inside the window
+from 20 ms before to 120 ms after a presentation gap longer than
+40 ms. The largest timed passes at most peaks in those windows were
+ground rendering and solid or relief geometry. The clock readings
+bracket asynchronous diagnostics delivery and approximate GPU conditions.
+Both timing modes stayed within the main app schedule budget.
+
+The CPU-only render overrun spent 5.60 ms in Bevy's Prepare stage,
+including 4.17 ms around phase-buffer collection and flushing.
+It waited 0.20 ms for a swapchain image and extracted no new mesh
+or image. The GPU-query runs included 2.99–4.64 ms graph submission
+spans on their late frames. The 9.92 ms control sample establishes
+a render-readiness tail with GPU queries disabled.
+
+Two further CPU-only one-minute runs recorded Vulkan calls in a
+separate memory buffer. They had one late render frame across 16,960
+driving samples. It reached 8.53 ms at 5.710 s with 4.60 ms in
+graph submission and 0.29 ms in swapchain acquisition. The
+first GPU-query run had an 8.83 ms CPU frame at 5.712 s with
+4.64 ms in graph submission. The position samples put those
+events near the opening straight at approximately (0, 232) m.
+The other three runs met the budget around that point.
+
+The late native frame's primary Vulkan submit took 0.78 ms and
+included 53 command buffers, a normal count in these replays.
+The trace found no overlapping slow native buffer allocation.
+Native timestamps cover calls into the driver and leave the
+remaining graph time unattributed. This is a second CPU lead
+alongside the phase-buffer preparation spike.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
