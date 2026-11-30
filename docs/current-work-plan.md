@@ -7122,6 +7122,64 @@ Native timestamps cover calls into the driver and leave the
 remaining graph time unattributed. This is a second CPU lead
 alongside the phase-buffer preparation spike.
 
+#### Stage 26 CPU submission and buffer preparation
+
+Five native release replays retained the updated terrain sorting,
+the Stage 26 seed-2 roster and followed driver, fixed 120 Hz at
+2880×1920, HDR, 4× MSAA, fullscreen Mailbox and AC power. Three
+ran for 18 seconds and two for a minute. All left GPU timestamp
+queries off and used a scratch build with encoder and wgpu CPU
+timers. Three also traced Vulkan. The five runs paired
+24,631 render samples with their final queue flush and recorded
+two readiness overruns. Sampled car positions and progress matched
+at shared simulation ticks.
+
+One run caught two frames near the earlier 5.71 s submission
+spike. At 5.678 and 5.710 s, encoder index 2 used 2.31 and 2.12 ms
+of worker CPU. The tasks waited 0.01 and 0.15 ms to start. Encoder
+finalization for the entire batch took 2.40 and 2.36 ms. The
+subsequent queue call took 1.35 and 1.34 ms, with the principal
+Vulkan submits taking 0.37 and 0.38 ms. Those frames took 7.72 and
+7.53 ms of CPU readiness. The original over-budget frame in this
+part of the race did not recur, while the smaller samples identify
+extra encoder CPU work in the same area.
+
+One independent overrun was an 8.58 ms frame at 16.66 s with
+2.24 ms in the wgpu queue call. Device maintenance accounted for
+1.37 ms of that span, including 1.33 ms of thread CPU. The initial
+locks took about 0.002 ms. The other overrun reached 9.45 ms at
+38.18 s with 7.51 ms of preparation and 1.94 ms in the graph.
+The largest measured preparation interval for that frame was
+resource setup at 1.20 ms. The detailed preparation stages account
+for only part of its measured time.
+
+Separating buffer collection and flushing caught three slow flush
+intervals at 2.20, 3.00, and 3.00 ms, with accompanying collection
+times of 0.08–0.11 ms. Across all five runs' frames above 7.00 ms,
+the slowest measured collection interval was 0.53 ms. This
+narrows the earlier combined bracket to flushing as the repeatable
+lead. The 9.92 ms frame from the earlier combined trace remains
+unmatched. These are wall-clock intervals around render stages
+and include schedule waits.
+
+A label capture used a separate memory buffer with disjoint writes
+to recover the Vulkan command lists in order. wgpu adds a
+resource-transition command before each logical command buffer.
+The resulting groups mapped encoder index 2 to the light-clustering
+passes in all 16 submissions in the 5.65–5.77 s window. This was a separate replay and the
+encoder was within budget there. The match identifies the repeated
+encoder slot and leaves the cause of the slow finalization open.
+
+Stage 26 leaves the local car lights hidden during daylight. A
+disposable follow-up set the scene camera's `ClusterConfig::None`
+for daytime and retained the default cluster configuration at
+night. The control completed. The daytime variant exited before
+the first presentation. Bevy still prepared a GPU clustering
+dummy texture from the zero-sized grid and wgpu rejected its
+width. The same startup failure prevented the planned night-stage
+replay of that variant. The camera change stayed in the scratch
+build.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
