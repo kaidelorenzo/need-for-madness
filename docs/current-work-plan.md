@@ -7290,6 +7290,45 @@ tracker destruction, staging-buffer destruction, and the sum
 of shorter native calls. It is a separate cost from waiting
 for the flush workers.
 
+#### Stage 26 flush scopes under CPU light clustering
+
+A 60-second native release replay instrumented the two Bevy
+buffer writers that spawn scoped tasks and the indirect build-job
+writer. It recorded system and task spans with thread CPU time.
+Worker spans were recorded when queue delay or wall duration
+reached 0.35 ms. The earlier Vulkan per-copy trace was off.
+The run used the CPU light-clustering path, native 2880×1920,
+120 Hz, fullscreen Mailbox, HDR, and 4× MSAA.
+
+| Frame | Flush | CPU render readiness | Observation |
+| --- | ---: | ---: | --- |
+| 9645 | 2.52 ms | 7.51 ms | The indirect writer used 2.38 ms of thread CPU, including a nested instance writer using 2.04 ms on the same thread. |
+| 5218 | 1.71 ms | 6.03 ms | The same nesting used 1.57 ms of thread CPU, including 1.20 ms inside the instance writer. |
+| 8903 | 1.32 ms | 6.40 ms | An indexed batch-set task queued for 0.11 ms and ran for 1.03 ms with 0.03 ms of thread CPU. |
+
+Bevy's default `ComputeTaskPool::scope` polls the shared compute
+executor while awaiting its tasks. It can execute other work
+before returning. The two nested system spans count the same
+thread CPU during their overlap. Their totals cannot be assigned
+to buffer uploads or added together. The indexed batch-set task
+in frame 8903 spent most of its wall time off CPU after it
+started. Its timing does not distinguish preemption from a wait
+inside the upload. The longest observed queue delay was 0.45 ms,
+and neither of the largest flushes had a recorded task queued for
+0.35 ms or longer. A comparison with work stealing disabled only
+for those scopes could test whether the nested execution matters
+to the full frame. These measurements do not establish that such
+a change would reduce readiness time.
+
+There were two CPU render overruns in 8,538 samples at 9.02 ms
+and 8.36 ms. Their flushes took 0.27 ms and 0.35 ms. wgpu device
+maintenance took 1.93 ms and 1.56 ms within their submit spans.
+The first included 1.83 ms of completed-submission recycling and
+1.62 ms of CPU in that recycling span. The native queue submits
+took 0.47 ms and 0.51 ms. Every sampled app frame was within the
+budget. This replay puts queue maintenance ahead of buffer
+flushing for the remaining readiness overruns it reproduced.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
