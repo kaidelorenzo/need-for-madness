@@ -7247,6 +7247,49 @@ A flush change should target a measured late worker or a proven
 source of repeated writes. Preallocation alone has little scope
 to help the two captured scheduler waits.
 
+#### Stage 26 buffer-flush worker timing
+
+A follow-up aligned worker copies to the existing Vulkan trace
+without starting another run. The two GPU-clustering flushes
+above 1.70 ms had different timelines:
+
+| Render frame | Flush | Worker copy timing from flush start |
+| --- | ---: | --- |
+| 6140 | 1.95 ms | Copies across multiple workers stopped after 0.105 ms and resumed at 1.541 ms. |
+| 7238 | 1.72 ms | One worker recorded 15 copies by 0.365 ms. The final 10,496-byte copy began at 1.710 ms. |
+
+No recorded Vulkan copy or buffer creation call was long enough
+to account for either gap. Both frames were within the 8.33 ms
+readiness budget at 7.62 ms and 7.60 ms. The trace covered futex
+waits on the app and render threads. It lacks queue-to-start and
+CPU timings for the workers. The gaps could include runnable
+delay, CPU work, or contention before recording a copy.
+
+The Bevy flush set includes the indirect-parameter writers and
+mesh instance and culling buffer writers. The first two paths
+fan out into scoped compute tasks. A worker copy's size cannot
+uniquely identify the system that scheduled it. The smallest
+attribution trace should pair flush system start and finish
+times with the scoped tasks' enqueue, start, and finish times.
+Use thread CPU time for the tasks and compare with the copy
+probe disabled to check for instrumentation overhead.
+
+For a game-side comparison, Bevy supports spawning the 3D
+camera with `NoIndirectDrawing`. It is a diagnostic control
+for the indirect parameter work, with a potential increase
+in draw submission cost. Compare full render readiness and
+GPU time across Stage 26 and the Stage 24 night start before
+considering it for the game.
+
+The 10.02 ms CPU-clustering frame spent 2.14 ms in wgpu
+`LifetimeTracker::triage_submissions`. That function drops
+completed submission trackers and temporary resources. The
+native trace recorded no command-pool reset taking at least
+0.15 ms inside that interval. This measurement cannot split
+tracker destruction, staging-buffer destruction, and the sum
+of shorter native calls. It is a separate cost from waiting
+for the flush workers.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
