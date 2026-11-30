@@ -6923,6 +6923,69 @@ overruns. The exact cause of the previous 11.12 ms frame remains
 unverified. The worker and batch scheduling changes stayed in the
 scratch builds.
 
+#### Dedicated startup loading camera
+
+A scratch release drew an opaque loading panel with a single-sample 2D
+camera and left the scene camera inactive until that panel submitted.
+It then prepared the 3D preview with the scene camera's window output
+disabled, retaining the existing graphics acknowledgment before removing
+the cover. One arm kept the existing mesh gate, which withholds the first
+presentation until the preview meshes are resident. The control used the
+same scene camera for startup and preview. Replays used native
+2880×1920, 100% scaling, fixed 120 Hz, fullscreen Mailbox, HDR and
+4× MSAA on AC power. The comparisons muted audio and skipped both GPU
+timestamp queries and screenshot readback.
+
+| Fresh-cache starts | Median first presentation | Median preview acknowledgment | Covered render p99 / p99.9 / peak | Render samples above 8.33 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Stage 26, existing, four starts | 560 ms | 1,184 ms | 3.15 / 6.45 / 6.45 ms | 0 / 694 |
+| Stage 26, early 2D, four starts | 440 ms | 1,179 ms | 13.30 / 151.05 / 151.05 ms | 8 / 582 |
+| Stage 26, 2D with mesh gate, four starts | 615 ms | 1,187 ms | 3.23 / 3.87 / 3.87 ms | 0 / 610 |
+| Stage 1, existing, two starts | 427 ms | 1,144 ms | 2.85 / 4.85 / 4.85 ms | 0 / 421 |
+| Stage 1, early 2D, two starts | 375 ms | 1,077 ms | 5.01 / 549.24 / 549.24 ms | 2 / 232 |
+| Stage 1, 2D with mesh gate, two starts | 982 ms | 1,110 ms | 3.77 / 3.77 / 3.77 ms | 0 / 74 |
+
+The early 2D path exceeded the render deadline on the activation frame
+in all six cold starts. Stage 26 spent 102–151 ms getting that frame
+ready, including less than 0.07 ms waiting for a swapchain image. It
+also exceeded the budget again during track preparation in each
+of those launches. Stage 1 took 34 and 549 ms on the activation
+frame. Its 549 ms sample coincided with a 550 ms Wayland presentation
+interval. Even the seeded-cache Stage 26 replay had a 43 ms activation
+frame. The mesh gate hid the initial activation work and the preview
+upload before first presentation. It extended time to the first buffer
+and recorded 8.69 ms and 12.93 ms readiness samples during the first
+250 ms after reveal in one cold Stage 1 run and the warm Stage 26 run
+respectively. The control had no render overruns in either of those
+windows in this set. Separate captures showed the opaque loading message
+and the complete track. One additional replay started in SDR, applied
+HDR through Settings, verified 4× MSAA at race countdown and finished
+18 seconds of Stage 26 driving. Its HDR return peaked at 5.99 ms of
+render readiness, with one 9.38 ms readiness sample during driving.
+
+Five subsequent launches collected native Vulkan timestamps in a
+separate memory buffer. Two cold Stage 1 activation frames took
+532–585 ms. Native allocation calls on the render thread summed to
+8.09–9.28 ms, and individual allocations stayed under 6 ms. The frame
+spans overlapped dozens of native graphics and compute pipeline calls
+on asynchronous workers. The longest graphics pipeline calls took
+49–53 ms each. A seeded-cache Stage 26 activation still took 67.57 ms
+while native pipeline creation peaked at 0.17 ms per call.
+
+With the 3D camera's output set to Skip, Bevy still prepares
+its first window blit pipeline and can wait for its compilation.
+A follow-up gave the 2D camera the scene's blit key by drawing
+the loading screen first and using its normal replacement output.
+This kept the same covered 3D workload. Three fresh-cache
+Stage 26 launches still took 93–122 ms on the activation frame
+and the seeded-cache launch took 63 ms. Two fresh-cache Stage 1
+launches took 43 and 96 ms. Adding the mesh gate again hid those
+overruns in one fresh-cache launch per stage. The gated Stage 26
+run presented at 608 ms, compared with the existing path's
+560 ms median, and acknowledged the preview at 1,163 ms. There is
+no demonstrated smoothness advantage to adding the extra camera.
+The separate camera and its blit changes stayed in the scratch builds.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
