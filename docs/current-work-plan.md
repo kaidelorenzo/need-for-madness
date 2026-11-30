@@ -7425,6 +7425,61 @@ renderer keeps the existing submit. Reducing the per-frame
 resource and encoder work remains a more direct way to reduce
 the cost of each retirement batch.
 
+#### Stage 26 shadows, direct drawing, and a poll-only submission path
+
+Four 60-second Stage 26 release replays used the same scratch
+binary and native fullscreen 2880×1920, fixed 120 Hz, Mailbox,
+HDR, 4× MSAA, and CPU light clustering. The fixture checked the
+race camera and shadow settings. Track, seed, and sampled race
+positions and progress agreed. The three changes were evaluated
+individually.
+
+The shadow variant disabled the one 60-metre directional map
+while keeping the sun and the authored scenery. The direct
+variant added Bevy's `NoIndirectDrawing` when spawning the
+scene camera. The poll-only variant used the normal post-graph
+submit for screenshot or readback requests and used
+`RenderDevice::poll(PollType::Poll)` otherwise.
+
+| Arm | Readiness median | Readiness p99.9 | Readiness plus post-graph p99.9 | Two-frame cleanup polls |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 5.06 ms | 6.77 ms | 7.53 ms | 58 / 8,782 |
+| Shadow map off | 4.80 ms | 6.27 ms | 7.03 ms | 18 / 9,192 |
+| Direct drawing | 4.52 ms | 6.38 ms | 7.06 ms | 401 / 9,308 |
+| Poll-only | 5.11 ms | 6.83 ms | 7.55 ms | 123 / 8,782 |
+
+The combined CPU timing includes native present. All four had
+zero CPU render-readiness overruns. Direct drawing had one
+combined interval over 8.33 ms and two app wall-time overruns
+with only 1.71 ms and 2.23 ms on the app thread. The other arms
+had no app or combined overruns. Native graph submission sizes
+fell from 37–40 Vulkan command buffers in control to 28–31
+without the map and 27–30 with direct drawing. The poll-only
+path removed the single empty submit and preserved its poll.
+Its combined tail was within 0.03 ms of the control.
+
+Three short replays in reverse order included GPU timings
+and screenshots. These comparisons exclude the first second
+after the race-start screenshot. GPU samples also exclude
+the window around long presentation gaps.
+
+| Arm | CPU readiness p99.9 | GPU p99.9 | GPU maximum | GPU overruns |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 7.31 ms | 7.46 ms | 7.67 ms | 0 / 2,176 |
+| Shadow map off | 6.48 ms | 6.77 ms | 7.72 ms | 0 / 2,304 |
+| Direct drawing | 7.15 ms | 7.29 ms | 7.42 ms | 0 / 2,382 |
+
+The shadow-off images remove soft contact shading under
+the cars and make the close truck wheels look less grounded.
+Direct drawing retained the race-start shadow and looked
+similar to the control. The shadow map is worth simplifying
+given the measured tail headroom. The direct path also
+recovered CPU headroom, with more pooled retirement bursts
+and app wall-time spikes in this comparison. The production
+renderer keeps its current settings pending a visual
+replacement for the shadow map or broader evidence for direct
+drawing. The poll-only comparison provided little overall gain.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
