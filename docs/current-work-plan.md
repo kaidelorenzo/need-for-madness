@@ -7381,6 +7381,50 @@ completion, so the comparison should measure retirement cadence
 and full readiness. Another lever is fewer graph encoders and
 temporary staging buffers per frame.
 
+#### Skipping Bevy's idle screenshot and readback submission
+
+One disposable release binary ran two 60-second Stage 26 replays
+at native 2880×1920, 120 Hz, Mailbox, HDR, and 4× MSAA with
+CPU light clustering. The candidate skipped the post-graph
+encoder and its submit when both the screenshot-target map and
+the requested readback list were empty. The control always
+submitted the encoder. Stage, seed, car progress, and positions
+matched at the shared sampled simulation ticks.
+
+| CPU timing | Control p99.9 | Skip idle submit p99.9 |
+| --- | ---: | ---: |
+| Render readiness | 6.63 ms | 7.02 ms |
+| Post-graph phase including present | 1.46 ms | 0.60 ms |
+| Readiness plus post-graph phase | 7.40 ms | 7.57 ms |
+
+Render readiness excludes surface acquisition. The combined
+median was 5.55 ms for the control and 5.47 ms for the
+candidate. The control had no readiness overruns in 8,769
+samples and the candidate had one in 8,805. The combined
+interval had one and two overruns respectively. The combined
+interval includes the presentation call and is a CPU timing,
+with no direct mapping to dropped presentations.
+
+Between consecutive native presents, the trace confirmed
+three queue submits per frame in the control and two in
+the candidate. The usual nonzero completion advance therefore
+changed from three to two. The control had 52 advances of six
+submissions, and the candidate had 446 advances of four.
+Both represent two frames of completed work. That is about
+0.6% versus 5.1% of the respective rendered frame counts.
+Median command-pool resets on those polls were 28 and 26,
+taking 0.42 ms and 0.40 ms in native reset calls. The
+candidate removed a small submission and its completion
+poll. In this comparison it shifted more cleanup onto
+subsequent graph submissions and raised the combined tail.
+
+A separate candidate run changed SDR to HDR through Settings,
+returned from the modal, saved a native-resolution race screenshot,
+and read back the expected storage-buffer bytes. The production
+renderer keeps the existing submit. Reducing the per-frame
+resource and encoder work remains a more direct way to reduce
+the cost of each retirement batch.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
