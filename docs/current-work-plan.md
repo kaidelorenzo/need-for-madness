@@ -7180,6 +7180,73 @@ width. The same startup failure prevented the planned night-stage
 replay of that variant. The camera change stayed in the scratch
 build.
 
+#### CPU light clustering and night car lamps
+
+The release replay compared Bevy's default GPU clustering with CPU
+assignment via `GlobalClusterSettings` before the first frame. A
+third arm kept GPU clustering and omitted the car spotlights and
+point lights while leaving their emissive surfaces intact. The
+tests used native fullscreen 2880×1920, 120 Hz, Mailbox, HDR, and
+4× MSAA on AC power. Stage 26 was daytime with 11 hidden lamps.
+Stage 24 was night with 11 visible lamps at countdown. The fixture
+validated the stage and seed, and sampled positions and progress
+matched at the shared simulation ticks.
+
+CPU clustering removed one encoder in the typical Stage 26 frame.
+Removing the hidden lamps left the GPU clustering encoder in place.
+The 18-second run without GPU queries had zero CPU render-readiness
+overruns in 2,539 samples with CPU clustering and one in 2,452
+with GPU clustering. In the 60-second runs with a Vulkan copy and
+wait trace, the CPU path had four overruns in 8,101 samples and
+the GPU path had 24 in 7,822. Those runs have additional tracing
+cost. CPU clustering recovered frame budget in both scenes and
+became the startup default, with the local lights retained.
+Both clustering modes completed a separate live SDR-to-HDR change
+and returned from Settings to the Stage 24 menu preview.
+
+The table shows separate 18-second replays with GPU timing queries.
+Render readiness excludes swapchain acquisition. GPU times below
+omit samples near presentation gaps longer than 40 ms.
+
+| Stage and arm | CPU render p99.9 | CPU render overruns | GPU p99.9 | GPU overruns |
+| --- | ---: | ---: | ---: | ---: |
+| 26, GPU clustering | 9.76 ms | 60 / 2,345 | 8.51 ms | 3 / 1,800 |
+| 26, CPU clustering | 8.58 ms | 5 / 2,366 | 7.78 ms | 1 / 2,177 |
+| 24, GPU clustering | 9.83 ms | 24 / 2,338 | 9.75 ms | 65 / 1,962 |
+| 24, CPU clustering | 8.24 ms | 2 / 2,359 | 9.19 ms | 50 / 2,111 |
+| 24, GPU clustering without car lights | 8.21 ms | 1 / 2,353 | 7.60 ms | 0 / 2,180 |
+
+Stage 24 race-start captures looked nearly identical for all three
+arms. One unobstructed road crop was pixel-identical between the
+CPU and GPU clustering images and differed by at most one
+8-bit level per channel with the lamps removed. The lamps can
+still affect surfaces and nearby cars later in the race. The
+measurement supports evaluating emissive-only lamps during night
+driving. The night GPU overruns with both clustering paths remain
+open.
+
+During the 60-second GPU-clustering trace the two longest observed
+race flush intervals were 1.95 ms and 1.72 ms. The render thread
+parked in Bevy's multithreaded render scheduler for 1.88 ms and
+1.67 ms during those intervals. Each had 16 native buffer copies
+totaling 72,732 or 85,736 bytes, near the 66,524-byte median of
+the detailed frames. Buffer object creation calls totaled 0.008 ms
+in each interval. There were no new Vulkan memory blocks, meshes,
+or images. CPU clustering still performed comparable copies and
+its longest observed flush was 0.88 ms. These timings point to a
+worker or scheduling delay for the two captured flushes. They do
+not identify the worker system or recover the original 9.92 ms
+frame from the earlier trace.
+
+The longer CPU-clustering replay also hit a 10.02 ms readiness
+frame with only 0.88 ms of flushing. Queue maintenance used
+2.26 ms, including 2.14 ms in wgpu's lifetime recycling bracket
+and 1.93 ms of thread CPU in that bracket. The native submit was
+0.37 ms. This leaves a separate submission-side cost to address.
+A flush change should target a measured late worker or a proven
+source of repeated writes. Preallocation alone has little scope
+to help the two captured scheduler waits.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,

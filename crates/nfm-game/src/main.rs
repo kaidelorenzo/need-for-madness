@@ -1,4 +1,5 @@
 //! Presentation and hardware input only; deterministic physics lives in nfm-sim.
+use bevy::light::cluster::GlobalClusterSettings;
 use bevy::prelude::*;
 use clap::Parser;
 mod audio;
@@ -70,6 +71,11 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
                 ..default()
             }),
     )
+    .add_systems(PreStartup, |mut clusters: ResMut<GlobalClusterSettings>| {
+        // The track's nearby car lamps are the only clustered lights. CPU
+        // assignment avoids recording the GPU clustering passes every frame.
+        clusters.gpu_clustering = None;
+    })
     .insert_resource(settings_store)
     .insert_resource(preferences)
     .insert_resource(configured_race)
