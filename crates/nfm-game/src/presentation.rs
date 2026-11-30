@@ -809,7 +809,6 @@ pub(super) fn spawn_prepared_car(
                 surface_materials,
                 semantics.casts_shadow,
             );
-            lights::spawn(car, definition.model().polygons());
             for (index, wheel) in snapshot.wheels.iter().enumerate() {
                 let parts = assets.wheel(meshes, wheel, rims);
                 let radius = parts.radius;

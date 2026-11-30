@@ -7247,6 +7247,40 @@ A flush change should target a measured late worker or a proven
 source of repeated writes. Preallocation alone has little scope
 to help the two captured scheduler waits.
 
+#### Emissive lamps on the built-in night stages
+
+Moving night replays compared the current CPU light-clustering
+path with and without the dynamic car spotlights and taillight
+spill. The render settings were native 2880×1920, 120 Hz,
+fullscreen Mailbox, HDR, and 4× MSAA. The camera followed the
+same moving AI car after the local driver was eliminated.
+The paired runs shared a race seed and matched progress and
+positions at shared sampled ticks.
+
+The results exclude samples from 20 ms before to one second
+after the two requested screenshots, and GPU samples near
+presentation gaps longer than 40 ms.
+
+| Stage | GPU p99.9, dynamic lamps | GPU p99.9, emissive only | GPU overruns, dynamic lamps | GPU overruns, emissive only |
+| --- | ---: | ---: | ---: | ---: |
+| 8, The Fast & The Furious + The Radical | 8.63 ms | 7.60 ms | 36 / 2,016 | 0 / 2,084 |
+| 20, Ghosts and Magic | 9.67 ms | 7.54 ms | 59 / 2,024 | 0 / 2,088 |
+| 24, The Gun Run | 8.95 ms | 7.01 ms | 43 / 2,065 | 0 / 2,151 |
+| 31, Space Walk | 9.60 ms | 7.53 ms | 81 / 1,947 | 0 / 2,045 |
+
+The moving screenshots at ticks 410 and 930 showed the same
+visible lamp-face glow and car shadows. Spill on the road and
+nearby surfaces was subtle in the sampled views. Each stage
+had zero GPU overruns in the emissive-only comparison.
+Stage 8 still had one CPU render-readiness overrun at 8.71 ms
+in that arm.
+
+The game now uses emissive car lamps on night stages, including
+custom stages that use the same lighting flag. The standard
+directional light and Bevy shadow map remain in use. The
+material update continues to turn off lamp emission for day
+stages and update outline scale.
+
 #### Stage 26 buffer-flush worker timing
 
 A follow-up aligned worker copies to the existing Vulkan trace
