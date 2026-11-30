@@ -7563,6 +7563,68 @@ The production renderer retains the 2048 map, Gaussian filter,
 existing casters, and 60-metre reach. Hardware filtering is a
 measured GPU headroom tradeoff with a visible quality cost.
 
+#### Release acceptance after the night lamp change
+
+A release build from `50e8ec9` ran with a disposable input
+fixture and additional timing logs. The renderer and its
+dependencies used the pinned committed versions. The replay
+exercised the regular menu, native 2880×1920 at 100% scale and
+fixed 120 Hz, HDR, and 4× MSAA on AC power. The stock replays
+used fullscreen FIFO. Audio was disabled in isolated replay
+preferences. The fixture verified the camera settings, the
+race seed, the absence of local spot and point lights, and the
+directional shadow map. Timing and Wayland feedback were
+buffered in memory until exit.
+
+Two cold stock starts used fresh per-run shader caches. First
+presentation took 879 ms and 368 ms. From first present through
+Settings entry, each had two CPU readiness overruns. The maxima
+were 11.98 ms and 9.82 ms, and the repeat had an app overrun at
+12.04 ms. Both issued ten interleaved HDR and MSAA edits and
+closed Settings within about 8 ms with HDR and 4× MSAA confirmed.
+Neither had a CPU readiness or app overrun from opening Settings
+through the following home-menu interval. GPU queries were off
+for the cold Settings runs.
+
+One cold comparison enabled the experimental 2D HDR cover and
+fullscreen Mailbox. First present took 427 ms. It completed
+the same edits and final settings verification. It recorded
+11.83 ms of readiness during the edit sequence and 10.85 ms
+just after returning home. There are too few cold samples to
+rank initial startup times across presentation modes.
+
+The stock races used one minute of driving on the same seed
+with GPU timing and clock sampling. Driving GPU values exclude
+samples around presentation gaps longer than 40 ms.
+
+| Stage | Driving CPU readiness p99.9 / maximum | CPU readiness overruns | GPU p99.9 / maximum away from gaps | GPU overruns away from gaps |
+| --- | ---: | ---: | ---: | ---: |
+| 8 | 6.49 / 8.25 ms | 0 / 7,119 | 8.00 / 9.27 ms | 5 / 6,996 |
+| 24, repeat | 6.32 / 8.52 ms | 1 / 7,132 | 7.78 / 8.32 ms | 0 / 7,031 |
+| 26 | 6.42 / 6.82 ms | 0 / 7,009 | 8.87 / 9.51 ms | 40 / 6,784 |
+
+No driving app sample in these three runs exceeded 8.33 ms.
+The earlier Stage 8 CPU miss did not recur. The Stage 24 miss
+had 5.83 ms of render work and 2.69 ms in graph submission.
+The initial Stage 24 run lost focus. All 251 of its CPU
+readiness overruns occurred while unfocused, so the table
+uses the repeat. Race loading and countdown stayed within
+the CPU and GPU budgets in the table runs after the same
+GPU gap exclusion.
+
+With both adjacent GPU clock samples at or above 1700 MHz
+core and 2800 MHz memory, Stage 8 had one late GPU sample in
+6,717, Stage 24 had zero in 6,754, and Stage 26 had one in
+6,256. This is a sampled-clock association. It does not
+establish why clocks were lower in other samples. The first
+second of the home menu also showed GPU overruns on all
+three race launches, peaking at 10.35 ms.
+
+This pass confirms the rapid Settings sequence and the
+Stage 24 GPU improvement. It leaves repeatable CPU misses
+in the first rendered startup frames and GPU tail work
+during racing and initial menu reveal.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
