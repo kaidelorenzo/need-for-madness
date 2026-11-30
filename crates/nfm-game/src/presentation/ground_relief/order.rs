@@ -183,24 +183,45 @@ impl Node {
             back: (!back.is_empty()).then(|| Box::new(Self::build(back, faces, data))),
         }
     }
+    /// Reorder the existing index buffer for this view.
+    ///
     /// Perspective uses the eye position (w=1), orthographic the opposite ray
     /// direction (w=0). Sorting only by forward direction breaks perspective.
     pub fn order(&self, view: DVec4, overview: bool, output: &mut Vec<u32>) {
+        let mut start = 0;
+        self.visit_ranges(view, overview, &mut |range| {
+            let end = start + range.len();
+            // Each face owns a disjoint contiguous range of vertices. If its
+            // first index is already here, the rest of the range is in place.
+            if output.get(start) != Some(&range.start) {
+                if output.len() < end {
+                    output.resize(end, 0);
+                }
+                for (slot, index) in output[start..end].iter_mut().zip(range.clone()) {
+                    *slot = index;
+                }
+            }
+            start = end;
+        });
+        output.truncate(start);
+    }
+
+    fn visit_ranges(&self, view: DVec4, overview: bool, append: &mut impl FnMut(&Range<u32>)) {
         let (far, near) = if self.plane.dot(view) >= 0.0 {
             (&self.back, &self.front)
         } else {
             (&self.front, &self.back)
         };
         if let Some(node) = far {
-            node.order(view, overview, output);
+            node.visit_ranges(view, overview, append);
         }
         for face in &self.faces {
             if overview || !face.overview {
-                output.extend(face.indices.clone());
+                append(&face.indices);
             }
         }
         if let Some(node) = near {
-            node.order(view, overview, output);
+            node.visit_ranges(view, overview, append);
         }
     }
 }

@@ -136,7 +136,6 @@ struct Ordered {
     overview_root: Entity,
     index_count: usize,
     current: Vec<u32>,
-    scratch: Vec<u32>,
 }
 fn materialize(
     mut commands: Commands,
@@ -163,7 +162,6 @@ fn materialize(
                 overview_root: pending.overview_root,
                 index_count: current.len(),
                 current,
-                scratch: Vec::new(),
             },
         ));
     }
@@ -184,18 +182,8 @@ fn sort(
         let show = visibility
             .get(batch.overview_root)
             .is_ok_and(|v| *v != Visibility::Hidden);
-        let Ordered {
-            tree,
-            current,
-            scratch,
-            ..
-        } = &mut *batch;
-        scratch.clear();
-        tree.order(view, show, scratch);
-        if scratch == current {
-            continue;
-        }
-        std::mem::swap(current, scratch);
+        let Ordered { tree, current, .. } = &mut *batch;
+        tree.order(view, show, current);
     }
 }
 #[cfg(test)]

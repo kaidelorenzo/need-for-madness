@@ -98,6 +98,7 @@ fn split_painter_order_matches_nearest_geometry_for_crossing_surfaces() {
         builder.push(source, Transform::default(), 0, false);
     }
     let prepared = builder.finish().unwrap();
+    let mut order = Vec::new();
     for (eye, orthographic) in [
         (DVec3::new(0.0, 0.0, 8.0), false),
         (DVec3::new(4.0, 2.0, 8.0), false),
@@ -105,7 +106,6 @@ fn split_painter_order_matches_nearest_geometry_for_crossing_surfaces() {
         (DVec3::new(0.0, 0.0, -8.0), false),
         (DVec3::new(0.0, 0.0, 8.0), true),
     ] {
-        let mut order = Vec::new();
         prepared.tree.order(
             if orthographic {
                 DVec4::new(0.0, 0.0, 1.0, 0.0)
@@ -200,8 +200,8 @@ fn coplanar_source_layers_and_overview_visibility_have_stable_order() {
         false,
     );
     let prepared = builder.finish().unwrap();
+    let mut order = Vec::new();
     for y in [-10.0, 10.0] {
-        let mut order = Vec::new();
         prepared
             .tree
             .order(DVec4::new(0.0, y, 0.0, 1.0), true, &mut order);
@@ -209,7 +209,6 @@ fn coplanar_source_layers_and_overview_visibility_have_stable_order() {
             colors(&prepared.mesh)[*order.last().unwrap() as usize],
             [0.0, 1.0, 0.0, 1.0]
         );
-        order.clear();
         prepared
             .tree
             .order(DVec4::new(0.0, y, 0.0, 1.0), false, &mut order);

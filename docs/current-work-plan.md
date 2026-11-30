@@ -6986,6 +6986,93 @@ run presented at 608 ms, compared with the existing path's
 no demonstrated smoothness advantage to adding the extra camera.
 The separate camera and its blit changes stayed in the scratch builds.
 
+#### Stage 26 game-side frame budget
+
+Four one-minute release replays used the same Stage 26 seed (2),
+lineup and followed driver (slot 4). Sampled car positions and progress matched at
+the shared simulation ticks. The runs used 2880×1920, 100% scale,
+fixed 120 Hz, fullscreen Mailbox, HDR and 4× MSAA on AC power with
+muted audio. They buffered trace output in memory. Two runs collected
+GPU durations and polled GPU clocks, and two used CPU and presentation
+timings alone.
+
+The four baselines recorded 12 driving CPU render-readiness overruns
+and five app schedule overruns at 8.33 ms. Readiness excludes swapchain
+preparation. Peak readiness was 10.62 ms and peak app time was 10.32 ms.
+The earlier cluster at 9.3 s did not recur. The new overruns included
+frames near 0.35, 11.08, 19.34, 45.31 and 57.27–57.43 s. The two GPU
+runs recorded 44 GPU durations over 8.33 ms. Of those, 43 were reported
+in or within 120 ms after a display gap longer than 40 ms. A single
+8.60 ms sample remained away from those gaps with nominal GPU clocks
+on both bracketing readings.
+
+A detailed build measured render preparation by stage and timed
+presentation systems on their executing thread. A pair with GPU
+queries recorded no overruns across 14,577 GPU samples away from
+long gaps with nominal core and memory clocks. The largest CPU
+render frame reached 11.96 ms, with 8.05 ms before graph
+submission and 3.91 ms in that submission span. It acquired a
+swapchain image in 0.15 ms and extracted no new mesh or image.
+Another 9.12 ms app sample spent 7.96 ms in PostUpdate. The
+instrumented system bodies lacked a corresponding spike, which
+left the exact cause of the app delay open.
+
+Replacing one index-buffer write per terrain index with a bulk
+copy gave 0 versus 2 render overruns and 0 versus 1 app overruns
+in one 18-second and one 60-second CPU-only pair. Render p99.9
+was 7.02 versus 7.34 ms. The comparison is too small to attribute
+the tail change to upload, and neither path exceeded 0.45 ms in
+the upload system. The bulk-copy variant remained a probe.
+
+The terrain painter traversal is a measured recurring CPU cost.
+It formerly rebuilt and compared the entire index list every
+frame. Each face owns an exclusive contiguous index range. The
+updated traversal checks the first index at the destination and
+rewrites just the ranges that have moved. It truncates the
+index list when the overview mask hides faces. The render
+world still compares the index stream before uploading it.
+
+| Two 18-second Stage 26 replays per arm, GPU queries off | Rebuild indices | Update indices in place |
+| --- | ---: | ---: |
+| Terrain sort median thread CPU | 0.288 ms | 0.246 ms |
+| Terrain sort p99 / p99.9 thread CPU | 0.413 / 0.511 ms | 0.368 / 0.469 ms |
+| Terrain sort peak thread CPU | 1.059 ms | 0.713 ms |
+| Main-loop p99.9 / peak | 6.769 / 7.823 ms | 6.268 / 7.046 ms |
+| Render readiness p99.9 / peak | 7.309 / 8.360 ms | 7.018 / 8.168 ms |
+| Render readiness overruns | 1 / 5,192 | 0 / 5,180 |
+
+Both arms had zero app overruns. A third arm expanded a list of
+face ranges only when its order changed and had similar sort
+cost at the expense of two extra buffers. A separate verification
+replay checked the in-place index stream against the original
+traversal on every terrain sort. The in-place change saves CPU
+time and scratch storage. These short runs do not establish a
+bound on rare CPU render overruns.
+
+A final matched one-minute pair also completed with zero app and
+render overruns in both arms. Terrain sort median thread CPU fell
+from 0.287 to 0.231 ms. Render readiness p99.9 fell from 6.95 to
+6.72 ms. The updated traversal stayed within the CPU render budget
+in all 13,819 timed driving frames across its three measurement
+runs. The three controls recorded one overrun in 13,805 frames.
+
+The four terrain unit tests passed. Both terrain readback fixtures
+passed serially on software Vulkan. The independent multisampled
+transparency fixture returned the same unexpected blend pixel on
+the unmodified baseline and the updated tree.
+
+One further one-minute control pinned both app timers to the same
+thread and traced long waits. Its 9.01 ms app schedule spent 1.91 ms
+on the app thread. Two futex waits in Bevy's multithreaded schedule
+executor accounted for 3.65 ms. The PostUpdate visibility bracket
+measured 3.77 ms and includes time waiting for the scheduler. The
+relief sort in the same app frame used 0.11 ms thread CPU. The waits
+identify where the app was parked and leave the delaying worker or
+system unverified. Two independent render overruns peaked at 8.57 ms
+and included 3.69–3.90 ms of graph submission. Both had zero extracted
+assets and no render-thread futex wait above the probe's 1.5 ms
+threshold. The remaining app and render tails are open.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
