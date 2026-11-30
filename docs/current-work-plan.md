@@ -7480,6 +7480,55 @@ renderer keeps its current settings pending a visual
 replacement for the shadow map or broader evidence for direct
 drawing. The poll-only comparison provided little overall gain.
 
+#### Tuning Bevy's directional shadows on Stage 26
+
+The release replay kept Bevy's directional shadow map enabled
+and varied one setting at a time. Five 18-second chase-camera
+arms used native 2880×1920, 120 Hz, Mailbox, HDR, 4× MSAA, and
+CPU light clustering on AC power. The fixture verified resolution,
+camera filtering, and cascade distance. Stage, seed, and
+sampled positions and progress matched across runs. GPU timings
+exclude samples around presentation gaps longer than 40 ms.
+
+| Shadow option | CPU readiness p99.9 | GPU median | GPU p99.9 |
+| --- | ---: | ---: | ---: |
+| 2048, Gaussian, 60 m, rims cast | 6.72 ms | 6.21 ms | 7.36 ms |
+| 1024 map | 7.37 ms | 6.18 ms | 7.37 ms |
+| Hardware 2×2 filter | 7.09 ms | 5.97 ms | 6.99 ms |
+| Rims excluded from casting | 6.86 ms | 6.19 ms | 7.33 ms |
+| 40 m cascade | 7.20 ms | 6.17 ms | 7.34 ms |
+
+All five primary arms stayed within the CPU readiness budget.
+The 40-metre arm recorded one GPU overrun outside long
+presentation gaps. Its nominal-clock samples stayed in budget.
+
+A reverse-order repeat included two moving-race screenshots
+and omitted samples within one second of each capture, beginning
+20 ms before it. GPU p99.9 was 7.35 ms for the control,
+7.22 ms for 1024, and 6.99 ms for hardware filtering. The
+hardware-filter gain of about 0.36 ms repeated. At native
+resolution it produced noticeably harder, jagged edges under
+the followed car. The hardware repeat had two CPU readiness
+overruns at 9.66 ms and 8.67 ms, mostly in graph submission.
+The capture does not establish a link between those CPU spikes
+and the filter. The smaller map gave a broader soft edge and
+little repeatable speedup.
+
+Two trackside replays captured the same moving race ticks at
+60 and 40 metres. At tick 410, a visible car was about 54 metres
+deep in both views. Its contact shadow was visible at 60 metres
+and dropped out at 40. The trackside camera starts roughly
+51 metres from its subject, given the authored camera offset.
+The chase captures also included a visible opponent at about
+59 metres of view depth, with the followed car at about 8 metres.
+The common 60-metre reach serves both views. The 40-metre
+setting gave little measurable GPU benefit and dropped visible
+shadows in the matched trackside capture.
+
+The production renderer retains the 2048 map, Gaussian filter,
+existing casters, and 60-metre reach. Hardware filtering is a
+measured GPU headroom tradeoff with a visible quality cost.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
