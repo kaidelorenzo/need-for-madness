@@ -7329,6 +7329,58 @@ took 0.47 ms and 0.51 ms. Every sampled app frame was within the
 budget. This replay puts queue maintenance ahead of buffer
 flushing for the remaining readiness overruns it reproduced.
 
+#### Stage 26 bursts of completed queue submissions
+
+A 60-second release replay used the same native 2880×1920,
+120 Hz Mailbox, HDR, 4× MSAA, and CPU light-clustering setup.
+It added a native Vulkan trace that records buffer lifetime,
+descriptor cleanup, command-pool resets, and timeline semaphore
+counter values into memory. The native buffer filled at 44.04 s
+of driving. Both readiness overruns were in the captured prefix.
+
+A normal advancing poll observed three completed submissions.
+Six-value advances coincided with retiring about twice the
+resources in one call. Counts here cover the interval from each
+counter result to the next counter poll on the same semaphore.
+
+| Completion advance | Polls | Median pool resets | Median buffer destructions | Median time inside native pool resets |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 6,137 | 0 | 0 | 0.000 ms |
+| 3 | 6,010 | 14 | 88 | 0.125 ms |
+| 6 | 37 | 28 | 169 | 0.354 ms |
+
+The two late render frames followed six-value advances:
+
+| Frame | CPU render readiness | Maintenance wall / CPU | Native pool resets | Native buffer destructions |
+| --- | ---: | ---: | ---: | ---: |
+| 7459 | 8.89 ms | 1.45 / 1.43 ms | 28 in 0.44 ms | 184 in 0.07 ms |
+| 7513 | 10.03 ms | 1.33 / 1.31 ms | 28 in 0.41 ms | 176 in 0.07 ms |
+
+Both fence queries finished within 0.01 ms. These maintenance
+intervals are primarily CPU execution while processing two
+frames' worth of completed work. Native pool resets account
+for the largest measured Vulkan cost. Most destroyed buffers
+were transfer-source-only buffers, consistent with staging
+writes. Their native destruction is a small share. Tracker
+drops, allocator bookkeeping, and other work outside the
+traced API calls remain grouped in the higher-level timing.
+There were two render overruns and zero app overruns in
+8,382 samples. The slower frame also had 6.66 ms of render
+work before graph submission, so its 1.70 ms miss cannot be
+recovered by reducing maintenance alone.
+
+The native trace around the slower queue calls shows three
+submits per ordinary frame, with 37, 1, and 1 Vulkan command
+buffers in that order. The Bevy and wgpu paths account for
+the graph submission, Bevy's unconditional post-graph
+screenshot and readback submission, and the swapchain
+transition for presentation. The race replay requested no
+screenshots or GPU timing queries. Skipping an empty post-graph
+submission is a candidate comparison. That submit also polls
+completion, so the comparison should measure retirement cadence
+and full readiness. Another lever is fewer graph encoders and
+temporary staging buffers per frame.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
