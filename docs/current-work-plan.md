@@ -7783,6 +7783,41 @@ can keep presenting while the worker allocates the new targets.
 The full-quality preview still needs more GPU headroom after the
 handoff.
 
+#### Shorter distant ground in the menu preview
+
+Twelve matched Stage 26 release replays combined the on-demand Settings
+cover with three preview ground widths. Each variant had two cold and
+two warm runs at 2880×1920, fixed 120 Hz FIFO, 100% scale, HDR and a
+confirmed 2×-to-4× MSAA change. The probe kept the textured field,
+authored rough terrain, road and shadows. The ground widths changed
+only the four quads that extend past the textured field. Every replay
+verified the applied camera settings and saved preference.
+
+| Cache and preview ground | GPU p99.9 / peak in the roughly six-second menu return | GPU samples over 8.33 ms | GPU samples over 8.33 ms in the first 250 ms |
+| --- | ---: | ---: | ---: |
+| Cold, original | 9.34 / 9.34 ms | 13 / 934 | 7 / 26 |
+| Cold, 600 m extension | 10.04 / 10.04 ms | 1 / 924 | 0 / 28 |
+| Cold, extension omitted | 7.66 / 9.88 ms | 1 / 1,047 | 0 / 35 |
+| Warm, original | 9.22 / 9.22 ms | 50 / 859 | 8 / 23 |
+| Warm, 600 m extension | 9.48 / 9.48 ms | 9 / 914 | 2 / 23 |
+| Warm, extension omitted | 8.34 / 8.55 ms | 2 / 1,009 | 0 / 36 |
+
+The two clock readings bracketing a nominal-clock sample each had
+at least 1700 MHz GPU core and 2800 MHz memory. None of the
+3,488 nominal-clock frames in the six groups exceeded 8.33 ms.
+At those clocks, omitting the extension reduced GPU p95 by
+0.63–0.66 ms. The 600 m extension recovered 0.14–0.17 ms.
+Every sampled CPU render frame after close stayed within budget.
+The trace still recorded presentation gaps, and a GPU budget
+overrun and a presentation gap are distinct observations.
+
+Separate native screenshots matched the overview pose and a pose
+60% through the camera descent. Omitting the extension exposed a
+sharp boundary between the rectangular textured field and the sky
+color at both poses. A 600 m extension hid the boundary in the
+descended view and exposed its straight outer edges in the overview.
+The cuts stayed in the replay build.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
