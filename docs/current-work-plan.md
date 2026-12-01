@@ -7672,6 +7672,59 @@ on those frames, with no newly extracted meshes or images.
 These repeat a separate Settings issue and are outside
 the startup gate's lifetime.
 
+#### MSAA allocations during rapid Settings edits
+
+Two cold release replays per arm used the stock Linux path,
+native 2880×1920, 120 Hz FIFO, HDR, and an initial 4× MSAA
+camera. Each arm sent twelve regular Settings control
+activations at least 25 ms apart and ended at HDR and 4× MSAA.
+The fixture logged the settings actually applied to the scene
+camera. A disposable variant deferred MSAA until Back, matching
+the stock policy for HDR edits.
+
+| Arm | Camera quality changes while editing, per run | Full-size images created while editing, per run | Readiness overruns | Worst readiness |
+| --- | ---: | ---: | ---: | ---: |
+| HDR-only, stock | 0 | 0 | 0 / 201 | 5.46 ms |
+| MSAA-only, stock | 12 | 20 | 3 / 190 | 53.06 ms |
+| Interleaved, stock | 6 | 10 | 2 / 200 | 55.03 ms |
+| Interleaved, deferred MSAA | 0 | 0 | 0 / 202 | 4.16 ms |
+
+The first four main overruns occurred on the first 2×-to-4×
+camera change with HDR still enabled. Each coincided with
+creation of full-resolution 4× HDR color and depth images.
+One 256 MiB Vulkan device-memory allocation took 9.40,
+13.72, 49.39, or 51.46 ms in the four slow frames. The
+53.06 ms frame was followed by an 8.60 ms frame dominated
+by graph submission, with no matching large allocation.
+The CPU measurements exclude surface acquisition.
+
+The stock renderer has a short texture cache retention window.
+Rapid cycles let unused attachments age out before they are
+requested again. Stock HDR already waits for Back, so the
+cancelled HDR-only requests left the active targets alone.
+Deferred MSAA prevented any rebuild on the two interleaved
+runs that ended at their original settings.
+
+A follow-up waited until after the camera update to verify
+a new final setting. When 4× was changed to 2×, the stock
+replay peaked at 5.46 ms in the Settings and return interval.
+The deferred replay committed 2× on Back and peaked at
+6.35 ms. Both verified the final camera and saved preference.
+
+Two pairs instead started at 2× and selected 4× for the
+first time. Stock rendered a 13.96 or 19.00 ms frame
+while Settings was open. Deferral kept the editing interval
+under 2.75 ms but produced a 14.80 or 15.53 ms frame upon
+return to the menu. The deferred frames still created the
+full-resolution 4× attachments and allocated a 256 MiB
+block, which took 9.68–9.76 ms. All four finished with
+HDR and 4× MSAA applied and saved.
+
+Deferring MSAA can eliminate work for superseded requests.
+A genuine change to 4× still needs an allocation strategy
+that keeps submitted frames on time. The deferral remained
+a scratch experiment.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
