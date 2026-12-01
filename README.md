@@ -571,19 +571,11 @@ On Linux, set `NFM_EXPERIMENT_WINDOWED_MAILBOX=1` at launch to try tear-free
 Mailbox presentation in windowed mode or `NFM_EXPERIMENT_FULLSCREEN_MAILBOX=1`
 to try it in fullscreen. Bevy falls back to FIFO on surfaces without
 Mailbox support.
-On Linux, set both `NFM_EXPERIMENT_HDR_HANDOFF=1` and
-`NFM_EXPERIMENT_HDR_2D=1` to try an animated cover for HDR changes. Settings
-shows the selected mode immediately. Back applies the final choice and
-keeps the cover visible until the new view is ready. While replacement targets
-allocate on demand, a shader draws the spinner directly to the window.
-Queued asset uploads and 3D light preparation resume when normal rendering
-returns.
-This experiment asks wgpu to use smaller Vulkan memory blocks to reduce
-render-thread waits during background allocation.
-The HDR handoff also warms Vulkan command pools before the first frame so
-later switches can reuse them.
-The 2D cover prepares its textures and pipelines before the first draw.
-While the cover is idle, a resize prepares replacement textures on a worker.
+Settings shows HDR and MSAA selections immediately and applies the final
+choices on Back. Returning both selections to their original values closes
+Settings without rebuilding the scene targets. On Linux, a loading cover
+keeps drawing while the game prepares replacement targets on a worker.
+The menu or race returns once the new view has rendered behind the cover.
 The first presentation waits for the initial preview meshes to upload.
 The Settings page controls fullscreen on the current monitor and saves the
 preference in `menu.toml`.

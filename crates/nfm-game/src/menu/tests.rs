@@ -2947,13 +2947,15 @@ fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_futur
         assert!(app.world().entity(camera).contains::<Hdr>());
     }
     assert!(!app.world().resource::<settings::Values>().display.hdr);
-    assert_eq!(*app.world().get::<Msaa>(camera).unwrap(), Msaa::Sample4);
+    assert_eq!(*app.world().get::<Msaa>(camera).unwrap(), Msaa::Sample2);
     for expected in [Msaa::Off, Msaa::Sample2, Msaa::Sample4, Msaa::Off] {
         activate(
             &mut app,
             navigation::Intent::Setting(settings::Row::Msaa, true),
         );
-        assert_eq!(*app.world().get::<Msaa>(camera).unwrap(), expected);
+        let samples = app.world().resource::<settings::Values>().display.msaa;
+        assert_eq!(crate::presentation::multisampling(samples), expected);
+        assert_eq!(*app.world().get::<Msaa>(camera).unwrap(), Msaa::Sample2);
     }
     assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 21);
     assert_eq!(

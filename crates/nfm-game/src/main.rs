@@ -52,25 +52,18 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         audio::MusicSourcesPlugin,
         audio::EffectsSourcesPlugin,
     ))
-    .add_plugins(
-        DefaultPlugins
-            .set(display::render_plugin())
-            .set(WindowPlugin {
-                primary_window: Some(Window {
-                    title: "Need for Madness".into(),
-                    resolution: (display.width, display.height).into(),
-                    mode: display::window_mode(
-                        display.fullscreen,
-                        bevy::window::MonitorSelection::Primary,
-                    ),
-                    present_mode: display::present_mode(display.fullscreen),
-                    // Keep Bevy/wgpu's default frame latency of two so CPU and GPU
-                    // work can overlap. A limit of one can serialize them.
-                    ..default()
-                }),
-                ..default()
-            }),
-    )
+    .add_plugins(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: "Need for Madness".into(),
+            resolution: (display.width, display.height).into(),
+            mode: display::window_mode(display.fullscreen, bevy::window::MonitorSelection::Primary),
+            present_mode: display::present_mode(display.fullscreen),
+            // Keep Bevy/wgpu's default frame latency of two so CPU and GPU
+            // work can overlap. A limit of one can serialize them.
+            ..default()
+        }),
+        ..default()
+    }))
     .add_systems(PreStartup, |mut clusters: ResMut<GlobalClusterSettings>| {
         // The track's nearby car lamps are the only clustered lights. CPU
         // assignment avoids recording the GPU clustering passes every frame.

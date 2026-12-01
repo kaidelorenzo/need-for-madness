@@ -1,4 +1,4 @@
-//! A single-sample UI camera for the HDR experiment.
+//! A single-sample UI camera for Settings and graphics changes.
 use super::Transition;
 use crate::{menu::settings::Panel, presentation::RaceCamera};
 use bevy::{
@@ -140,7 +140,7 @@ fn route_ui(
 ) {
     let (cover_entity, mut cover, cover_default) = cover.into_inner();
     let (scene_entity, mut scene, scene_default) = scene.into_inner();
-    let cover_active = panel.open || transition.is_some_and(|transition| transition.needs_cover());
+    let cover_active = panel.open || transition.is_some_and(|transition| transition.active());
     if cover.is_active != cover_active {
         cover.is_active = cover_active;
         scene.output_mode = if cover_active {

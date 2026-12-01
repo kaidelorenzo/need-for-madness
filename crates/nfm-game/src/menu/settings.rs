@@ -40,10 +40,10 @@ impl Values {
             Row::Fps => self.display.show_fps = !self.display.show_fps,
             Row::Msaa => {
                 use nfm_config::MsaaSamples::{Four, Off, Two};
-                self.display.msaa = match self.display.msaa {
-                    Off => Two,
-                    Two => Four,
-                    Four => Off,
+                self.display.msaa = match (self.display.msaa, next) {
+                    (Off, true) | (Four, false) => Two,
+                    (Two, true) | (Off, false) => Four,
+                    (Four, true) | (Two, false) => Off,
                 };
             }
             Row::Music => {
@@ -145,21 +145,25 @@ pub(super) fn input(
         })
     };
     let pending = |values: &Values| {
-        rendering
-            .as_ref()
-            .is_some_and(|r| r.hdr != values.display.hdr)
-            || handoff
+        handoff.as_ref().is_some_and(|handoff| {
+            handoff
+                .request
                 .as_ref()
-                .and_then(|handoff| handoff.request.as_ref())
                 .is_some_and(|request| !request.finished() || !matches_current(request, values))
+                || size.is_some_and(|size| size.min_element() > 0)
+                    && rendering.as_ref().is_some_and(|r| {
+                        r.hdr != values.display.hdr || r.msaa != values.display.msaa
+                    })
+        })
     };
     if !panel.open {
         changes.clear();
         return;
     }
-    if panel.closing {
+    if panel.closing || handoff.as_ref().is_some_and(|handoff| handoff.active()) {
         changes.clear();
         if pending(&values) {
+            panel.closing = true;
             panel.warm_scene = handoff
                 .as_ref()
                 .and_then(|handoff| handoff.request.as_ref())

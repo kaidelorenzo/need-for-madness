@@ -81,7 +81,7 @@ pub(super) fn spawn(mut commands: Commands) {
                 panel.spawn(text("SETTINGS", 30.0));
                 panel.spawn((Status, text("", 16.0)));
                 panel.spawn(text(
-                    "HDR applies when you close Settings. Simulation settings are defaults for new races.",
+                    "HDR and MSAA apply when you close Settings. Simulation settings are defaults for new races.",
                     16.0,
                 ));
             });
@@ -97,11 +97,8 @@ pub(super) fn update(
     mut status: Query<&mut Text, With<Status>>,
 ) {
     let (transition, time) = state;
-    let show_cover = panel.closing
-        || !panel.open
-            && transition
-                .as_ref()
-                .is_some_and(|transition| transition.needs_cover());
+    let show_cover =
+        panel.closing || !panel.open && transition.as_deref().is_some_and(Transition::active);
     for mut root in &mut roots {
         root.set_if_neq(if panel.open && !panel.closing {
             Visibility::Inherited
@@ -152,79 +149,67 @@ pub(super) fn apply(
     mut commands: Commands,
     mut cameras: Query<(Entity, Has<Hdr>, &mut Msaa), With<crate::presentation::RaceCamera>>,
 ) {
-    if !values.is_changed()
-        && !panel.is_changed()
-        && transition
-            .as_ref()
-            .is_none_or(|transition| transition.request.is_none())
+    if panel.open && !panel.closing
+        || !values.is_changed()
+            && !panel.is_changed()
+            && transition
+                .as_ref()
+                .is_none_or(|transition| !transition.active())
     {
         return;
     }
+    let Ok((entity, hdr, mut msaa)) = cameras.single_mut() else {
+        return;
+    };
     let requested = values.display.hdr;
     let samples = crate::presentation::multisampling(values.display.msaa);
-    let mut actual = requested;
-    for (entity, hdr, mut msaa) in &mut cameras {
-        // Record every edit in the preferences. Activate the final choice
-        // on Back so reversing a selection never rebuilds the render targets.
-        let editing = panel.open
-            && !panel.closing
-            && transition
-                .as_ref()
-                .is_none_or(|transition| transition.early_release);
-        let requested = if editing {
-            transition
-                .as_ref()
-                .and_then(|transition| transition.request.as_ref())
-                .map_or(hdr, |request| request.hdr)
-        } else {
-            requested
-        };
-        let mut desired = requested;
-        if let Some(transition) = transition.as_deref_mut()
-            && let Ok(window) = windows.single()
-        {
-            let size = window.physical_size();
-            let recovering = transition.needs_cover();
-            let ready = transition.request.as_ref().is_some_and(|request| {
-                request.targets(requested, size, samples) && request.configured()
-            });
-            transition.warm_scene = ready && (panel.warm_scene || !panel.open && recovering);
+    if let Some(transition) = transition.as_deref_mut() {
+        let size = windows
+            .single()
+            .ok()
+            .map(Window::physical_size)
+            .filter(|size| size.min_element() > 0);
+        if transition.request.as_ref().is_some_and(Request::expired) {
+            warn!(
+                "Timed out preparing graphics settings. Applying them through the normal renderer."
+            );
+            transition.clear();
+        } else if let Some(size) = size {
+            let recovering = transition.active();
             if let Some(request) = transition
                 .request
                 .as_ref()
                 .filter(|request| request.targets(requested, size, samples))
             {
-                if request.finished() || !panel.open && !recovering && request.configured() {
-                    transition.release_cover();
-                    transition.request = None;
-                } else if !request.allocated() {
-                    desired = hdr;
+                if request.finished() {
+                    transition.clear();
+                } else {
+                    transition.warm_scene =
+                        request.configured() && (panel.warm_scene || !panel.open);
+                    if !request.allocated() {
+                        return;
+                    }
                 }
-            } else if hdr != requested
-                || recovering
-                || transition.early_release && transition.request.is_some()
-            {
-                // An older extraction may already have retired the scene even
-                // when the latest choice returns to its original HDR setting.
+            } else if recovering || panel.closing && (hdr != requested || *msaa != samples) {
                 transition.request = Some(Request::new(requested, size, samples));
-                desired = hdr;
-            } else if transition.request.is_some() {
-                transition.request = None;
+                transition.warm_scene = false;
+                return;
             }
+        } else if transition.active() {
+            return;
         }
-        actual = desired;
-        msaa.set_if_neq(samples);
-        if hdr != desired {
-            if desired {
-                commands.entity(entity).insert(Hdr);
-            } else {
-                commands.entity(entity).remove::<Hdr>();
-            }
+    }
+    msaa.set_if_neq(samples);
+    if hdr != requested {
+        if requested {
+            commands.entity(entity).insert(Hdr);
+        } else {
+            commands.entity(entity).remove::<Hdr>();
         }
     }
     if let Some(mut rendering) = rendering {
         rendering.set_if_neq(crate::presentation::RenderingSettings::new(
-            actual,
+            requested,
             values.display.msaa,
         ));
     }

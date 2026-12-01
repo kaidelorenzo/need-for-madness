@@ -6,10 +6,6 @@ use crate::presentation::{AuxiliaryHud, CountdownHud, RaceCamera, RaceHud};
 use bevy::{
     camera::visibility::RenderLayers,
     prelude::*,
-    render::{
-        RenderPlugin,
-        settings::{MemoryHints, RenderCreation, WgpuSettings},
-    },
     window::{
         Monitor, MonitorSelection, OnMonitor, PresentMode, PrimaryWindow, VideoMode,
         VideoModeSelection, WindowBackendScaleFactorChanged, WindowMode, WindowResized,
@@ -19,30 +15,6 @@ use bevy::{
 const MIN_WIDTH: f32 = 960.0;
 const MIN_HEIGHT: f32 = 540.0;
 pub(crate) const STATUS_HUD_CLEARANCE: f32 = 96.0;
-
-pub(super) fn experimental_hdr_handoff_enabled() -> bool {
-    cfg!(target_os = "linux") && std::env::var_os("NFM_EXPERIMENT_HDR_HANDOFF").is_some()
-}
-
-pub(super) fn experimental_hdr_cover_enabled() -> bool {
-    experimental_hdr_handoff_enabled() && std::env::var_os("NFM_EXPERIMENT_HDR_2D").is_some()
-}
-
-pub(super) fn render_plugin() -> RenderPlugin {
-    if experimental_hdr_cover_enabled() {
-        // The 2D cover presents while a worker allocates the new HDR targets.
-        // Smaller Vulkan allocator blocks shorten waits in other render systems.
-        RenderPlugin {
-            render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
-                memory_hints: MemoryHints::MemoryUsage,
-                ..default()
-            })),
-            ..default()
-        }
-    } else {
-        RenderPlugin::default()
-    }
-}
 
 pub(super) fn present_mode(fullscreen: bool) -> PresentMode {
     let flag = if fullscreen {

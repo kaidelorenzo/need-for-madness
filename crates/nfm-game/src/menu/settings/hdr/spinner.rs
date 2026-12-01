@@ -1,5 +1,5 @@
-//! Draws the HDR loading indicator straight to the window while targets allocate.
-use super::{ColorTargets, Transition, cover};
+//! Draws the graphics settings indicator straight to the window while targets allocate.
+use super::{Targets, Transition, cover};
 use bevy::{
     ecs::schedule::ScheduleCleanupPolicy,
     pbr::prepare_lights,
@@ -112,7 +112,7 @@ fn scene_frame(spinner: Res<Spinner>) -> bool {
 
 fn select(
     transition: Option<Res<Transition>>,
-    targets: Res<ColorTargets>,
+    targets: Res<Targets>,
     cache: Res<PipelineCache>,
     windows: Query<&ExtractedWindow>,
     cameras: Query<&ExtractedCamera>,
@@ -187,6 +187,10 @@ fn acquire_window(world: &mut World) {
         .expect("Bevy surface acquisition");
 }
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "GPU texture dimensions are exactly representable as f32"
+)]
 fn draw(
     mut windows: Query<&mut ExtractedWindow>,
     spinner: Res<Spinner>,
@@ -214,6 +218,10 @@ fn draw(
     let height = window.physical_height as f32;
     let side = width.min(height).min(512.0);
     // Pass the animation phase as the instance index so there is no per-frame upload.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "at most 119 phases in one second"
+    )]
     let phase = (u64::from(spinner.clock.elapsed().subsec_nanos()) * 120 / 1_000_000_000) as u32;
     let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor {
         label: Some("HDR loading spinner"),

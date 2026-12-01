@@ -1,8 +1,12 @@
-//! Experimental native HDR handoff for the persistent game camera.
+//! On-demand HDR and MSAA handoff for the persistent game camera.
 mod cover;
 mod spinner;
 use bevy::{
     camera::{CameraMainTextureUsages, CameraOutputMode},
+    core_pipeline::{
+        core_3d::{CORE_3D_DEPTH_FORMAT, prepare_core_3d_depth_textures},
+        prepass::DepthPrepass,
+    },
     ecs::schedule::ScheduleCleanupPolicy,
     prelude::*,
     render::{
@@ -17,7 +21,7 @@ use bevy::{
         renderer::{RenderAdapterInfo, RenderDevice, RenderQueue},
         settings::Backends,
         texture::TextureCache,
-        view::{ExtractedView, ViewTarget, prepare_view_targets},
+        view::{ExtractedView, ViewDepthStencilTexture, ViewTarget, prepare_view_targets},
     },
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
 };
@@ -35,6 +39,7 @@ pub(super) struct Request {
     pub(super) size: UVec2,
     pub(super) samples: Msaa,
     stage: Arc<AtomicU8>,
+    started: Instant,
 }
 
 impl Request {
@@ -44,6 +49,7 @@ impl Request {
             size,
             samples,
             stage: Arc::default(),
+            started: Instant::now(),
         }
     }
 
@@ -57,6 +63,10 @@ impl Request {
 
     pub(super) fn finished(&self) -> bool {
         self.stage.load(Ordering::Acquire) == 3
+    }
+
+    pub(super) fn expired(&self) -> bool {
+        self.started.elapsed() >= Duration::from_secs(30)
     }
 
     pub(super) fn targets(&self, hdr: bool, size: UVec2, samples: Msaa) -> bool {
@@ -73,7 +83,6 @@ impl Request {
 pub(in crate::menu) struct Transition {
     pub(super) request: Option<Request>,
     pub(super) warm_scene: bool,
-    pub(super) early_release: bool,
     cover_required: Arc<AtomicBool>,
 }
 
@@ -82,7 +91,13 @@ impl Transition {
         self.cover_required.load(Ordering::Acquire)
     }
 
-    pub(super) fn release_cover(&self) {
+    pub(super) fn active(&self) -> bool {
+        self.request.is_some() || self.needs_cover()
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.request = None;
+        self.warm_scene = false;
         self.cover_required.store(false, Ordering::Release);
     }
 }
@@ -92,28 +107,52 @@ struct Prepared {
     device: RenderDevice,
     format: TextureFormat,
     cache: TextureCache,
+    depth: Option<TextureCache>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct DepthTarget {
+    size: UVec2,
+    samples: Msaa,
+    usage: TextureUsages,
+}
+
+impl DepthTarget {
+    fn new(camera: &Camera3d, depth_prepass: bool, size: UVec2, samples: Msaa) -> Self {
+        let mut usage = TextureUsages::from(camera.depth_texture_usages);
+        if depth_prepass {
+            usage |= TextureUsages::COPY_SRC;
+        }
+        Self {
+            size,
+            samples,
+            usage,
+        }
+    }
 }
 
 #[derive(Resource, Default)]
-struct ColorTargets {
+struct Targets {
     active: TextureCache,
+    depth: TextureCache,
+    depth_target: Option<DepthTarget>,
     cover: TextureCache,
     prepared_cover: Option<(UVec2, TextureFormat, RenderDevice)>,
     cover_task: Option<Task<Prepared>>,
     spare: Option<Prepared>,
     task: Option<Task<Prepared>>,
     presented_cover: Option<(UVec2, RenderDevice)>,
-    installed: Option<(UVec2, TextureFormat, Msaa, RenderDevice)>,
+    installed: Option<(Request, TextureFormat, RenderDevice)>,
 }
 
 pub(super) fn install(app: &mut App) {
-    if !crate::display::experimental_hdr_handoff_enabled() {
+    if !cfg!(target_os = "linux") {
         return;
     }
     let Some(render) = app.get_sub_app_mut(RenderApp) else {
         return;
     };
-    render.init_resource::<ColorTargets>();
+    render.init_resource::<Targets>();
     render.add_systems(RenderStartup, warm_command_pools);
     // Bevy 0.20 exposes the target preparation system and the texture cache separately.
     // Run the same system with a private color cache, leaving the shared cache available
@@ -129,6 +168,19 @@ pub(super) fn install(app: &mut App) {
                 )
                 .expect("Bevy view target render system");
             assert_eq!(removed, 1);
+            let removed = schedule
+                .remove_systems_in_set(
+                    prepare_core_3d_depth_textures,
+                    world,
+                    ScheduleCleanupPolicy::RemoveSystemsOnly,
+                )
+                .expect("Bevy depth target render system");
+            assert_eq!(removed, 1);
+            schedule.add_systems(
+                prepare_depth
+                    .in_set(RenderSystems::PrepareResources)
+                    .after(prepare_core_3d_depth_textures),
+            );
             schedule.add_systems(
                 prepare
                     .in_set(RenderSystems::PrepareViews)
@@ -136,16 +188,10 @@ pub(super) fn install(app: &mut App) {
             );
         });
     render.add_systems(Render, progress.after(RenderSystems::Render));
-    let early_release = crate::display::experimental_hdr_cover_enabled();
-    app.insert_resource(Transition {
-        early_release,
-        ..default()
-    })
-    .add_plugins(ExtractResourcePlugin::<Transition>::default());
-    if early_release {
-        cover::install(app);
-        spinner::install(app);
-    }
+    app.init_resource::<Transition>()
+        .add_plugins(ExtractResourcePlugin::<Transition>::default());
+    cover::install(app);
+    spinner::install(app);
 }
 
 fn warm_command_pools(
@@ -153,11 +199,11 @@ fn warm_command_pools(
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
 ) {
+    // Size the reserve for the measured full-resolution 4× MSAA handoff.
+    const POOLS: u64 = 80;
     if Backends::from(adapter.backend) != Backends::VULKAN {
         return;
     }
-    // Size the reserve for the measured full-resolution 4× MSAA handoff.
-    const POOLS: u64 = 80;
     let started = Instant::now();
     let scratch = device.create_buffer(&BufferDescriptor {
         label: Some("HDR command pool warmup"),
@@ -193,6 +239,21 @@ fn warm_command_pools(
     }
 }
 
+#[derive(Clone, Copy)]
+struct SceneView {
+    hdr: bool,
+    size: Option<UVec2>,
+    format: TextureFormat,
+    samples: Msaa,
+}
+
+impl SceneView {
+    fn matches(self, request: &Request) -> bool {
+        self.size
+            .is_some_and(|size| request.targets(self.hdr, size, self.samples))
+    }
+}
+
 fn prepare(world: &mut World) {
     let mut cameras = world.query::<(Entity, &ExtractedCamera, &ExtractedView, &Msaa)>();
     let mut views = cameras.iter(world);
@@ -202,13 +263,11 @@ fn prepare(world: &mut World) {
     let scene = cameras
         .iter(world)
         .find(|(_, camera, ..)| camera.order != cover::ORDER);
-    let actual = scene.map(|(_, camera, view, samples)| {
-        (
-            camera.hdr,
-            camera.physical_target_size,
-            view.target_format,
-            *samples,
-        )
+    let actual = scene.map(|(_, camera, view, samples)| SceneView {
+        hdr: camera.hdr,
+        size: camera.physical_target_size,
+        format: view.target_format,
+        samples: *samples,
     });
     let scene_entity = scene.map(|(entity, ..)| entity);
     let scene_skips_window =
@@ -216,16 +275,15 @@ fn prepare(world: &mut World) {
     let transition = world.get_resource::<Transition>().cloned();
     let desired = transition.as_ref().and_then(|t| t.request.as_ref());
     let device = world.resource::<RenderDevice>().clone();
-    world.resource_scope(|world, mut targets: Mut<ColorTargets>| {
+    world.resource_scope(|world, mut targets: Mut<Targets>| {
         if let (Some(transition), Some(request), Some(scene)) = (&transition, desired, scene_entity)
-            && transition.early_release
             && !transition.needs_cover()
             && scene_skips_window
             && ui.is_some()
             && targets.task.is_none()
             && targets.spare.is_none()
-            && wants_early_release(actual.is_some_and(|(hdr, ..)| hdr), request)
-            && actual.is_some_and(|(_, size, ..)| size == Some(request.size))
+            && actual.is_some_and(|view| wants_early_release(view.hdr, view.samples, request))
+            && actual.is_some_and(|view| view.size == Some(request.size))
             && targets
                 .presented_cover
                 .as_ref()
@@ -234,26 +292,10 @@ fn prepare(world: &mut World) {
                 })
         {
             transition.cover_required.store(true, Ordering::Release);
-            retire(world, scene, &device, &mut targets);
+            retire(world, scene, &device, &mut targets, request);
         }
-        if let (Some(request), Some(spare)) = (desired, targets.spare.as_ref())
-            && request.matches(&spare.request)
-            && actual.is_some_and(|(hdr, size, _, samples)| {
-                size.is_some_and(|size| request.targets(hdr, size, samples))
-            })
-        {
-            let spare = targets.spare.take().expect("matching allocation");
-            if actual.is_some_and(|(_, _, format, _)| format == spare.format)
-                && spare.device.wgpu_device() == device.wgpu_device()
-            {
-                discard(std::mem::replace(&mut targets.active, spare.cache));
-                targets.installed =
-                    Some((request.size, spare.format, request.samples, spare.device));
-                debug!(hdr = request.hdr, size = ?request.size, "Installed prepared color targets");
-            } else {
-                request.stage.store(0, Ordering::Release);
-                discard(spare.cache);
-            }
+        if let (Some(request), Some(view)) = (desired, actual) {
+            install_prepared(&mut targets, &device, request, view);
         }
         let normal = world
             .remove_resource::<TextureCache>()
@@ -270,10 +312,10 @@ fn prepare(world: &mut World) {
         let installed = targets
             .installed
             .as_ref()
-            .is_some_and(|(size, format, samples, owner)| {
-                actual.is_some_and(|(_, extent, encoding, msaa)| {
-                    extent == Some(*size) && encoding == *format && msaa == *samples
-                }) && owner.wgpu_device() == device.wgpu_device()
+            .is_some_and(|(request, format, owner)| {
+                desired.is_some_and(|desired| desired.matches(request))
+                    && actual.is_some_and(|view| view.matches(request) && view.format == *format)
+                    && owner.wgpu_device() == device.wgpu_device()
             });
         if !covered || installed {
             prepare_with_cache(world, &mut targets.active);
@@ -305,8 +347,7 @@ fn prepare(world: &mut World) {
         }
         world.insert_resource(normal);
         if ui.is_none()
-            && transition.as_ref().is_some_and(|t| t.early_release)
-            && let Some((_, Some(size), _, _)) = actual
+            && let Some(size) = actual.and_then(|view| view.size)
             && let Some(output) = scene_entity
                 .and_then(|scene| world.get::<ViewTarget>(scene))
                 .and_then(ViewTarget::out_texture_view_format)
@@ -316,9 +357,37 @@ fn prepare(world: &mut World) {
     });
 }
 
+fn install_prepared(
+    targets: &mut Targets,
+    device: &RenderDevice,
+    request: &Request,
+    view: SceneView,
+) {
+    if !view.matches(request)
+        || !targets
+            .spare
+            .as_ref()
+            .is_some_and(|spare| request.matches(&spare.request))
+    {
+        return;
+    }
+    let spare = targets.spare.take().expect("matching allocation");
+    if view.format != spare.format || spare.device.wgpu_device() != device.wgpu_device() {
+        request.stage.store(0, Ordering::Release);
+        spare.discard();
+        return;
+    }
+    discard(std::mem::replace(&mut targets.active, spare.cache));
+    if let Some(depth) = spare.depth {
+        discard(std::mem::replace(&mut targets.depth, depth));
+    }
+    targets.installed = Some((request.clone(), spare.format, spare.device));
+    debug!(hdr = request.hdr, ?request.samples, size = ?request.size, "Installed prepared graphics targets");
+}
+
 fn warm_cover(
     world: &mut World,
-    targets: &mut ColorTargets,
+    targets: &mut Targets,
     device: &RenderDevice,
     size: UVec2,
     output: TextureFormat,
@@ -332,6 +401,7 @@ fn warm_cover(
             device.clone(),
             format,
             usage,
+            None,
         )
         .cache;
         cover::warm_pipelines(world, format, output, true);
@@ -363,16 +433,63 @@ fn warm_cover(
     if !current && targets.cover_task.is_none() {
         let device = device.clone();
         targets.cover_task = Some(AsyncComputeTaskPool::get().spawn(async move {
-            allocate(Request::new(false, size, Msaa::Off), device, format, usage)
+            allocate(
+                Request::new(false, size, Msaa::Off),
+                device,
+                format,
+                usage,
+                None,
+            )
         }));
     }
 }
 
-fn wants_early_release(camera_hdr: bool, request: &Request) -> bool {
-    camera_hdr && !request.hdr
+fn wants_early_release(hdr: bool, samples: Msaa, request: &Request) -> bool {
+    hdr && !request.hdr || samples != request.samples
 }
 
-fn retire(world: &mut World, scene: Entity, device: &RenderDevice, targets: &mut ColorTargets) {
+fn prepare_depth(world: &mut World) {
+    let mut views = world.query_filtered::<
+        (&Camera3d, &ExtractedCamera, &Msaa, Has<DepthPrepass>),
+        With<ViewTarget>,
+    >();
+    let Some(target) = views
+        .iter(world)
+        .find_map(|(scene, camera, samples, prepass)| {
+            Some(DepthTarget::new(
+                scene,
+                prepass,
+                camera.physical_target_size?,
+                *samples,
+            ))
+        })
+    else {
+        return;
+    };
+    let shared = world
+        .remove_resource::<TextureCache>()
+        .expect("Bevy texture cache");
+    world.resource_scope(|world, mut targets: Mut<Targets>| {
+        world.insert_resource(std::mem::take(&mut targets.depth));
+        world
+            .run_system_cached(prepare_core_3d_depth_textures)
+            .expect("Bevy depth target preparation");
+        targets.depth = world
+            .remove_resource::<TextureCache>()
+            .expect("scene depth cache");
+        targets.depth.update();
+        targets.depth_target = Some(target);
+    });
+    world.insert_resource(shared);
+}
+
+fn retire(
+    world: &mut World,
+    scene: Entity,
+    device: &RenderDevice,
+    targets: &mut Targets,
+    request: &Request,
+) {
     // The cover was submitted using its own textures. Explicit destruction also
     // releases allocations that old post-process bind groups still reference.
     if let Some(view) = world.get::<ViewTarget>(scene) {
@@ -388,12 +505,23 @@ fn retire(world: &mut World, scene: Entity, device: &RenderDevice, targets: &mut
         }
     }
     world.entity_mut(scene).remove::<ViewTarget>();
+    if targets
+        .depth_target
+        .is_some_and(|depth| depth.size != request.size || depth.samples != request.samples)
+    {
+        if let Some(depth) = world.get::<ViewDepthStencilTexture>(scene) {
+            depth.texture().destroy();
+        }
+        world.entity_mut(scene).remove::<ViewDepthStencilTexture>();
+        targets.depth_target = None;
+        drop(std::mem::take(&mut targets.depth));
+    }
     drop(std::mem::take(&mut targets.active));
     targets.installed = None;
     if let Err(error) = device.poll(PollType::Poll) {
         debug!(?error, "Could not poll retired color targets");
     }
-    debug!("Retired HDR color targets under the 2D cover");
+    debug!("Retired scene targets under the Settings cover");
 }
 
 fn prepare_with_cache(world: &mut World, cache: &mut TextureCache) {
@@ -407,6 +535,15 @@ fn prepare_with_cache(world: &mut World, cache: &mut TextureCache) {
     cache.update();
 }
 
+impl Prepared {
+    fn discard(self) {
+        discard(self.cache);
+        if let Some(depth) = self.depth {
+            discard(depth);
+        }
+    }
+}
+
 fn discard(cache: TextureCache) {
     if !cache.is_empty() {
         AsyncComputeTaskPool::get()
@@ -415,19 +552,27 @@ fn discard(cache: TextureCache) {
     }
 }
 
+type TargetViews<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static ExtractedCamera,
+        &'static CameraMainTextureUsages,
+        Option<&'static ViewTarget>,
+        &'static Msaa,
+        Option<&'static Camera3d>,
+        Has<DepthPrepass>,
+    ),
+>;
+
 fn progress(
     transition: Option<Res<Transition>>,
     device: Res<RenderDevice>,
     spinner: Option<Res<spinner::Spinner>>,
     pipelines: Res<PipelineCache>,
     cameras: Res<SortedCameras>,
-    views: Query<(
-        &ExtractedCamera,
-        &CameraMainTextureUsages,
-        Option<&ViewTarget>,
-        &Msaa,
-    )>,
-    mut targets: ResMut<ColorTargets>,
+    views: TargetViews,
+    mut targets: ResMut<Targets>,
 ) {
     let desired = transition
         .as_deref()
@@ -440,11 +585,12 @@ fn progress(
             prepared.request.stage.store(1, Ordering::Release);
             debug!(
                 hdr = prepared.request.hdr,
-                "Prepared replacement color targets"
+                samples = ?prepared.request.samples,
+                "Prepared replacement graphics targets"
             );
             targets.spare = Some(prepared);
         } else {
-            discard(prepared.cache);
+            prepared.discard();
         }
     }
     if targets
@@ -453,22 +599,22 @@ fn progress(
         .is_some_and(|spare| !desired.is_some_and(|r| r.matches(&spare.request)))
         && let Some(obsolete) = targets.spare.take()
     {
-        discard(obsolete.cache);
+        obsolete.discard();
     }
     // The spinner does not render either camera. Resume checking view readiness
     // when the normal render graph runs again.
     if spinner.is_some_and(|spinner| spinner.active) {
         return;
     }
-    let ui = views
-        .iter()
-        .find_map(|(camera, _, view, _)| (camera.order == cover::ORDER).then_some((camera, view?)));
+    let ui = views.iter().find_map(|(camera, _, view, ..)| {
+        (camera.order == cover::ORDER).then_some((camera, view?))
+    });
     targets.presented_cover = ui.and_then(|(camera, view)| {
         view.needs_present()
             .then_some((camera.physical_target_size?, device.clone()))
     });
     let Some(request) = desired else { return };
-    let Some((camera, usage, view, samples)) = views
+    let Some((camera, usage, view, samples, scene, depth_prepass)) = views
         .iter()
         .find(|(camera, ..)| camera.order != cover::ORDER)
     else {
@@ -480,7 +626,8 @@ fn progress(
     {
         return;
     }
-    if request.targets(camera.hdr, request.size, *samples) && view.is_some() {
+    if request.allocated() && request.targets(camera.hdr, request.size, *samples) && view.is_some()
+    {
         if pipelines.waiting_pipelines().next().is_none() {
             if !request.configured() {
                 request.stage.store(2, Ordering::Release);
@@ -498,11 +645,9 @@ fn progress(
     if request.allocated() || targets.task.is_some() {
         return;
     }
-    if transition
-        .as_ref()
-        .is_some_and(|t| t.early_release && !t.needs_cover())
+    if transition.as_ref().is_some_and(|t| !t.needs_cover())
         && ui.is_some()
-        && wants_early_release(camera.hdr, request)
+        && wants_early_release(camera.hdr, *samples, request)
     {
         // Let the next prepare pass retire the old view after this cover submission.
         return;
@@ -515,9 +660,13 @@ fn progress(
         };
         sdr_view_format(format)
     };
+    let depth = scene
+        .map(|scene| DepthTarget::new(scene, depth_prepass, request.size, request.samples))
+        .filter(|depth| Some(*depth) != targets.depth_target);
     let (request, device, usage) = (request.clone(), device.clone(), usage.0);
     targets.task = Some(
-        AsyncComputeTaskPool::get().spawn(async move { allocate(request, device, format, usage) }),
+        AsyncComputeTaskPool::get()
+            .spawn(async move { allocate(request, device, format, usage, depth) }),
     );
 }
 
@@ -533,6 +682,7 @@ fn allocate(
     device: RenderDevice,
     format: TextureFormat,
     usage: TextureUsages,
+    depth: Option<DepthTarget>,
 ) -> Prepared {
     let mut cache = TextureCache::default();
     let view_formats: &'static [TextureFormat] = match format {
@@ -575,11 +725,28 @@ fn allocate(
         );
     }
     cache.update();
+    let depth = depth.map(|target| {
+        let mut depth = TextureCache::default();
+        depth.get(
+            &device,
+            TextureDescriptor {
+                label: Some("view_depth_texture"),
+                sample_count: target.samples.samples(),
+                format: CORE_3D_DEPTH_FORMAT,
+                usage: target.usage,
+                view_formats: &[],
+                ..base
+            },
+        );
+        depth.update();
+        depth
+    });
     Prepared {
         request,
         device,
         format,
         cache,
+        depth,
     }
 }
 
@@ -592,16 +759,13 @@ mod tests {
     };
     use bevy::{camera::Hdr, window::PrimaryWindow};
 
-    fn transition_app(early_release: bool) -> (App, Entity, Entity) {
+    fn transition_app() -> (App, Entity, Entity) {
         let mut app = App::new();
         app.insert_resource(Values::new(nfm_config::Settings::default()))
             .init_resource::<Panel>()
             .init_resource::<Store>()
             .init_resource::<RenderingSettings>()
-            .insert_resource(Transition {
-                early_release,
-                ..default()
-            })
+            .init_resource::<Transition>()
             .add_message::<Change>()
             .add_systems(Update, (input, view::apply).chain());
         let window = app
@@ -626,43 +790,64 @@ mod tests {
     }
 
     #[test]
-    fn rapid_reversal_discards_its_request_and_back_waits_for_scene_readiness() {
-        let (mut app, camera, _) = transition_app(false);
-
-        let toggle = Change::Adjust(Row::Hdr, true);
-        app.world_mut().write_message(toggle);
-        app.update();
-        let old = current_request(&app);
-        assert!(app.world().get::<Hdr>(camera).is_some());
-        app.world_mut().write_message(toggle);
-        app.update();
-        assert!(app.world().resource::<Transition>().request.is_none());
-        old.stage.store(1, Ordering::Release);
-        app.world_mut().write_message(toggle);
+    fn msaa_reversals_keep_the_original_targets_until_back() {
+        let (mut app, camera, _) = transition_app();
+        for i in 0..12 {
+            app.world_mut()
+                .write_message(Change::Adjust(Row::Msaa, i % 2 == 0));
+            app.update();
+            assert_eq!(*app.world().get::<Msaa>(camera).unwrap(), Msaa::Sample2);
+            assert!(!app.world().resource::<Transition>().active());
+        }
         app.world_mut().write_message(Change::Back);
         app.update();
-        let next = current_request(&app);
-        assert!(!old.matches(&next));
+        assert!(!app.world().resource::<Panel>().open);
+        assert!(!app.world().resource::<Transition>().active());
+    }
+
+    #[test]
+    fn combined_edit_applies_only_after_allocation_and_waits_for_the_scene() {
+        let (mut app, camera, _) = transition_app();
+        app.world_mut()
+            .write_message(Change::Adjust(Row::Hdr, true));
+        app.world_mut()
+            .write_message(Change::Adjust(Row::Msaa, true));
+        app.world_mut().write_message(Change::Back);
+        app.update();
+        let request = current_request(&app);
+        assert_eq!((request.hdr, request.samples), (false, Msaa::Sample4));
         assert!(app.world().resource::<Panel>().closing);
         assert!(app.world().get::<Hdr>(camera).is_some());
+        assert_eq!(*app.world().get::<Msaa>(camera).unwrap(), Msaa::Sample2);
+        let rendering = app.world().resource::<RenderingSettings>();
+        assert!(rendering.hdr);
+        assert_eq!(rendering.msaa, nfm_config::MsaaSamples::Two);
 
-        next.stage.store(1, Ordering::Release);
+        app.world_mut()
+            .write_message(Change::Adjust(Row::Msaa, true));
+        request.stage.store(1, Ordering::Release);
         app.update();
         assert!(app.world().get::<Hdr>(camera).is_none());
+        assert_eq!(*app.world().get::<Msaa>(camera).unwrap(), Msaa::Sample4);
+        assert_eq!(
+            app.world().resource::<RenderingSettings>().msaa,
+            nfm_config::MsaaSamples::Four
+        );
         assert!(!app.world().resource::<Panel>().warm_scene);
-        next.stage.store(2, Ordering::Release);
+        request.stage.store(2, Ordering::Release);
         app.update();
         assert!(app.world().resource::<Panel>().warm_scene);
         assert!(app.world().resource::<Panel>().open);
-        next.stage.store(3, Ordering::Release);
+        request.stage.store(3, Ordering::Release);
         app.update();
         assert!(!app.world().resource::<Panel>().open);
+        assert!(!app.world().resource::<Transition>().active());
     }
 
     #[test]
     fn covered_edits_commit_only_the_final_choice_on_back() {
         for toggles in [20, 21] {
-            let (mut app, camera, _) = transition_app(true);
+            let (mut app, camera, _) = transition_app();
             for i in 1..=toggles {
                 app.world_mut()
                     .write_message(Change::Adjust(Row::Hdr, true));
@@ -695,43 +880,25 @@ mod tests {
     }
 
     #[test]
-    fn returning_to_hdr_after_retirement_recovers_the_original_format_before_back() {
-        let (mut app, camera, window) = transition_app(true);
-        let toggle = Change::Adjust(Row::Hdr, true);
-        app.world_mut().write_message(toggle);
-        app.update();
-        // Model the render world retiring a scene for a previously submitted request.
-        let size = app.world().get::<Window>(window).unwrap().physical_size();
-        let retired = Request::new(false, size, Msaa::Sample2);
-        let mut transition = app.world_mut().resource_mut::<Transition>();
-        transition.request = Some(retired.clone());
-        transition.cover_required.store(true, Ordering::Release);
-
-        app.world_mut().write_message(toggle);
+    fn a_stalled_request_returns_to_the_normal_renderer() {
+        let (mut app, camera, _) = transition_app();
+        app.world_mut()
+            .write_message(Change::Adjust(Row::Msaa, true));
         app.world_mut().write_message(Change::Back);
         app.update();
-        let restore = current_request(&app);
-        assert!(restore.hdr);
-        assert!(!restore.matches(&retired));
-        retired.stage.store(3, Ordering::Release);
+        let mut transition = app.world_mut().resource_mut::<Transition>();
+        transition.cover_required.store(true, Ordering::Release);
+        transition.request.as_mut().unwrap().started -= Duration::from_secs(31);
         app.update();
-        assert!(app.world().resource::<Panel>().closing);
-        assert!(!app.world().resource::<Panel>().warm_scene);
-        assert!(app.world().resource::<Transition>().needs_cover());
-
-        restore.stage.store(2, Ordering::Release);
-        app.update();
-        assert!(app.world().resource::<Panel>().warm_scene);
-        restore.stage.store(3, Ordering::Release);
+        assert_eq!(*app.world().get::<Msaa>(camera).unwrap(), Msaa::Sample4);
+        assert!(!app.world().resource::<Transition>().active());
         app.update();
         assert!(!app.world().resource::<Panel>().open);
-        assert!(!app.world().resource::<Transition>().needs_cover());
-        assert!(app.world().get::<Hdr>(camera).is_some());
     }
 
     #[test]
     fn resize_supersedes_a_finished_frame_before_the_cover_can_close() {
-        let (mut app, camera, window) = transition_app(true);
+        let (mut app, camera, window) = transition_app();
         app.world_mut()
             .write_message(Change::Adjust(Row::Hdr, true));
         app.world_mut().write_message(Change::Back);
