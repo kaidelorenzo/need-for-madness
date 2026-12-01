@@ -7625,6 +7625,53 @@ Stage 24 GPU improvement. It leaves repeatable CPU misses
 in the first rendered startup frames and GPU tail work
 during racing and initial menu reveal.
 
+#### First preview upload in stock Linux startup
+
+Three fresh-cache native traces of the stock FIFO path each
+reproduced an over-budget render frame 2 after first presentation.
+Readiness ranged from 9.26 to 11.68 ms. Swapchain acquisition
+took 0.06–0.16 ms, and the native queue submit calls in each
+frame's timing window summed to 0.20–0.29 ms. Asynchronous
+compute pipeline creation overlapped all three intervals.
+That overlap alone does not establish render-thread contention.
+
+A detailed release replay alternated the stock path with just
+the existing first-presentation gate enabled. Both arms kept
+the stock FIFO mode, allocator, and HDR Settings path. The
+replays ran fresh shader caches on AC at native 2880×1920,
+fixed 120 Hz, HDR, and 4× MSAA with GPU queries off. The
+replay and render phase timings were disposable instrumentation.
+
+| Startup track | First present, stock | First present, gate | Visible loading render overruns, stock | Visible loading render overruns, gate |
+| --- | ---: | ---: | ---: | ---: |
+| Stage 1, two launches per arm | 357–400 ms | 335–385 ms | 2 / 148 | 0 / 158 |
+| Stage 26, two launches per arm | 426–446 ms | 472–491 ms | 2 / 145 | 0 / 130 |
+
+All four stock misses were on frame 2, when the preview
+worker's result was first installed and the renderer
+prepared its assets. The Stage 1 frames extracted 65
+meshes and two images, with 5.41–6.67 ms in asset preparation.
+Stage 26 extracted 218 meshes and two images, with
+5.79–10.15 ms in asset preparation. The slowest stock
+sample took 15.07 ms to get ready. The gate still incurred
+the upload but did so before the first presentation. It
+released with the mesh residency check satisfied in all
+four runs. Peak render readiness during the visible
+loading interval was 4.90 ms with the gate.
+
+Linux now installs the preview gate for normal startup.
+The existing timeout and preview failure paths apply.
+The experiment isolated this change from the experimental
+2D HDR cover and Mailbox flags.
+
+The same replay also exercised rapid Settings edits.
+Five later render overruns, ranging from 11.44 to 17.96 ms,
+occurred across both arms while Settings was open. The
+early render-resource preparation bracket was 9.66–15.57 ms
+on those frames, with no newly extracted meshes or images.
+These repeat a separate Settings issue and are outside
+the startup gate's lifetime.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,

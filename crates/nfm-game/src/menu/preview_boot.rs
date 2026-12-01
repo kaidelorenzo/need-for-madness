@@ -71,7 +71,9 @@ pub(super) fn install(app: &mut App) {
             );
         app.init_resource::<FirstMenuFrame>()
             .insert_resource(ClearColor(super::ui::PREVIEW_BACKGROUND));
-        if crate::display::experimental_hdr_cover_enabled() {
+        // The first preview upload can exceed the frame budget even when HDR
+        // switching uses the stock path.
+        if cfg!(target_os = "linux") {
             presentation_gate::install(app);
         }
     }
