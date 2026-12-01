@@ -7857,6 +7857,30 @@ The menu and offline race can reuse the same stage entity, so a
 preview-only implementation needs to restore racing ground coverage
 on that handoff and reapply the preview coverage on return.
 
+#### Integrating the preview ground fade
+
+The menu now registers both the full race ground mesh and the
+smaller preview field with its 150 m fade. An offline grid handoff
+selects the full mesh and hides the fade on the retained stage.
+Reclaiming the stage for the menu selects the preview mesh again.
+The integration test verifies the field mesh and fade visibility
+on the same stage entity through preview, race and menu return.
+A native functional replay used the committed handoff in an optimized
+development build and verified the full mesh during countdown and
+the fade after returning to that same Stage 26 preview.
+
+Three native Stage 26 release measurements used the production
+ground geometry and mesh registration at 2880×1920, HDR, fixed
+120 Hz FIFO and a 2×-to-4× MSAA edit. Two combined the fade with
+the experimental Settings cover, one cold and one warm. Neither
+had a CPU or GPU budget overrun in the first 250 ms after close.
+Their 33 GPU samples in that window peaked at 8.07 ms. Two of 910
+GPU samples exceeded 8.33 ms across the six-second
+return, with a 9.19 ms cold peak and an 8.52 ms warm peak.
+The release measurements exercised the menu ground. The default
+Settings path still reached 13.51 ms of CPU render readiness during
+the direct edit. Display gaps also remained.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
