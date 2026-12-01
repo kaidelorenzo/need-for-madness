@@ -1,5 +1,6 @@
 //! On-demand HDR and MSAA handoff for the persistent game camera.
 mod cover;
+mod reservation;
 mod spinner;
 use bevy::{
     camera::{CameraMainTextureUsages, CameraOutputMode},
@@ -129,6 +130,13 @@ impl DepthTarget {
             usage,
         }
     }
+    fn descriptor(self) -> TextureDescriptor<'static> {
+        TextureDescriptor {
+            label: Some("view_depth_texture"),
+            sample_count: self.samples.samples(),
+            ..target_descriptor(self.size, CORE_3D_DEPTH_FORMAT, self.usage)
+        }
+    }
 }
 
 #[derive(Resource, Default)]
@@ -136,6 +144,7 @@ struct Targets {
     active: TextureCache,
     depth: TextureCache,
     depth_target: Option<DepthTarget>,
+    reservation: reservation::Reservation,
     cover: TextureCache,
     prepared_cover: Option<(UVec2, TextureFormat, RenderDevice)>,
     cover_task: Option<Task<Prepared>>,
@@ -143,6 +152,14 @@ struct Targets {
     task: Option<Task<Prepared>>,
     presented_cover: Option<(UVec2, RenderDevice)>,
     installed: Option<(Request, TextureFormat, RenderDevice)>,
+}
+
+impl Targets {
+    fn reuses_reservation(&self, hdr: bool, samples: Msaa, request: &Request) -> bool {
+        hdr && self
+            .depth_target
+            .is_some_and(|depth| self.reservation.supports_switch(depth, samples, request))
+    }
 }
 
 pub(super) fn install(app: &mut App) {
@@ -270,19 +287,28 @@ fn prepare(world: &mut World) {
         samples: *samples,
     });
     let scene_entity = scene.map(|(entity, ..)| entity);
+    let reservation_view = actual
+        .zip(scene_entity)
+        .and_then(|(view, entity)| reservation::View::extract(world, entity, view));
     let scene_skips_window =
         scene.is_some_and(|(_, camera, ..)| matches!(camera.output_mode, CameraOutputMode::Skip));
     let transition = world.get_resource::<Transition>().cloned();
     let desired = transition.as_ref().and_then(|t| t.request.as_ref());
     let device = world.resource::<RenderDevice>().clone();
     world.resource_scope(|world, mut targets: Mut<Targets>| {
+        targets
+            .reservation
+            .observe(world, &device, reservation_view, desired);
         if let (Some(transition), Some(request), Some(scene)) = (&transition, desired, scene_entity)
             && !transition.needs_cover()
             && scene_skips_window
             && ui.is_some()
             && targets.task.is_none()
             && targets.spare.is_none()
-            && actual.is_some_and(|view| wants_early_release(view.hdr, view.samples, request))
+            && actual.is_some_and(|view| {
+                wants_early_release(view.hdr, view.samples, request)
+                    && !targets.reuses_reservation(view.hdr, view.samples, request)
+            })
             && actual.is_some_and(|view| view.size == Some(request.size))
             && targets
                 .presented_cover
@@ -319,31 +345,21 @@ fn prepare(world: &mut World) {
             });
         if !covered || installed {
             prepare_with_cache(world, &mut targets.active);
+            if let Some(view) = reservation_view
+                && let Some(samples) = targets.reservation.inactive_samples(view)
+            {
+                targets.active.get(
+                    &device,
+                    sampled_color_descriptor(view.size(), TextureFormat::Rgba16Float, samples),
+                );
+            }
+            targets.active.update();
         } else if let Some(scene) = scene_entity {
             // The previous ViewTarget must not be queued or drawn through a resize.
             world.entity_mut(scene).remove::<ViewTarget>();
         }
         if let Some((entity, usage)) = ui_usage {
-            world.entity_mut(entity).insert(usage);
-            let scene_usage = scene_entity.and_then(|scene| {
-                world
-                    .entity_mut(scene)
-                    .take::<CameraMainTextureUsages>()
-                    .map(|usage| (scene, usage))
-            });
-            prepare_with_cache(world, &mut targets.cover);
-            if let Some(size) = world
-                .get::<ExtractedCamera>(entity)
-                .and_then(|camera| camera.physical_target_size)
-                && let Some(output) = world
-                    .get::<ViewTarget>(entity)
-                    .and_then(ViewTarget::out_texture_view_format)
-            {
-                targets.prepared_cover = Some((size, output, device.clone()));
-            }
-            if let Some((scene, usage)) = scene_usage {
-                world.entity_mut(scene).insert(usage);
-            }
+            prepare_cover(world, &mut targets, &device, entity, usage, scene_entity);
         }
         world.insert_resource(normal);
         if ui.is_none()
@@ -355,6 +371,37 @@ fn prepare(world: &mut World) {
             warm_cover(world, &mut targets, &device, size, output);
         }
     });
+}
+
+fn prepare_cover(
+    world: &mut World,
+    targets: &mut Targets,
+    device: &RenderDevice,
+    entity: Entity,
+    usage: CameraMainTextureUsages,
+    scene_entity: Option<Entity>,
+) {
+    world.entity_mut(entity).insert(usage);
+    let scene_usage = scene_entity.and_then(|scene| {
+        world
+            .entity_mut(scene)
+            .take::<CameraMainTextureUsages>()
+            .map(|usage| (scene, usage))
+    });
+    prepare_with_cache(world, &mut targets.cover);
+    targets.cover.update();
+    if let Some(size) = world
+        .get::<ExtractedCamera>(entity)
+        .and_then(|camera| camera.physical_target_size)
+        && let Some(output) = world
+            .get::<ViewTarget>(entity)
+            .and_then(ViewTarget::out_texture_view_format)
+    {
+        targets.prepared_cover = Some((size, output, device.clone()));
+    }
+    if let Some((scene, usage)) = scene_usage {
+        world.entity_mut(scene).insert(usage);
+    }
 }
 
 fn install_prepared(
@@ -477,6 +524,11 @@ fn prepare_depth(world: &mut World) {
         targets.depth = world
             .remove_resource::<TextureCache>()
             .expect("scene depth cache");
+        if let Some(inactive) = targets.reservation.inactive_depth(target) {
+            targets
+                .depth
+                .get(world.resource::<RenderDevice>(), inactive.descriptor());
+        }
         targets.depth.update();
         targets.depth_target = Some(target);
     });
@@ -532,7 +584,6 @@ fn prepare_with_cache(world: &mut World, cache: &mut TextureCache) {
     *cache = world
         .remove_resource::<TextureCache>()
         .expect("camera color cache");
-    cache.update();
 }
 
 impl Prepared {
@@ -645,6 +696,13 @@ fn progress(
     if request.allocated() || targets.task.is_some() {
         return;
     }
+    if targets.reuses_reservation(camera.hdr, *samples, request)
+        && targets.presented_cover.is_some()
+    {
+        request.stage.store(1, Ordering::Release);
+        debug!(?request.samples, "Using reserved MSAA attachments");
+        return;
+    }
     if transition.as_ref().is_some_and(|t| !t.needs_cover())
         && ui.is_some()
         && wants_early_release(camera.hdr, *samples, request)
@@ -677,24 +735,21 @@ fn sdr_view_format(output: TextureFormat) -> TextureFormat {
     }
 }
 
-fn allocate(
-    request: Request,
-    device: RenderDevice,
+fn target_descriptor(
+    size: UVec2,
     format: TextureFormat,
     usage: TextureUsages,
-    depth: Option<DepthTarget>,
-) -> Prepared {
-    let mut cache = TextureCache::default();
+) -> TextureDescriptor<'static> {
     let view_formats: &'static [TextureFormat] = match format {
         TextureFormat::Bgra8Unorm => &[TextureFormat::Bgra8UnormSrgb],
         TextureFormat::Rgba8Unorm => &[TextureFormat::Rgba8UnormSrgb],
         _ => &[],
     };
-    let base = TextureDescriptor {
+    TextureDescriptor {
         label: None,
         size: Extent3d {
-            width: request.size.x,
-            height: request.size.y,
+            width: size.x,
+            height: size.y,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
@@ -703,7 +758,30 @@ fn allocate(
         format,
         usage,
         view_formats,
-    };
+    }
+}
+
+fn sampled_color_descriptor(
+    size: UVec2,
+    format: TextureFormat,
+    samples: Msaa,
+) -> TextureDescriptor<'static> {
+    TextureDescriptor {
+        label: Some("main_texture_sampled"),
+        sample_count: samples.samples(),
+        ..target_descriptor(size, format, TextureUsages::RENDER_ATTACHMENT)
+    }
+}
+
+fn allocate(
+    request: Request,
+    device: RenderDevice,
+    format: TextureFormat,
+    usage: TextureUsages,
+    depth: Option<DepthTarget>,
+) -> Prepared {
+    let mut cache = TextureCache::default();
+    let base = target_descriptor(request.size, format, usage);
     for label in ["main_texture_a", "main_texture_b"] {
         cache.get(
             &device,
@@ -716,28 +794,13 @@ fn allocate(
     if request.samples.samples() > 1 {
         cache.get(
             &device,
-            TextureDescriptor {
-                label: Some("main_texture_sampled"),
-                sample_count: request.samples.samples(),
-                usage: TextureUsages::RENDER_ATTACHMENT,
-                ..base
-            },
+            sampled_color_descriptor(request.size, format, request.samples),
         );
     }
     cache.update();
     let depth = depth.map(|target| {
         let mut depth = TextureCache::default();
-        depth.get(
-            &device,
-            TextureDescriptor {
-                label: Some("view_depth_texture"),
-                sample_count: target.samples.samples(),
-                format: CORE_3D_DEPTH_FORMAT,
-                usage: target.usage,
-                view_formats: &[],
-                ..base
-            },
-        );
+        depth.get(&device, target.descriptor());
         depth.update();
         depth
     });

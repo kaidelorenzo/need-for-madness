@@ -7972,6 +7972,30 @@ close had a 66.67 ms display interval that coincided with 65.03 ms
 of surface preparation. Its longest Vulkan queue submission was
 0.25 ms. This reservation remained in the replay build.
 
+#### Default Linux startup reservation
+
+The Linux renderer now reserves the alternate attachments for an
+initial HDR 2× or 4× view when both formats support the sample pair.
+It caps the pixel count at the native 2880×1920 test budget. Resolution,
+format, device, or attachment-usage changes invalidate the reservation
+for the session. The existing on-demand handoff handles those changes.
+
+A cold native Stage 26 release replay completed 2× → 4× → 2× → 4×.
+A second cold launch started at 4× and switched to 2×. Both used native
+resolution and 120 Hz FIFO. Vulkan traces in all four closes recorded
+zero new full-size images and zero allocations of 16 MiB or more.
+All 73 presentation intervals while closing matched the display
+cadence. The first 4× close took 228 ms with a fresh pipeline cache.
+Subsequent switches in that process took 60 ms. The longest native
+queue submission among the four closes was 0.28 ms.
+
+A combined HDR disable and MSAA increase used the on-demand path,
+created the expected SDR color and depth targets, and verified the
+camera and saved preference. A separate release replay enabled
+4× MSAA in HDR, launched Stage 26, verified full ground coverage at
+countdown, and returned to the same stage preview. The isolated game
+suite passed 354 tests.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,

@@ -576,6 +576,11 @@ choices on Back. Returning both selections to their original values closes
 Settings without rebuilding the scene targets. On Linux, a loading cover
 keeps drawing while the game prepares replacement targets on a worker.
 The menu or race returns once the new view has rendered behind the cover.
+For an initial 2× or 4× HDR view on Linux, the renderer reserves the other
+sample count's attachments at startup, up to the measured 2880×1920 pixel
+budget. At that resolution, starting at 2× uses about 256 MiB more graphics
+memory. Changing HDR, leaving the 2×/4× pair, or resizing releases the
+reservation for that session.
 The first presentation waits for the initial preview meshes to upload.
 The Settings page controls fullscreen on the current monitor and saves the
 preference in `menu.toml`.
