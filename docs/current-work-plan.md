@@ -7818,6 +7818,45 @@ color at both poses. A 600 m extension hid the boundary in the
 descended view and exposed its straight outer edges in the overview.
 The cuts stayed in the replay build.
 
+#### Blending the preview ground into the haze
+
+A follow-up replaced the distant quads in the Stage 26 preview with
+a transparent band around the textured field. The band used the
+same base texture and stage fog. Its opacity fell from one at the
+field boundary to zero at the outer edge. Matched native screenshots
+showed that both widths softened the rectangular edge in the overview
+and descent. The farther background became lighter.
+
+The release replay used the same native HDR and 4× MSAA Settings
+return. Each fade width had two cold-cache and two warm-cache
+runs. Each cache regime had one fresh control from the same binary.
+
+| Cache and preview ground | GPU p99.9 / peak over the roughly six-second return | GPU samples over 8.33 ms | GPU samples over 8.33 ms in the first 250 ms |
+| --- | ---: | ---: | ---: |
+| Cold, original | 8.75 / 8.75 ms | 4 / 493 | 4 / 18 |
+| Cold, 150 m fade | 8.56 / 8.56 ms | 2 / 932 | 0 / 35 |
+| Cold, 300 m fade | 8.24 / 8.24 ms | 0 / 980 | 0 / 34 |
+| Warm, original | 9.78 / 9.78 ms | 19 / 426 | 3 / 11 |
+| Warm, 150 m fade | 8.21 / 8.21 ms | 0 / 983 | 0 / 39 |
+| Warm, 300 m fade | 8.49 / 8.49 ms | 3 / 910 | 1 / 28 |
+
+The 150 m fade had no recorded app or CPU render overruns from Back
+through the end of the replay. It kept all 74 captured GPU samples
+in the first 250 ms after close within 8.33 ms. The two later GPU
+overruns occurred in the same cold run. The 8.50 ms sample fell
+within the long-presentation-gap analysis window and the 8.56 ms
+sample fell outside it. Both were bracketed by below-1700 MHz
+GPU core readings with 2800 MHz memory. Under the nominal-clock
+filter, the 150 m fade had zero overruns in 716 samples and GPU p95
+of 6.41 ms. The 300 m fade had zero in 1,383 samples and GPU p95
+of 6.61 ms.
+
+Both fades remained in the disposable release replay. The 150 m
+version is the better candidate for the immediate Settings return.
+The menu and offline race can reuse the same stage entity, so a
+preview-only implementation needs to restore racing ground coverage
+on that handoff and reapply the preview coverage on return.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
