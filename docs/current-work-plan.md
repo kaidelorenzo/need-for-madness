@@ -8038,12 +8038,12 @@ within budget. The original submission spike remains unclassified.
 Three longer HDR 4× replays held the returned menu for 12 seconds.
 Two raised MSAA and one kept the display mode. The CPU stayed within
 budget. All 50 GPU samples in the first 250 ms were timely. Six of
-2,906 post-close GPU samples exceeded 8.33 ms, peaking at 10.73 ms
+2,916 post-close GPU samples exceeded 8.33 ms, peaking at 10.73 ms
 at about 7.8 s. Five overruns were collected near low or changing
 clocks. The sixth reached 9.22 ms near 2052–2104 MHz core and
-2800 MHz memory, away from recorded presentation gaps of 40 ms or
-more. The clock readings surround asynchronous timestamp collection
-and cannot identify the GPU clock during the exact sampled frame.
+2800 MHz memory, shortly after a 33.33 ms presentation gap. The
+clock readings surround asynchronous timestamp collection and cannot
+identify the GPU clock during the exact sampled frame.
 
 The detailed GPU trace associated the measured pass spans with each
 overrun. On the 10.73 ms frame, the largest were the ground field at
@@ -8052,6 +8052,46 @@ ground patch layer at 0.61 ms. The 9.22 ms frame's largest named span
 was the 0.70 ms output pass, with ground and tonemapping near
 0.6 ms each. The named draws cover parts of the graph and leave the
 difference unresolved.
+
+All six long-replay overruns were collected within 100 ms of a
+presentation gap over 10 ms. In the six replays ending in HDR 4×,
+7 of 684 post-close GPU samples within that window exceeded 8.33 ms,
+compared with zero of 2,630 outside it. The association alone cannot
+establish whether rendering caused or followed a specific missed refresh.
+
+A second diagnostic build wrapped the entire main 3D render pass,
+including attachment clear, store, and resolve, with GPU timestamps.
+It also logged the individual pass spans on the same samples.
+Three further HDR 4× replays collected 2,854 post-close samples.
+The three overruns, 8.70–8.95 ms, occurred in the cold 2×-to-4×
+replay. Its sampled in-budget frames had a median 4.23 ms in the
+main pass, including 1.24 ms across named draws. The overruns
+spent 6.13–6.34 ms in the main pass with 1.72–1.75 ms in those
+draws. The main-pass time outside those draw spans rose from a
+2.99 ms median to 4.38–4.61 ms. These timestamps cover attachment
+operations and other time between writes. They cannot determine
+whether a clear, store, resolve, synchronization, or preemption
+accounts for the extra time.
+
+All three samples were within 100 ms of 16.67 ms present intervals.
+Two were collected near 800 MHz core readings and one near a
+core-clock change. All 2,444 samples outside the presentation gap
+window came in under the budget. The traces stayed in the
+disposable build.
+
+Two controls in the same diagnostic build returned to HDR 2×.
+They recorded zero GPU overruns in 2,174 samples, with a 7.90 ms
+peak. Their periodic pass samples had a 3.19 ms median main pass,
+including 1.45 ms of named draws and 1.73–1.74 ms outside them.
+Across the three HDR 4× runs, per-run medians for the interval
+outside named draws were 2.99–3.03 ms. The comparison points to a
+sample-count cost in that part of the pass. The exact cause of the
+transient spikes remains open.
+
+Across the nine full-quality returns, 10 of 6,168 GPU samples
+exceeded 8.33 ms and all ten were within the presentation-gap
+analysis window. The 5,074 samples outside the window met the
+GPU budget.
 
 ### Nimi's Stage 26 opening
 
