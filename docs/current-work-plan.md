@@ -7881,6 +7881,51 @@ The release measurements exercised the menu ground. The default
 Settings path still reached 13.51 ms of CPU render readiness during
 the direct edit. Display gaps also remained.
 
+#### Native acceptance of the default Settings cover
+
+Ten native Stage 26 release replays exercised the new default
+Settings path at 2880×1920, fixed 120 Hz FIFO and 100% scale on
+AC power. They verified the applied camera and saved preferences.
+A twelve-edit HDR and MSAA reversal kept the original camera
+settings through every edit, started no replacement request,
+and closed in 7.58 ms. Confirmed changes covered MSAA increases
+and decreases, HDR in either direction, and a combined HDR
+disable and MSAA increase.
+
+A separate native replay of the committed code used the optimized
+development profile. It raised MSAA to 4× with HDR enabled,
+launched Stage 26, verified full ground coverage at countdown,
+and returned to the menu with the same stage, restored fade
+and confirmed camera settings.
+
+| Cold 2× to 4× HDR replay | 256 MiB worker allocation | Cover Vulkan queue submit | Display gap while closing |
+| --- | ---: | ---: | ---: |
+| Native trace, first | 65.69 ms | 59.59 ms | 66.67 ms |
+| Native trace, repeat | 30.35 ms | 23.89 ms | 25.00 ms |
+| Wayland feedback only, first | — | — | 16.67 ms |
+| Wayland feedback only, repeat | — | — | 16.66 ms |
+
+Both traces created the 4× HDR color and depth images on the
+worker. The cover's slow queue submissions overlapped the
+allocations and finished within 0.1 ms of the allocation
+return. The two lightweight runs reproduced a late presentation
+during the same part of the transition. The normal render CPU
+counter excludes the direct spinner submission. A combined
+HDR and MSAA change also recorded a 9.43 ms queue submission
+during a 16.23 ms allocation. One HDR-off replay recorded
+12.30 ms of ordinary render readiness while warming the
+destination scene, dominated by 10.32 ms of graph submission.
+Its presentation intervals remained regular.
+
+Two fresh-cache pairs compared memory hints in the same older
+cover replay binary. The smaller-block setting reduced the
+largest allocation from 19.27–19.39 ms for 256 MiB to
+9.64–12.31 ms for 169.45 MiB. The slowest cover submit in each
+run dropped from 12.13–12.33 ms to 7.89–10.82 ms. All four
+comparisons still recorded a 16.67 ms presentation interval
+while closing. The smaller allocator blocks reduced the measured
+driver waits, and the cover still missed the 120 Hz cadence.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
