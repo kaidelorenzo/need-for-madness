@@ -12,6 +12,7 @@ pub(crate) use backdrop::BackdropMaterial;
 mod ground;
 mod lights;
 pub(super) use car_assets::CarRenderAssets;
+pub(crate) use ground::PreviewGround;
 use ground::scenery_ground;
 mod wheels;
 use wheels::{WheelVisual, wheel_rotation};

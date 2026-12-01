@@ -744,8 +744,8 @@ fn stage_texture_builds_deterministic_ground_bake() {
         },
         ..nfm_sim::race::Track::default()
     };
-    let first = scenery_ground(&track);
-    let second = scenery_ground(&track);
+    let first = scenery_ground(&track, false);
+    let second = scenery_ground(&track, false);
     assert_eq!(first.image.data, second.image.data);
     let data = first.image.data.as_ref().expect("ground texture bytes");
     assert!(

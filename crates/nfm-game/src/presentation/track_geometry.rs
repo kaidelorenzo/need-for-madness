@@ -7,8 +7,8 @@ use super::model_mesh::{
 };
 use super::road_material::{StageMaterial, layer_depth_bias};
 use super::{
-    FinishOverlay, OverviewScenery, checkpoint_art_material, glass_material, ground_material,
-    scenery_ground, stage_ground_shadow_color, track_material, world_position,
+    FinishOverlay, OverviewScenery, PreviewGround, checkpoint_art_material, glass_material,
+    ground_material, scenery_ground, stage_ground_shadow_color, track_material, world_position,
 };
 use bevy::prelude::*;
 use nfm_sim::race::Track;
@@ -339,15 +339,45 @@ fn spawn_ground(
     // The precomposed Java painter surface stays behind authored road layer zero.
     base.depth_bias = -12.0;
     base.alpha_mode = AlphaMode::Blend;
-    commands.spawn((
-        Mesh3d(meshes.add(ground.mesh)),
-        MeshMaterial3d(materials.add(StageMaterial {
-            base,
-            extension: super::road_material::RoadDepth { early: true },
-        })),
-        super::ground_relief::StageOrder::Ground(12),
-        bevy::light::NotShadowCaster,
-    ));
+    let race_mesh = meshes.add(ground.mesh);
+    let preview = ground.preview.map(|preview| {
+        // Only the transition band blends. The textured field stays in the opaque ground phase.
+        let fade = commands
+            .spawn((
+                Name::new("Preview ground fade"),
+                Mesh3d(meshes.add(preview.fade)),
+                MeshMaterial3d(materials.add(StageMaterial {
+                    base: base.clone(),
+                    extension: super::road_material::RoadDepth { early: false },
+                })),
+                Visibility::Inherited,
+                bevy::light::NotShadowCaster,
+            ))
+            .id();
+        (meshes.add(preview.field), fade)
+    });
+    let field_mesh = preview.as_ref().map_or(&race_mesh, |(mesh, _)| mesh);
+    let field = commands
+        .spawn((
+            Name::new("Ground field"),
+            Mesh3d(field_mesh.clone()),
+            MeshMaterial3d(materials.add(StageMaterial {
+                base,
+                extension: super::road_material::RoadDepth { early: true },
+            })),
+            super::ground_relief::StageOrder::Ground(12),
+            bevy::light::NotShadowCaster,
+        ))
+        .id();
+    if let Some((preview_mesh, fade)) = preview {
+        let stage = commands.target_entity();
+        commands.commands().entity(stage).insert(PreviewGround {
+            field,
+            fade,
+            preview_mesh,
+            race_mesh,
+        });
+    }
 }
 
 fn prepare_surfaces(
@@ -394,11 +424,11 @@ fn prepare_surfaces(
 
 impl TrackGeometry {
     pub fn prepare(track: &Track) -> Self {
-        Self::prepare_with_chunk_size(track, CHUNK_SIZE)
+        Self::prepare_stage(track, false)
     }
 
     pub fn prepare_preview(track: &Track) -> Self {
-        let mut geometry = Self::prepare_with_chunk_size(track, PREVIEW_CHUNK_SIZE);
+        let mut geometry = Self::prepare_stage(track, true);
         for mesh in geometry.batches.values_mut() {
             // All attributes participate in the comparison, so authored
             // normals and colors at hard edges keep their separate vertices.
@@ -412,7 +442,12 @@ impl TrackGeometry {
         clippy::too_many_lines,
         reason = "Stage assembly shares the source cache and relief builder through one object pass"
     )]
-    fn prepare_with_chunk_size(track: &Track, chunk_size: f32) -> Self {
+    fn prepare_stage(track: &Track, preview: bool) -> Self {
+        let chunk_size = if preview {
+            PREVIEW_CHUNK_SIZE
+        } else {
+            CHUNK_SIZE
+        };
         let mut mesh_data = Vec::new();
         let mut objects = Vec::with_capacity(track.objects.len());
         let mut add = |mesh| {
@@ -515,7 +550,7 @@ impl TrackGeometry {
             objects,
             batches,
             surface_materials: surface_materials.values,
-            ground: scenery_ground(track),
+            ground: scenery_ground(track, preview),
             relief: relief.finish(),
         }
     }

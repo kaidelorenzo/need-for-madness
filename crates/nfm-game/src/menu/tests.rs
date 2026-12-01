@@ -4777,6 +4777,49 @@ fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
 }
 
 #[test]
+fn retained_stage_switches_ground_coverage_for_the_race_and_menu() {
+    fn ground(world: &World, stage: Entity) -> (Handle<Mesh>, Visibility) {
+        let children = world.get::<Children>(stage).unwrap();
+        let child_named = |name| {
+            children
+                .iter()
+                .find(|&entity| {
+                    world
+                        .get::<Name>(entity)
+                        .is_some_and(|child| child.as_str() == name)
+                })
+                .unwrap()
+        };
+        let field = world.get::<Mesh3d>(child_named("Ground field")).unwrap();
+        let fade = world
+            .get::<Visibility>(child_named("Preview ground fade"))
+            .unwrap();
+        (field.0.clone(), *fade)
+    }
+
+    let mut app = app();
+    wait(&mut app, ready);
+    let stage = app.world().resource::<preview::Scene>().root;
+    let (preview, Visibility::Inherited) = ground(app.world(), stage) else {
+        panic!("the preview fade must be visible in the menu");
+    };
+    start_race(&mut app);
+    wait(&mut app, World::contains_resource::<RetainedStage>);
+    assert_eq!(app.world().resource::<RetainedStage>().root, stage);
+    let (race, Visibility::Hidden) = ground(app.world(), stage) else {
+        panic!("the fade must be hidden for the race");
+    };
+    let meshes = app.world().resource::<Assets<Mesh>>();
+    assert_eq!(meshes.get(&preview).unwrap().count_vertices(), 6);
+    assert_eq!(meshes.get(&race).unwrap().count_vertices(), 30);
+
+    return_to_menu(&mut app);
+    wait(&mut app, ready);
+    assert_eq!(app.world().resource::<preview::Scene>().root, stage);
+    assert_eq!(ground(app.world(), stage), (preview, Visibility::Inherited));
+}
+
+#[test]
 fn returning_to_a_reloaded_stage_rebuilds_the_preview() {
     use crate::content::StageAsset;
 

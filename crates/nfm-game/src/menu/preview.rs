@@ -273,6 +273,7 @@ pub(super) struct PreviewRender<'w, 's> {
     backdrop_materials: ResMut<'w, Assets<presentation::BackdropMaterial>>,
     car_assets: ResMut<'w, presentation::CarRenderAssets>,
     camera: Single<'w, 's, Entity, With<presentation::RaceCamera>>,
+    ground: Query<'w, 's, &'static presentation::PreviewGround>,
 }
 #[derive(SystemParam)]
 pub(super) struct LoadWork<'w> {
@@ -479,6 +480,7 @@ fn install(
         car_materials,
         car_assets,
         camera,
+        ground,
         ..
     } = render;
     let camera = **camera;
@@ -503,6 +505,9 @@ fn install(
         }
         StageGeometry::Retained(root) => {
             presentation::set_stage_sky(commands, track);
+            if let Ok(ground) = ground.get(root) {
+                ground.show_preview(commands);
+            }
             root
         }
         StageGeometry::New(geometry) => {
@@ -784,12 +789,16 @@ pub(super) fn handoff(
     scene: Option<Res<Scene>>,
     race: Res<crate::race::Race>,
     grid: Option<Res<presentation::GridHandoff>>,
+    ground: Query<&presentation::PreviewGround>,
 ) {
     if let Some(scene) = scene {
         if grid.is_none_or(|grid| grid.0 != race.definition.fingerprint()) {
             commands.entity(scene.root).despawn();
             commands.remove_resource::<presentation::GridHandoff>();
         } else {
+            if let Ok(ground) = ground.get(scene.root) {
+                ground.show_race(&mut commands);
+            }
             commands.insert_resource(RetainedStage {
                 root: scene.root,
                 asset: scene.stage_asset.clone(),

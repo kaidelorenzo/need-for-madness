@@ -91,3 +91,12 @@ cargo test -p nfm-game --bin nfm-game backdrop_shader_matches -- --ignored --noc
 
 Stage boundary metadata is part of content agreement. Content fingerprint v57 /
 protocol 104 require matching multiplayer builds.
+
+## Distant ground in the menu
+
+The preview keeps the textured field and fades the surrounding ground into the
+stage haze over 150 metres. The fade shares the field's ground texture and fog.
+An offline race can reuse the preview's stage. Both ground meshes are registered
+when the preview is built, so the handoff selects the full race mesh and hides
+the fade. Returning to that stage in the menu restores the smaller field and
+its fade.

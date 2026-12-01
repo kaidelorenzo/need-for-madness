@@ -16,14 +16,46 @@ const TARGET_TEXELS_PER_METRE: f64 = 2.0;
 const MAX_TEXTURE_EDGE: f64 = 2_048.0;
 // The largest possible newpolys radius is below 32 m.
 const PATCH_MARGIN_CM: i32 = 4_000;
+const PREVIEW_FADE_METRES: f32 = 150.0;
+const GROUND_Y: f32 = -0.05;
 
 pub(super) struct Ground {
     pub mesh: Mesh,
     pub image: Image,
+    pub preview: Option<PreviewMeshes>,
+}
+
+pub(super) struct PreviewMeshes {
+    pub field: Mesh,
+    pub fade: Mesh,
+}
+
+#[derive(Component)]
+pub(crate) struct PreviewGround {
+    pub(super) field: Entity,
+    pub(super) fade: Entity,
+    pub(super) preview_mesh: Handle<Mesh>,
+    pub(super) race_mesh: Handle<Mesh>,
+}
+
+impl PreviewGround {
+    pub(crate) fn show_preview(&self, commands: &mut Commands) {
+        commands
+            .entity(self.field)
+            .insert(Mesh3d(self.preview_mesh.clone()));
+        commands.entity(self.fade).insert(Visibility::Inherited);
+    }
+
+    pub(crate) fn show_race(&self, commands: &mut Commands) {
+        commands
+            .entity(self.field)
+            .insert(Mesh3d(self.race_mesh.clone()));
+        commands.entity(self.fade).insert(Visibility::Hidden);
+    }
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-pub(super) fn scenery_ground(track: &Track) -> Ground {
+pub(super) fn scenery_ground(track: &Track, preview: bool) -> Ground {
     let field = scenery::ground_polygons(track);
     let min = [
         field.origin[0] - PATCH_MARGIN_CM,
@@ -99,9 +131,20 @@ pub(super) fn scenery_ground(track: &Track) -> Ground {
     // Java drew these polygons without antialiasing. Nearest sampling retains
     // the crisp shape and avoids inventing blended colors at patch boundaries.
     image.sampler = ImageSampler::nearest();
+    let metres = |[x, z]: [i32; 2]| {
+        Vec2::new(
+            (f64::from(x) / CENTIMETRES_PER_METRE) as f32,
+            (f64::from(z) / CENTIMETRES_PER_METRE) as f32,
+        )
+    };
+    let (min, max) = (metres(min), metres(max));
     Ground {
-        mesh: ground_mesh(min, max),
+        mesh: ground_mesh(min, max, true),
         image,
+        preview: preview.then(|| PreviewMeshes {
+            field: ground_mesh(min, max, false),
+            fade: preview_fade(min, max),
+        }),
     }
 }
 
@@ -173,44 +216,23 @@ fn contains(polygon: &[[f64; 2]; 8], point: [f64; 2]) -> bool {
     inside
 }
 
-#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-fn ground_mesh(min: [i32; 2], max: [i32; 2]) -> Mesh {
-    let min = Vec2::new(min[0] as f32, min[1] as f32) / CENTIMETRES_PER_METRE as f32;
-    let max = Vec2::new(max[0] as f32, max[1] as f32) / CENTIMETRES_PER_METRE as f32;
-    let far_min = min - Vec2::splat(20_000.0);
-    let far_max = max + Vec2::splat(20_000.0);
+fn ground_mesh(min: Vec2, max: Vec2, include_distant_ground: bool) -> Mesh {
     let mut positions = Vec::new();
     let mut uvs = Vec::new();
-    // The textured field plus four base-color skirts form one mesh/draw call.
     quad(&mut positions, &mut uvs, min, max, [[0.0, 0.0], [1.0, 1.0]]);
-    quad(
-        &mut positions,
-        &mut uvs,
-        far_min,
-        Vec2::new(min.x, far_max.y),
-        [[0.0; 2]; 2],
-    );
-    quad(
-        &mut positions,
-        &mut uvs,
-        Vec2::new(max.x, far_min.y),
-        far_max,
-        [[0.0; 2]; 2],
-    );
-    quad(
-        &mut positions,
-        &mut uvs,
-        Vec2::new(min.x, far_min.y),
-        Vec2::new(max.x, min.y),
-        [[0.0; 2]; 2],
-    );
-    quad(
-        &mut positions,
-        &mut uvs,
-        Vec2::new(min.x, max.y),
-        Vec2::new(max.x, far_max.y),
-        [[0.0; 2]; 2],
-    );
+    if include_distant_ground {
+        // Keep the textured field and its four distant quads in one race draw.
+        let far_min = min - Vec2::splat(20_000.0);
+        let far_max = max + Vec2::splat(20_000.0);
+        for (start, end) in [
+            (far_min, Vec2::new(min.x, far_max.y)),
+            (Vec2::new(max.x, far_min.y), far_max),
+            (Vec2::new(min.x, far_min.y), Vec2::new(max.x, min.y)),
+            (Vec2::new(min.x, max.y), Vec2::new(max.x, far_max.y)),
+        ] {
+            quad(&mut positions, &mut uvs, start, end, [[0.0; 2]; 2]);
+        }
+    }
     Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
@@ -220,6 +242,43 @@ fn ground_mesh(min: [i32; 2], max: [i32; 2]) -> Mesh {
     .with_computed_normals()
 }
 
+fn preview_fade(min: Vec2, max: Vec2) -> Mesh {
+    let fade = Vec2::splat(PREVIEW_FADE_METRES);
+    let inner = corners(min, max);
+    let outer = corners(min - fade, max + fade);
+    let mut positions = Vec::with_capacity(24);
+    let mut colors = Vec::with_capacity(24);
+    for side in 0..4 {
+        let next = (side + 1) % 4;
+        positions.extend([
+            outer[side],
+            outer[next],
+            inner[next],
+            outer[side],
+            inner[next],
+            inner[side],
+        ]);
+        colors.extend([0.0, 0.0, 1.0, 0.0, 1.0, 1.0].map(|alpha| [1.0, 1.0, 1.0, alpha]));
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0_f32; 2]; colors.len()])
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+    .with_computed_normals()
+}
+
+fn corners(min: Vec2, max: Vec2) -> [[f32; 3]; 4] {
+    [
+        [min.x, GROUND_Y, min.y],
+        [min.x, GROUND_Y, max.y],
+        [max.x, GROUND_Y, max.y],
+        [max.x, GROUND_Y, min.y],
+    ]
+}
+
 fn quad(
     positions: &mut Vec<[f32; 3]>,
     uvs: &mut Vec<[f32; 2]>,
@@ -227,14 +286,8 @@ fn quad(
     max: Vec2,
     uv: [[f32; 2]; 2],
 ) {
-    positions.extend([
-        [min.x, -0.05, min.y],
-        [min.x, -0.05, max.y],
-        [max.x, -0.05, max.y],
-        [min.x, -0.05, min.y],
-        [max.x, -0.05, max.y],
-        [max.x, -0.05, min.y],
-    ]);
+    let [a, b, c, d] = corners(min, max);
+    positions.extend([a, b, c, a, c, d]);
     uvs.extend([
         uv[0],
         [uv[0][0], uv[1][1]],
@@ -251,9 +304,14 @@ mod tests {
 
     #[test]
     fn java_ground_bake_is_deterministic_and_single_layer() {
-        let first = scenery_ground(&Track::default());
-        let second = scenery_ground(&Track::default());
+        let first = scenery_ground(&Track::default(), false);
+        let second = scenery_ground(&Track::default(), true);
         assert_eq!(first.mesh.count_vertices(), 30);
+        assert_eq!(second.mesh.count_vertices(), 30);
+        assert!(first.preview.is_none());
+        let preview = second.preview.unwrap();
+        assert_eq!(preview.field.count_vertices(), 6);
+        assert_eq!(preview.fade.count_vertices(), 24);
         assert_eq!(first.image.data, second.image.data);
     }
 
