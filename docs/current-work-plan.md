@@ -7926,6 +7926,52 @@ comparisons still recorded a 16.67 ms presentation interval
 while closing. The smaller allocator blocks reduced the measured
 driver waits, and the cover still missed the 120 Hz cadence.
 
+#### Reserving the alternate HDR MSAA attachments
+
+A disposable variant reserved the inactive color and depth attachments
+before the first presentation and retained both sample counts in the
+scene's texture caches. The active view drew with its selected sample
+count and reused the same two single-sample color targets. The probe
+covered fixed-size HDR swaps between 2× and 4×. A different format,
+unsupported sample count, or size change invalidated the reservation.
+
+Six matched cold-cache pairs at native 2880×1920, HDR, fixed 120 Hz
+FIFO and 100% scale changed 2× to 4×. Four pairs traced Vulkan and
+two used presentation feedback without Vulkan tracing.
+
+| Cold release arm | Median first presentation | First presentation range | Full-size image creations on Back, per traced run | Display gaps over 10 ms while closing |
+| --- | ---: | ---: | ---: | ---: |
+| On demand | 524.5 ms | 522.3–567.2 ms | 4 | 0 / 179 |
+| Reserved | 521.3 ms | 494.8–544.8 ms | 0 | 0 / 164 |
+
+The on-demand path created the multisampled HDR color and depth
+images and two single-sample HDR color images when Back was pressed.
+Its worker allocated a 256 MiB Vulkan block in 10.27–11.64 ms.
+The reserved path moved that block before first present and issued
+no Vulkan memory allocations of 16 MiB or larger during close.
+The slowest Vulkan queue submit during any traced close was
+5.14 ms on demand and 0.22 ms with the reservation. The earlier
+23.89–59.59 ms submission stalls did not recur in these controls,
+so this comparison establishes removal of the allocation and its
+overlap with submission. Both release arms met the presentation
+cadence during the sampled closes.
+
+In the two pairs with per-process DRM residency samples, the
+reservation raised median graphics-memory residency before Settings
+from 629.4–630.0 MiB to 885.4–885.6 MiB. The extra 255–256 MiB
+was in shared GPU memory on this machine. After applying 4×, both
+arms were at about 886 MiB in the sampled interval. The startup
+timings varied across pairs without a consistent first-present cost.
+
+One native optimized-development replay exercised 2× to 4× to 2×
+to 4× in the same process. All three switches reused the cached
+attachments and created no full-size images or large Vulkan
+allocations. The second and third closes took about 59–61 ms
+and each presented seven consecutive refreshes on time. The first
+close had a 66.67 ms display interval that coincided with 65.03 ms
+of surface preparation. Its longest Vulkan queue submission was
+0.25 ms. This reservation remained in the replay build.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
