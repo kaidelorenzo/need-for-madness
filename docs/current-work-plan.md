@@ -7725,6 +7725,64 @@ A genuine change to 4× still needs an allocation strategy
 that keeps submitted frames on time. The deferral remained
 a scratch experiment.
 
+#### On-demand MSAA handoff under the Settings cover
+
+Native Stage 26 release replays compared a confirmed 2×-to-4×
+MSAA change at 2880×1920, fixed 120 Hz FIFO, 100% scale, and HDR.
+Every arm deferred MSAA edits until Back. The smaller-block arm
+changed only wgpu's memory hint to `MemoryUsage`. The cover arm
+used the existing Linux Settings cover and procedural spinner,
+retired the old scene targets after a cover presentation, and
+prepared the required color and depth targets on demand in a worker.
+The cover waited for the new pipelines and an offscreen scene
+draw before closing.
+
+| Cold-cache arm | Runs | CPU render overruns from Back through 250 ms after close | Worst CPU render readiness | Back to close |
+| --- | ---: | ---: | ---: | ---: |
+| Direct with default allocator | 4 | 4 / 107 | 19.82 ms | 8–9 ms |
+| Direct with smaller blocks | 3 | 3 / 80 | 13.74 ms | 8–9 ms |
+| Cover with default allocator | 5 | 0 / 271 | 4.39 ms | 236–262 ms |
+| Cover with smaller blocks | 2 | 0 / 101 | 5.01 ms | 253–262 ms |
+
+CPU readiness excludes surface acquisition. The normal graph's
+timer omits the spinner's direct draw. Wayland presentation feedback
+covered that interval. All 207 presentation intervals ending
+between Back and close across the seven cold 2×-to-4× cover runs
+stayed at the 120 Hz cadence. The two traced default-allocator
+cover runs allocated a 256 MiB block in 10.63–10.80 ms on the
+worker. Their new 4× HDR color and depth images each appeared once,
+on that worker. There was no duplicate full-size attachment
+creation during the camera handoff. The default-allocator traces
+queued 21 destination pipelines and spent roughly 200 ms waiting
+for the cold pipeline variants after the new targets were installed.
+Three warm-cache cover runs closed in 75–77 ms.
+
+With the stock render path, smaller blocks split the large
+allocation into a 169.45 MiB HDR color allocation and an 84.75 MiB
+depth allocation in the traced runs. A separate twelve-edit live
+MSAA stress run with that allocator still overran four times, once
+at each 2×-to-4× edit. The cover's twelve-edit HDR and MSAA reversal
+run applied no camera quality changes and created no full-size
+attachments. A confirmed 4×-to-2× cold cover run closed in 269 ms
+with 32 presentation intervals at the 120 Hz cadence while closing.
+All settings cases verified the resulting camera and persisted
+preference.
+
+The normal HDR and 4× menu still recorded 16.67 ms display gaps
+after the cover closed. GPU timestamps in a cold and a warm cover
+replay measured 11 regular menu frames over 8.33 ms, peaking at
+8.79 ms. A direct control also had two GPU overruns. The measured
+4× preview GPU work therefore contributes to the remaining frame
+budget problem. The largest named pass in the warm peak was the
+ground field at 2.16 ms. A separate 66.67 ms display gap in a
+smaller-block cover run coincided with a 62.93 ms surface wait and
+4.25 ms of CPU render readiness.
+
+These changes stayed in the disposable release replay. The cover
+can keep presenting while the worker allocates the new targets.
+The full-quality preview still needs more GPU headroom after the
+handoff.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
