@@ -7996,6 +7996,63 @@ camera and saved preference. A separate release replay enabled
 countdown, and returned to the same stage preview. The isolated game
 suite passed 354 tests.
 
+#### Following up on the HDR-off and Stage 26 timing outliers
+
+Six native Stage 26 release replays used the default Linux reserve at
+2880×1920, fixed 120 Hz FIFO, 100% scale, and AC power. Three disabled
+HDR at 4× MSAA, two raised MSAA from 2× to 4× in HDR, and one closed
+Settings after reversing all edits. Every replay verified the final
+camera and preference.
+
+The original HDR-off outlier was the covered frame that marked
+the SDR scene ready. The readiness estimate was 12.30 ms, including
+10.32 ms in the render graph submission span and a separate 5.70 ms
+surface wait. The presentation cadence held. That trace recorded
+Wayland feedback and could not identify the specific work or wait
+inside submission. The three additional HDR-off replays completed
+that handoff in 309–395 ms. Their 758 CPU render samples from Back
+through the end of the menu dwell all met the 8.33 ms budget, peaking
+at 5.45 ms. The longest Vulkan queue submit after Back in the two
+traced HDR-off replays was 0.49 ms.
+
+The GPU exceeded the refresh interval three times on the HDR 4×
+preview before Settings opened, at 8.57–8.90 ms. One more sample
+reached 10.17 ms about 266 ms after Back in the unchanged-mode
+replay, next to a 66.67 ms presentation gap with a 66.71 ms surface
+wait and 3.03 ms of CPU render readiness. All three overruns with
+nearby clock readings were bracketed by 800 MHz core and 2800 MHz
+memory at sample collection. The three replays ending in HDR 4×
+had one overrun in 398 post-close GPU samples. Their 177 samples
+bracketed by at least 1700 MHz core and 2800 MHz memory peaked
+at 7.05 ms.
+
+Eight more HDR-off replays disabled GPU queries. Seven recorded longer
+app and render thread waits, including three that also traced Vulkan.
+The outlier still did not recur. Across all eleven HDR-off replays,
+none of 2,783 render readiness samples from Back through the menu
+dwell exceeded 8.33 ms. All eleven maintained the presentation cadence
+until Settings closed. Two cold Vulkan traces showed a brief
+16.67 ms cadence after close while CPU render readiness remained
+within budget. The original submission spike remains unclassified.
+
+Three longer HDR 4× replays held the returned menu for 12 seconds.
+Two raised MSAA and one kept the display mode. The CPU stayed within
+budget. All 50 GPU samples in the first 250 ms were timely. Six of
+2,906 post-close GPU samples exceeded 8.33 ms, peaking at 10.73 ms
+at about 7.8 s. Five overruns were collected near low or changing
+clocks. The sixth reached 9.22 ms near 2052–2104 MHz core and
+2800 MHz memory, away from recorded presentation gaps of 40 ms or
+more. The clock readings surround asynchronous timestamp collection
+and cannot identify the GPU clock during the exact sampled frame.
+
+The detailed GPU trace associated the measured pass spans with each
+overrun. On the 10.73 ms frame, the largest were the ground field at
+1.31 ms, tonemapping at 0.85 ms, output at 0.72 ms, and the first
+ground patch layer at 0.61 ms. The 9.22 ms frame's largest named span
+was the 0.70 ms output pass, with ground and tonemapping near
+0.6 ms each. The named draws cover parts of the graph and leave the
+difference unresolved.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
