@@ -74,6 +74,37 @@ the responsible preparation system. The two focused rechecks recorded
 one and five driving GPU samples above budget, peaking at 9.14 ms.
 The ground field pass accounted for 3.20 ms of the peak GPU sample.
 
+### Stage 24 timing follow-up
+
+Four further native release replays used AC power and the same
+presentation settings, with three shared-cache runs and one fresh-cache
+run. One produced an 8.54 ms menu frame 128 ms after readiness. Graph
+submission accounted for 6.86 ms and preparation for 1.68 ms. The
+previous two menu spikes were in preparation, so timing alone does not
+identify a single startup operation behind these events.
+
+Four longer replays with added render-phase markers stayed within
+budget from menu readiness through first Settings open. Eight
+startup-only replays per build also met budget in that window.
+The instrumented run set peaked at 4.41 ms over 710 samples, and the
+stock run set peaked at 5.06 ms over 686 samples. These captures
+leave the source of the intermittent menu spikes open.
+
+One of 4,549 driving GPU samples exceeded 8.33 ms. That sample took
+9.33 ms and was collected about 14 ms after a 74.58 ms surface wait.
+Both nearby GPU clock readings were 800 MHz core with 2,800 MHz
+memory. The terrain field took 3.55 ms on the slow sample. All
+4,435 driving samples with at least one adjacent core reading above
+1,100 MHz stayed within budget, with a 7.34 ms peak. The clock
+readings bracket GPU sample collection, which is asynchronous.
+In the earlier focused rechecks, all six slow driving GPU samples
+were collected 11–53 ms after surface waits of 56.74–58.30 ms.
+Four additional replays with render-phase markers produced five slow
+driving GPU samples, all in one run. They arrived 25–82 ms after a
+71.66 ms surface wait while sampled core frequency climbed from 800 to
+1,117 MHz. Taken together, the three batches associate all twelve
+recorded driving overruns with recovery after a long surface wait.
+
 # Current playtest follow-up
 
 - [x] Investigate AI slowing at the start of 4 Dimensional Vertigo; retain a newly verified approach when another policy changes its first input.
