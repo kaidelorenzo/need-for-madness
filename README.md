@@ -650,6 +650,9 @@ python3 tools/laptop_performance.py --output target/laptop-check \
   --baseline target/laptop-baseline/report.json
 ```
 
+The [recorded laptop baseline](docs/measurements/laptop-120hz-baseline.json)
+can also be passed to `--baseline`.
+
 The two commands reuse a shader cache in the output parent directory.
 Use `--cold` for separate cold-cache comparisons and `--stage 26` for a
 focused replay. The report includes CPU work, render readiness, surface

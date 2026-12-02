@@ -1,3 +1,79 @@
+# Laptop performance and driving follow-up
+
+- [x] Stabilize the chase camera at a crawl and through stops.
+- [x] Suppress driving particles from stationary cars while preserving impacts,
+  hard landings, repairs, and wreck effects.
+- [x] Build and record a repeatable release performance suite for this laptop.
+- [x] Remove the experimental Mailbox paths and test whether the Vulkan
+  startup warmup can be removed.
+- [x] Carry durable game performance practices into the shared guidance.
+- [x] Reduce offline pause CPU and GPU use while keeping controls responsive.
+- [x] Have AI aim for the power cap, including the benefit of stronger stunts.
+- [x] Investigate wide AI turns and departures from the main racing line.
+- [x] Use VSync with the display's adaptive refresh policy.
+- [x] Audit preparation for frame-count-based work quotas. The live Settings
+  and scene preparation paths use workers and wait for finished results.
+  The HDR cover defers sized uploads until it can resume ordinary scene
+  rendering.
+
+The chase camera holds its last travel heading below 0.6 m/s and blends
+back into motion tracking through 1.6 m/s. Driving effects use chassis
+displacement between simulation snapshots. The regression cases vary
+the motion heading during a crawl and inject spinning-wheel skid signals
+into a stationary chassis.
+
+AI recharge aims for the 98-point cap and prefers safely feasible
+cap-reaching stunts with longer power protection when the active profile
+considers the reserve. High-speed cars outside the racing corridor now
+aim their initial merge using lateral error. Corners and checkpoints
+still bound the target. In 60-second, six-bot simulations with the same
+seed, p90 lateral deviation dropped from 15.6 to 11.2 m on Stage 17 and
+29.9 to 19.9 m on Stage 26. Stage 17 collected 40 checkpoints instead
+of 36, with higher aggregate damage. Stage 26 collected 19 in both
+runs with lower aggregate damage. A wider, gradual rejoin threshold
+raised Stage 17 damage further, so the narrower correction was kept.
+These runs measured racing objectives during grounded motion. The
+stunt-ranking change did not alter their sampled outcomes in isolation.
+
+In a paired release Stage 26 run at native 120 Hz, the offline pause
+submitted 93 frames in three seconds, down from 349. Sampled main-thread
+work fell from 222 to 118 ms per second and GPU work from 593 to 264 ms per
+second. Both runs resumed driving and returned to the menu. Online races
+and active Settings retain continuous updates.
+
+The pause action now wakes the event loop immediately. In the release
+baseline, the update following Resume began within 1.8–3.0 ms and the
+menu was ready 33.5–33.7 ms after choosing Main Menu. The prior Stage 26
+release runs took about 31 ms and 75 ms respectively. GPU measurements
+near Resume still include a few slow samples. The first render sample
+reported after Resume includes a frame that began during the idle pause.
+
+Two cold Stage 26 pairs compared the existing Vulkan command-pool warmup
+with an otherwise identical release binary that skipped it. Peak menu
+readiness was 3.32–4.67 ms with warmup and 7.70–8.36 ms without it. The
+MSAA and race-launch windows met 8.33 ms in all four runs. Startup menu
+readiness arrived 19–111 ms earlier without warmup. The startup reserve
+stays in place for the live flow. FIFO replaces the two experimental
+Mailbox overrides and uses the desktop's refresh policy.
+
+The [laptop release baseline](measurements/laptop-120hz-baseline.json)
+covers Stages 8, 24, and 26 with the Radeon 780M, Mesa 26.2.7, AC power,
+2880×1920 at 100% scale and fixed 120 Hz. It runs menu browsing, both MSAA
+and HDR changes, race launch, driving, idle pause, resume, and return.
+Outside the pause and its immediate transitions, all 7,094 main-thread
+and render-readiness samples and all 6,734 GPU samples met 8.33 ms. The
+largest app, render-readiness and GPU samples were 5.79, 5.51 and
+8.13 ms. Surface waits are tracked separately from game work.
+
+The repeat recorded no main-thread or GPU overruns in those phases. It
+flagged a 9.39 ms Stage 24 menu render frame. One of two focused rechecks
+produced a 10.03 ms menu frame. Both arrived 155–159 ms after menu
+readiness with no pending pipelines. Render preparation, excluding
+surface acquisition, took 8.41 and 9.29 ms. The capture did not isolate
+the responsible preparation system. The two focused rechecks recorded
+one and five driving GPU samples above budget, peaking at 9.14 ms.
+The ground field pass accounted for 3.20 ms of the peak GPU sample.
+
 # Current playtest follow-up
 
 - [x] Investigate AI slowing at the start of 4 Dimensional Vertigo; retain a newly verified approach when another policy changes its first input.
