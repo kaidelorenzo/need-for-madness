@@ -30,6 +30,11 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         config.race.tick_hz = settings.tick_hz;
         config.race.ai_planning_interval_ticks = settings.ai_planning_interval_ticks;
     }
+    #[cfg(feature = "performance-replay")]
+    if let Some(stage) = args.performance_replay {
+        config.race.stage = stage.to_string();
+        fastrand::seed(2);
+    }
     let show_menu = no_config || config.client.connect.is_some();
     let nfm_config::GameConfig {
         launch,
@@ -57,7 +62,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
             title: "Need for Madness".into(),
             resolution: (display.width, display.height).into(),
             mode: display::window_mode(display.fullscreen, bevy::window::MonitorSelection::Primary),
-            present_mode: display::present_mode(display.fullscreen),
+            present_mode: bevy::window::PresentMode::Fifo,
             // Keep Bevy/wgpu's default frame latency of two so CPU and GPU
             // work can overlap. A limit of one can serialize them.
             ..default()
@@ -91,6 +96,10 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     app.add_plugins(menu::MenuPlugin {
         initially_open: show_menu,
     });
+    #[cfg(feature = "performance-replay")]
+    if args.performance_replay.is_some() {
+        menu::performance_replay::install(&mut app);
+    }
     Ok(app.run())
 }
 

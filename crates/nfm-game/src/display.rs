@@ -7,28 +7,15 @@ use bevy::{
     camera::visibility::RenderLayers,
     prelude::*,
     window::{
-        Monitor, MonitorSelection, OnMonitor, PresentMode, PrimaryWindow, VideoMode,
-        VideoModeSelection, WindowBackendScaleFactorChanged, WindowMode, WindowResized,
-        WindowScaleFactorChanged,
+        Monitor, MonitorSelection, OnMonitor, PrimaryWindow, VideoMode, VideoModeSelection,
+        WindowBackendScaleFactorChanged, WindowMode, WindowResized, WindowScaleFactorChanged,
     },
+    winit::{UpdateMode, WinitSettings},
 };
+use std::time::Duration;
 const MIN_WIDTH: f32 = 960.0;
 const MIN_HEIGHT: f32 = 540.0;
 pub(crate) const STATUS_HUD_CLEARANCE: f32 = 96.0;
-
-pub(super) fn present_mode(fullscreen: bool) -> PresentMode {
-    let flag = if fullscreen {
-        "NFM_EXPERIMENT_FULLSCREEN_MAILBOX"
-    } else {
-        "NFM_EXPERIMENT_WINDOWED_MAILBOX"
-    };
-    if cfg!(target_os = "linux") && std::env::var_os(flag).is_some() {
-        // Bevy falls back to FIFO if the surface lacks Mailbox support.
-        PresentMode::Mailbox
-    } else {
-        PresentMode::Fifo
-    }
-}
 
 pub(super) fn window_mode(fullscreen: bool, monitor: MonitorSelection) -> WindowMode {
     if fullscreen {
@@ -60,7 +47,7 @@ impl Plugin for DisplayPlugin {
             )
             .add_systems(
                 PostUpdate,
-                (adapt, performance::visibility)
+                (adapt, performance::visibility, pause_update_mode)
                     .before(bevy::camera::CameraUpdateSystems)
                     .before(bevy::ui::UiSystems::Prepare),
             )
@@ -68,6 +55,31 @@ impl Plugin for DisplayPlugin {
                 PostUpdate,
                 log_resize.after(bevy::camera::CameraUpdateSystems),
             );
+    }
+}
+
+fn pause_update_mode(
+    settings: Option<ResMut<WinitSettings>>,
+    ui: Res<crate::race::RaceUi>,
+    race: Option<Res<crate::race::Race>>,
+    panel: Res<crate::menu::settings::Panel>,
+    next: Res<NextState<crate::race::RacePhase>>,
+) {
+    let Some(mut settings) = settings else { return };
+    let defaults = WinitSettings::game();
+    let leaving_race = matches!(*next, NextState::Pending(crate::race::RacePhase::Menu));
+    let (focused, unfocused) =
+        if !leaving_race && !panel.open && race.as_ref().is_some_and(|race| ui.pauses(race)) {
+            // Window events wake the pause menu immediately. Keep polling
+            // controllers, which do not necessarily wake the window loop.
+            let idle = UpdateMode::reactive_low_power(Duration::from_millis(33));
+            (idle, idle)
+        } else {
+            (defaults.focused_mode, defaults.unfocused_mode)
+        };
+    if settings.focused_mode != focused || settings.unfocused_mode != unfocused {
+        settings.focused_mode = focused;
+        settings.unfocused_mode = unfocused;
     }
 }
 #[derive(Component)]
@@ -238,7 +250,6 @@ fn apply_fullscreen(
             continue;
         }
         window.mode = window_mode(preferences.display.fullscreen, MonitorSelection::Current);
-        window.present_mode = present_mode(preferences.display.fullscreen);
         debug!(
             mode = ?window.mode,
             physical_size = ?window.physical_size(),

@@ -421,16 +421,17 @@ fn entry_label(commands: &mut Commands, root: Entity, context: &Context) {
     ));
 }
 
-fn dispatch(
+pub(super) fn dispatch(
     mut presses: MessageReader<Press>,
     controls: Query<&Control>,
     menu: (Option<Res<Page>>, Res<Campaigns>, Res<crate::race::RaceUi>),
     mut network: Option<ResMut<NetworkMenu>>,
     mut actions: MessageWriter<Action>,
     mut panel: ResMut<settings::Panel>,
-    (mut changes, mut pause): (
+    (mut changes, mut pause, event_loop): (
         MessageWriter<settings::Change>,
         MessageWriter<crate::race::PauseAction>,
+        Option<Res<bevy::winit::EventLoopProxyWrapper>>,
     ),
 ) {
     if panel.closing {
@@ -471,11 +472,17 @@ fn dispatch(
             Intent::CloseSettings => {
                 changes.write(settings::Change::Back);
             }
-            Intent::Pause(choice) => {
-                pause.write(crate::race::PauseAction::Choose(choice));
-            }
-            Intent::PauseBack => {
-                pause.write(crate::race::PauseAction::Back);
+            intent @ (Intent::Pause(_) | Intent::PauseBack) => {
+                let action = match intent {
+                    Intent::Pause(choice) => crate::race::PauseAction::Choose(choice),
+                    _ => crate::race::PauseAction::Back,
+                };
+                pause.write(action);
+                // Race controls consume this at the next PreUpdate. Wake the
+                // paused event loop so that update need not wait for its timer.
+                if let Some(event_loop) = &event_loop {
+                    let _ = event_loop.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                }
             }
             Intent::Entry => {
                 if menu.0.as_deref() != Some(&Page::Paint) {

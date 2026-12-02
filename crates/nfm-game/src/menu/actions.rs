@@ -105,8 +105,12 @@ impl Control<'_> {
             .ok_or("missing menu defaults")?;
         // Choose entropy once at Start, before seed-dependent campaign lineups
         // and content agreement. Preview, loading and peers reuse this value.
+        #[cfg(feature = "performance-replay")]
+        let seed = super::performance_replay::seed().unwrap_or_else(|| fastrand::u64(..));
+        #[cfg(not(feature = "performance-replay"))]
+        let seed = fastrand::u64(..);
         Ok(nfm_content::RaceOptions {
-            seed: fastrand::u64(..),
+            seed,
             ..defaults.clone()
         })
     }

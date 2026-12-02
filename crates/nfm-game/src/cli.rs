@@ -8,6 +8,10 @@ pub(super) struct Arguments {
     /// Optional race configuration file; omit for the menu. Content paths are relative to it.
     #[arg(value_name = "CONFIG")]
     pub(super) config: Option<std::path::PathBuf>,
+    /// Run the standalone offline performance replay for a built-in stage.
+    #[cfg(feature = "performance-replay")]
+    #[arg(long, value_name = "STAGE", conflicts_with = "config", value_parser = clap::value_parser!(u8).range(1..=27))]
+    pub(super) performance_replay: Option<u8>,
 }
 
 #[cfg(test)]

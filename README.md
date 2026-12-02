@@ -566,14 +566,10 @@ unnecessary text layout and visibility updates.
 A persistent bottom-right counter shows smoothed render FPS and frame time in
 milliseconds, refreshed ten times per second in the menu and during races.
 The soundtrack and audio status appear directly above it.
-Rendering defaults to FIFO presentation with Bevy/wgpu's maximum frame latency
+Rendering uses FIFO VSync with Bevy/wgpu's maximum frame latency
 of two, allowing CPU and GPU work to overlap. Physics retains its
 independently configured tick rate. FreeSync/variable refresh depends on monitor,
 driver, and desktop support and settings.
-On Linux, set `NFM_EXPERIMENT_WINDOWED_MAILBOX=1` at launch to try tear-free
-Mailbox presentation in windowed mode or `NFM_EXPERIMENT_FULLSCREEN_MAILBOX=1`
-to try it in fullscreen. Bevy falls back to FIFO on surfaces without
-Mailbox support.
 Settings shows HDR and MSAA selections immediately and applies the final
 choices on Back. Returning both selections to their original values closes
 Settings without rebuilding the scene targets. On Linux, a loading cover
@@ -640,6 +636,30 @@ Either target can also run on its own.
 RUST_LOG=warn,nfm_game::display::performance::cpu=debug,nfm_game::display::performance::gpu=debug \
   cargo run --release -p nfm-game
 ```
+
+The laptop regression replay targets a Radeon 780M at 2880×1920, fixed
+120 Hz, and 100% display scale on AC power. It uses isolated preferences
+and exercises live MSAA and HDR changes, race launch, driving, pause,
+resume, and return to the menu. Keep the game focused and run one replay
+at a time.
+
+```sh
+cargo build --locked --release -p nfm-game --features performance-replay
+python3 tools/laptop_performance.py --output target/laptop-baseline
+python3 tools/laptop_performance.py --output target/laptop-check \
+  --baseline target/laptop-baseline/report.json
+```
+
+The two commands reuse a shader cache in the output parent directory.
+Use `--cold` for separate cold-cache comparisons and `--stage 26` for a
+focused replay. The report includes CPU work, render readiness, surface
+waits, GPU time, and idle pause work. GPU samples are associated with
+phases by collection time. The 120 Hz timing budget is 8.33 ms. A short
+phase may have too few samples for p99.9 to differ from its peak.
+The comparison flags p99.9 increases over budget, as well as increases in
+paused update rate, main-thread work, or the pause action timings.
+Paused GPU time remains in the report for inspection because it varies
+with GPU clock speed.
 
 Search for `slow app frame` and `slow render frame`. The frame ID connects
 each main-world sample to its extracted render frame. Main and render

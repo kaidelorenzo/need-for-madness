@@ -135,8 +135,9 @@ fn select(
             })
         })
         && cameras.iter().any(|camera| camera.order == cover::ORDER);
-    // Bevy queues sized assets for retry and restores the configured budget
-    // on the next extraction. Asset ingestion still processes removals.
+    // Hold sized asset uploads while the worker allocates render targets.
+    // Normal uploads resume on the next scene frame. Bevy continues
+    // processing asset removals during the cover.
     if spinner.active {
         budget.max_bytes = Some(0);
     }

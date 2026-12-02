@@ -88,6 +88,9 @@ fn report(
         samples.monitor_millihertz = monitor_millihertz;
         samples.report_at = now + 2.0;
     }
+    #[cfg(feature = "performance-replay")]
+    trace!(target: "nfm_perf", gpu_ms = frame.value,
+        sample_age_ms = frame.time.elapsed().as_secs_f64() * 1000.0, "GPU sample");
     if frame.value > samples.peak_ms {
         samples.peak_ms = frame.value;
         let mut passes = diagnostics

@@ -17,6 +17,8 @@ mod opponents;
 mod paint;
 mod text_entry;
 pub(crate) use network::{PreparedLobby, Session as LobbySession};
+#[cfg(feature = "performance-replay")]
+pub(crate) mod performance_replay;
 mod preview;
 pub(crate) use preview::RetainedStage;
 mod preview_boot;

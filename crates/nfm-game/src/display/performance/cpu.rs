@@ -249,6 +249,9 @@ fn begin_main(
         let frame_ms = (now - previous).as_secs_f64() * 1000.0;
         timings.record(Phase::FrameInterval, frame_ms);
         let main_ms = timings.latest(Phase::Main);
+        #[cfg(feature = "performance-replay")]
+        trace!(target: "nfm_perf", main_ms, interval_ms = frame_ms,
+            focused = context.focused, "app sample");
         if main_ms > context.refresh_ms || (context.focused && frame_ms > context.refresh_ms * 1.5)
         {
             debug!(
@@ -326,6 +329,9 @@ fn end_render(
         let graph_submit_ms = timings.latest(Phase::GraphSubmit);
         let after_graph_ms = timings.latest(Phase::AfterGraph);
         let readiness_ms = render_work_ms + graph_submit_ms;
+        #[cfg(feature = "performance-replay")]
+        trace!(target: "nfm_perf", readiness_ms, surface_ms, graph_submit_ms,
+            focused = context.focused, "render sample");
         if [readiness_ms, surface_ms, after_graph_ms]
             .into_iter()
             .any(|ms| ms > context.refresh_ms)
