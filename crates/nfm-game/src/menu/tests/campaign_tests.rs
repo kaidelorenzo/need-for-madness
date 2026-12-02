@@ -18,7 +18,7 @@ fn campaign_race_at(
     for completed in 0..unlocked {
         assert!(campaigns.progress.win(edition, completed));
     }
-    campaigns.save();
+    nfm_content::user_data::save_progress(path, &campaigns.progress).unwrap();
     app.insert_resource(campaigns);
     app.world_mut()
         .resource_mut::<network::NetworkMenu>()
@@ -94,12 +94,12 @@ fn campaign_results_continue_at_the_next_stages_car_picker() {
         assert_eq!(app.world().resource::<LocalPlayer>().0, player);
         assert_eq!(app.world().resource::<Selection>().car, 1);
         assert_eq!(app.world().resource::<Selection>().paint, player.paint);
-        assert_eq!(
+        wait(&mut app, |_| {
             nfm_content::user_data::load_progress(&path)
                 .unwrap()
-                .completed(edition),
-            index + 1
-        );
+                .completed(edition)
+                == index + 1
+        });
         assert!(!app.world().contains_resource::<ContinueSingleplayer>());
         wait(&mut app, ready);
         start_race(&mut app);

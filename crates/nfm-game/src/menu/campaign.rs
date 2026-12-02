@@ -1,4 +1,6 @@
 //! Local campaign progress; freeplay uses the same race presets without awards.
+mod storage;
+
 use super::{Selection, network::Choice};
 use crate::race::Race;
 use bevy::prelude::*;
@@ -17,6 +19,7 @@ pub(super) struct Campaigns {
     pub preset: Option<Edition>,
     path: Option<std::path::PathBuf>,
     writable: bool,
+    dirty: bool,
     // Session-only return locations; disk progress supplies the first selection.
     resume: BTreeMap<String, usize>,
 }
@@ -36,6 +39,7 @@ impl Default for Campaigns {
             progress,
             error,
             writable,
+            dirty: false,
             resume: BTreeMap::new(),
             reset: None,
             custom: Vec::new(),
@@ -106,6 +110,7 @@ impl Campaigns {
             preset: None,
             path: None,
             writable: false,
+            dirty: false,
             resume: BTreeMap::new(),
         }
     }
@@ -216,6 +221,7 @@ impl Campaigns {
             custom: Vec::new(),
             preset: None,
             writable: true,
+            dirty: false,
             resume: BTreeMap::new(),
         }
     }
@@ -289,16 +295,14 @@ impl Campaigns {
         };
         Ok(options)
     }
-    pub fn save(&mut self) {
-        if !self.writable {
-            return;
+    fn queue_save(&mut self) {
+        if self.writable {
+            if self.path.is_some() {
+                self.dirty = true;
+            } else {
+                self.error = Some("No save directory available".into());
+            }
         }
-        self.error = match &self.path {
-            Some(path) => user_data::save_progress(path, &self.progress)
-                .err()
-                .map(|e| e.to_string()),
-            None => Some("No save directory available".into()),
-        };
     }
     pub fn reset_confirmed(&mut self) {
         if let Some(choice) = self.reset.take() {
@@ -307,7 +311,7 @@ impl Campaigns {
                 self.resume.remove(&id);
             }
             self.writable = true;
-            self.save();
+            self.queue_save();
         }
     }
 }
@@ -356,6 +360,7 @@ pub(super) fn active(edition: Edition, stage: usize) -> Active {
 }
 pub(super) fn install(app: &mut App) {
     app.add_systems(Update, record.run_if(resource_exists::<Race>));
+    storage::install(app);
 }
 fn record(race: Res<Race>, mut active: Option<ResMut<Active>>, mut campaigns: ResMut<Campaigns>) {
     let Some(active) = active.as_deref_mut().filter(|active| !active.recorded) else {
@@ -371,7 +376,7 @@ fn record(race: Res<Race>, mut active: Option<ResMut<Active>>, mut campaigns: Re
             .progress
             .win_campaign(&active.campaign, active.index)
         {
-            campaigns.save();
+            campaigns.queue_save();
         }
     }
 }
@@ -409,12 +414,8 @@ mod tests {
         });
         world.run_system_once(record).unwrap();
         world.run_system_once(record).unwrap();
-        assert_eq!(
-            user_data::load_progress(&path)
-                .unwrap()
-                .completed(Edition::Nfm1),
-            1
-        );
+        assert!(world.resource::<Campaigns>().dirty);
+        assert!(!path.exists(), "the win handler only queues the save");
         world.remove_resource::<Active>();
         world.run_system_once(record).unwrap();
         assert_eq!(
@@ -439,9 +440,9 @@ mod tests {
         campaigns.progress.win(Edition::Nfm2, 0);
         campaigns.reset = Some(Choice::Nfm1);
         campaigns.reset_confirmed();
-        let saved = user_data::load_progress(&path).unwrap();
-        assert_eq!(saved.completed(Edition::Nfm1), 0);
-        assert_eq!(saved.completed(Edition::Nfm2), 1);
+        assert!(campaigns.dirty);
+        assert_eq!(campaigns.progress.completed(Edition::Nfm1), 0);
+        assert_eq!(campaigns.progress.completed(Edition::Nfm2), 1);
     }
 }
 

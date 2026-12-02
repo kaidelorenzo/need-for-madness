@@ -8225,6 +8225,21 @@ recorded in memory. The next work here is to queue progress writes
 outside rendered frames, retain the latest unsaved result for
 recovery, and verify persistence across failure and normal exit.
 
+#### Campaign progress writes on the I/O pool
+
+Campaign wins and confirmed resets update the in-session progress
+immediately and queue it for the I/O pool. Each write atomically
+replaces the save file. Only one writes at a time, so a reset or
+new unlock received during an older write is saved afterward.
+Failed writes retain the latest progress for another attempt after
+one second. The menu continues to show the save error until a write
+succeeds. Normal exit waits for the active write and makes a final
+attempt to save pending progress.
+
+The regression checks cover a win returning before disk I/O,
+a temporary filesystem failure followed by a newer unlock, and a
+reset during an older write followed by normal exit.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
