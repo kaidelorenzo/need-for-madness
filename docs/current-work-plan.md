@@ -8168,6 +8168,63 @@ a Stage 26 race and return to its retained preview, and an HDR
 lower-feature device configuration.
 The isolated game suite passed 354 tests.
 
+#### Native launch-to-race review and campaign save recovery
+
+The review used the committed packed HDR renderer on the Radeon 780M
+at 2880×1920, fixed 120 Hz FIFO, and 100% scale on AC. Three short
+release replays opened Settings, applied 4× MSAA, browsed through
+Freeplay, reached countdown, observed one second of live racing, paused, and
+returned to the retained track. They covered Stages 8, 24, and 26
+with audio muted. The first presentation took 487–542 ms, and
+the menu-ready marker arrived at 754–1,097 ms.
+
+No app, render-readiness, or GPU samples exceeded 8.33 ms from the
+first displayed frame through those replays. The observed peaks
+were 5.21 ms for app work, 6.51 ms for render readiness, and 7.64 ms
+for GPU work. Wayland feedback included missed presentation intervals.
+The app takes roughly 1.25 s from Start Race to the countdown even
+with the renderer ready. The fixture exercises the existing camera
+descent and lineup.
+
+Four longer replays started in HDR 4×, reversed twelve Settings
+edits, and followed the same opponent slot in a seeded offline
+race. The Stage 26 pair compared normal audio with a muted game.
+Stage 24 used a fresh shader cache. The enabled runs started menu
+and stage soundtracks. The player car was idle.
+
+| Stage and audio | Racing duration | CPU readiness p99.9 / peak | GPU over 8.33 ms | GPU p99.9 / peak away from presentation gaps |
+| --- | ---: | ---: | ---: | ---: |
+| 26, enabled | 60 s | 3.69 / 4.34 ms | 3 / 6,804 | 6.27 / 6.54 ms |
+| 26, muted | 60 s | 3.70 / 4.31 ms | 0 / 6,633 | 6.39 / 6.63 ms |
+| 24, enabled | 22 s | 3.89 / 4.34 ms | 1 / 2,474 | 6.40 / 6.49 ms |
+| 8, enabled | 22 s | 4.23 / 4.27 ms | 2 / 2,362 | 7.36 / 7.91 ms |
+
+Every app and CPU render readiness sample met the budget from
+first presentation through menu return. Six GPU samples
+exceeded the budget during racing. Each was collected within
+100 ms of a Wayland interval over 10 ms. The remaining 17,651
+driving GPU samples met the budget. GPU sample collection is
+asynchronous and does not establish the cause of a particular
+missed refresh. Stage 8 had the tightest GPU headroom during
+regular presentation.
+
+Seven isolated game tests passed for fullscreen Settings and local
+persistence, controller restart, rapid selection, cancelling a
+pending preview or lineup, failure during lineup preparation, and
+return to the menu.
+
+A campaign win calls the atomic progress save from the app update
+schedule. The save serializes the data and synchronously flushes
+the temporary file before replacement. Campaign reset uses the
+same save method. In a disposable test, delaying the first
+`fsync` by 40 ms added about 40 ms to the existing campaign-win test.
+Returning one `EIO` from the first `fsync` left zero stages completed
+on disk. The next invocation of the same update system issued no
+retry. The error is available in the menu and completion is already
+recorded in memory. The next work here is to queue progress writes
+outside rendered frames, retain the latest unsaved result for
+recovery, and verify persistence across failure and normal exit.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
