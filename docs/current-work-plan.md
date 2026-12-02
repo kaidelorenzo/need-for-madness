@@ -3331,6 +3331,1367 @@ SpiderMonkey garbage-collector marking and GJS wrapper tracing or
 finalization. The installed GJS 1.88.1 source schedules collection
 through a ten-second timer. [GJS 1.88.1 timer source](https://github.com/GNOME/gjs/blob/1.88.1/gjs/context.cpp#L808-L851)
 
+Fixing the periodic GNOME Wayland hitch is outside this game's performance
+work. Keep it visible in presentation measurements and use the independent
+probe and compositor traces to identify it. Continue investigating missed
+refreshes tied to game work and swapchain waits whose cause is still unknown.
+
+#### First presentation and frame pacing
+
+Minimize time from process launch to the first visible frame. If the game
+needs time to load, put up the loading screen as soon as possible. The
+first visible frame ends the startup allowance for missed refreshes.
+Keep presentation on cadence from then on, including the loading screen,
+menu transitions, race reveal, countdown, and gameplay.
+
+Use the normal player route as the primary performance test. Launch the
+game without a race configuration, open the main menu, enter single-player,
+select a car and stage, and start the race through the menu. Measure time
+to the first visible frame, cadence while previews load and the camera
+descends to the grid, and the first displayed countdown frame. Use
+configured direct launches as a diagnostic for renderer startup. The menu
+can preload and transfer its existing grid, so the direct-launch
+scene-install timings do not establish the cost of the menu handoff.
+
+Apply the same cadence target when changing cars or stages, applying
+settings from the menu or pause screen, starting another race, restarting,
+and returning to the menu. Include graphics settings that rebuild render
+targets. Keep the current screen or a responsive transition visible while
+the next view prepares in the background, then reveal it when ready.
+Measure cadence during that preparation as well as on the reveal frame.
+
+Measure launch-to-first-presentation separately from the gaps between
+displayed frames that follow it. Record the longest displayed gap and
+missed refreshes through the transition alongside time to countdown. Use
+presentation timestamps where available. Prepare CPU assets and GPU
+pipelines in the background and keep the scene handoff small enough to fit
+in a frame.
+
+For the native Wayland comparison, use the already-built release executable
+and capture `WAYLAND_DEBUG=client` alongside the game's CPU and startup
+logs. Check that `wp_presentation.clock_id` is `CLOCK_MONOTONIC`, log
+that clock just before launching the executable, and read the first
+swapchain `presented` timestamp and the subsequent presentation gaps.
+Estimate missed refreshes from those gaps and the reported refresh interval.
+The protocol timestamps identify when a game buffer reached the display.
+The CPU log identifies where the game spent time during the same transition.
+
+The following measurements record the renderer and prototype options used
+at the time of each test. For the current renderer, see the
+[native launch-to-race review](#native-launch-to-race-review-and-campaign-save-recovery).
+
+#### Direct-launch startup timing recheck
+
+The November 25 release build at `db3890e` plus the local wreck-effects fix
+ran six configured Stage 26 launches on the Radeon 780M Wayland session,
+with six bots, 120 Hz physics, fullscreen HDR and 2× MSAA. Each of three
+pairs used an empty Mesa shader cache followed by a launch reusing that cache.
+Temporary wall-clock markers split worker preparation and scene installation.
+
+| Measurement | Fresh cache | Reused cache |
+| --- | ---: | ---: |
+| First loading render frame interval | 74–93 ms | 66–71 ms |
+| Scene-install frame interval | 41–43 ms | 38–39 ms |
+| Main schedules on the scene-install frame | 23–26 ms | 22–23 ms |
+| Renderer acknowledgement, from pending presentation | 457–527 ms | 278–312 ms |
+
+Across all six runs, the stage-install callback took 7.3–10.4 ms and the
+prepared car install took 0.04–0.18 ms. PostUpdate alone took 8–13 ms on
+the install frame. The first loading render ran before scene installation,
+with 36–40 pipelines still pending when it ended. The main and render
+schedule measurements overlap and cannot be summed as frame time.
+
+The worker took 186–216 ms. Definition assembly accounted for 64–68 ms
+and stage geometry preparation for 120–146 ms. Before the follow-up, the
+offline menu could hand off a matching grid while the worker still built
+a replacement. The graphical timings above cover direct launches only.
+
+The menu preload now assembles the race during the camera descent and
+reuses the displayed grid when its fingerprint matches the race. If the
+grid is absent or mismatched, a worker prepares the replacement before
+startup publishes the race. Direct launches prepare the geometry in the
+initial worker job. The startup test checks each branch, including that
+only the matching grid skips replacement preparation. The earlier direct
+launch timings establish the size of the geometry work on Stage 26.
+
+A graphical menu comparison used one optimized development test binary on
+the same Wayland session. It drove the Stage 26 menu actions and alternated
+forcing the old replacement preparation with reusing the grid, six launches
+each with a warmed shader cache. Median worker time fell from 295 to 87 ms.
+Median Start Race-to-countdown-state time was about 1.28 s in both cases.
+Most runs were between 1.24 and 1.30 s. One run with forced preparation
+took 3.11 s and its cause was not established. The preparation usually
+finished during the camera transition, so the saved worker time did not
+translate into a clear latency reduction in this sample.
+
+#### First loading render frame
+
+Stage 26 direct launches on the same Wayland session compared the normal
+3D camera with a temporary 2D camera displaying the loading UI until the
+race scene arrived. One optimized development test binary ran three fresh
+and three reused Mesa shader-cache samples per camera. The countdown
+measurement starts before graphics initialization and ends on the first
+countdown state.
+
+| Loading camera | First loading frame, fresh / reused cache (median) | Launch to countdown, fresh / reused cache (median) |
+| --- | ---: | ---: |
+| Normal 3D | 89.5 / 77.4 ms | 1.056 / 1.080 s |
+| Temporary 2D | 95.5 / 79.4 ms | 1.060 / 1.077 s |
+
+In the normal first render schedule, the view-preparation interval took
+18–29 ms, including 7–20 ms in window surface preparation. Queueing, sorting
+and render-resource preparation together took 11–29 ms. Asset and mesh
+preparation through the first boundary took 13–17 ms. Pipeline queue processing
+and rendering together took 5–11 ms, with 36–42 pipelines still pending at
+the end of the frame. Pending-pipeline counts describe the cache state, and
+do not attribute the measured stall to shader compilation.
+
+A warmed-cache negative control ran the renderer with neither a 3D nor
+2D camera active until the race scene arrived. The first render schedule
+took 28–36 ms across three runs, versus 57–75 ms with the normal camera.
+Assets and meshes still took 12–16 ms, surface preparation took 10–16 ms,
+and 35 pipelines remained pending. Sorting and queueing took less than
+0.3 ms in both groups. The subsequent render-resource preparation interval
+fell from 14–23 ms with the normal camera to 0.6–0.9 ms without a camera.
+That control left the window without a rendered loading view. It establishes
+the size of the view-dependent work under this test configuration.
+
+Three additional warmed-cache samples at each of two windowed sizes kept
+the ordinary 3D camera active. At 1920×1200 versus 2560×1600 physical pixels,
+median first render-schedule time was 41 versus 53 ms, and render-resource
+preparation was 13 versus 24 ms. The ranges overlapped. Surface preparation
+was 1.6–3.1 ms across both groups, so the size difference again appeared
+primarily in resource preparation. The next attribution target is work
+that prepares textures, buffers and bindings for the first visible view.
+The 2D and no-camera probes were removed after measurement.
+
+#### Color targets and the remaining first-frame resource work
+
+Temporary schedule markers bracketed color-target preparation, the
+`PrepareResources` and `PrepareBindGroups` sets, and selected depth, uniform,
+mesh and UI systems. The markers measured wall-clock intervals and can
+include neighboring systems when those run concurrently. One optimized
+development build ran three warmed-cache fullscreen Stage 26 launches
+per display setting on the same Wayland session.
+
+| Display setting | Color-target interval, frame 1 | `PrepareResources`, frame 1 |
+| --- | ---: | ---: |
+| HDR, 2× MSAA | 9.3–13.3 ms | 17.7–20.8 ms |
+| HDR, MSAA off | 9.4–13.4 ms | 11.6–19.0 ms |
+| LDR, 2× MSAA | 8.1–12.9 ms | 13.2–23.5 ms |
+| LDR, MSAA off | 0.09–0.24 ms | 14.6–22.6 ms |
+
+On frame 2 the color-target interval was under 0.1 ms and the
+resource interval was under 0.7 ms in those runs. On frame 1 all bind-group
+preparation was under 1 ms. The depth and view-uniform markers bracketed
+about 0.5–1.1 ms, with overlapping intervals. HDR and multisampling
+therefore affect one startup cost, while a separate first-use cost remains
+inside `PrepareResources`.
+
+The Radeon 780M used GPU light clustering by default. Three more warmed
+launches per mode temporarily forced Bevy's CPU path or kept the GPU path.
+The median frame-1 `PrepareResources` interval was 17.5 ms in each group.
+Switching cluster backends left the remaining spike present.
+
+A second camera probe used LDR without MSAA only for the loading UI and
+restored the configured HDR and 2× MSAA when the race scene arrived. Three
+launches per variant and cache condition gave these medians:
+
+| Cache | First loading frame, normal → lightweight | Launch to countdown, normal → lightweight |
+| --- | ---: | ---: |
+| Reused | 82 → 64 ms | 1052 → 1043 ms |
+| Fresh | 79 → 75 ms | 1043 → 1019 ms |
+
+The lightweight overlay removed the color-target cost in every sampled first
+frame. Fresh-cache runs still overlapped on the overall first-frame and
+countdown times, and the marker interval around `PrepareResources` was
+still elevated. The camera and clustering experiments stayed outside the
+driver.
+
+#### Individual render-system timings
+
+A disposable profiler timed the system bodies while keeping the existing
+render schedule, dependency graph and access declarations. Across three
+warmed-cache Stage 26 launches, the 36 `PrepareResources` systems that ran
+on frame 1 took 0.61–1.17 ms in summed body time. The largest individual
+call was 0.81 ms, in GPU cluster preparation. The earlier 12–24 ms marker
+interval also covered work from systems in the enclosing `Prepare` set
+that can run between those markers.
+
+The broader trace resolved the dominant first calls to the linked Bevy
+systems. The enclosing `Prepare` set spent **12.2–21.4 ms** in
+`prepare_view_upscaling_pipelines`. That system specializes the output blit
+and explicitly blocks on its pipeline before allowing a frame to present.
+Elsewhere in the render schedule, `allocate_and_free_meshes` took
+11.6–12.8 ms, `prepare_assets::<GpuImage>` took 3.4–4.7 ms, and
+`prepare_view_targets` took 8.8–15.6 ms. These are individual body times
+from three warmed-cache samples. They can overlap on the scheduler.
+
+A prototype queued the same output blit as soon as Bevy acquired the
+swapchain texture, ahead of view-target setup. The later blocking call
+fell below the 0.08 ms reporting threshold in all six prototype runs.
+The first loading-frame interval improved with both cache conditions
+on the Radeon 780M with Wayland, fullscreen HDR, and 2× MSAA. Each row
+compares three baseline runs with three prototype runs using the same
+optimized development build.
+
+| Shader cache | Baseline first frame, median (range) | Early blit, median (range) | Time to countdown, baseline → early blit median |
+| --- | ---: | ---: | ---: |
+| Warm | 85.9 ms (84.0–88.7) | 76.7 ms (69.7–77.7) | 1,108 → 1,112 ms |
+| Fresh | 77.9 ms (70.5–99.3) | 63.5 ms (62.6–76.8) | 1,046 → 1,048 ms |
+
+The countdown result was effectively flat in this sample. A separate
+warmed-cache test reduced the initial mesh allocator slab from 1 MiB
+to 64 KiB. Median time in the allocator rose from 12.3 to 14.3 ms, and
+first-frame times overlapped. The profiler and prototypes were removed
+after the investigation.
+
+#### Track mesh preparation and displayed cadence
+
+Track mesh transforms, merges, and layer material preparation now run in
+the existing geometry worker for direct launches and stage previews.
+Scene installation registers the prepared assets and attaches the scene
+in one handoff. The menu continues to reuse its grid when it matches.
+
+An interleaved comparison ran three launches per build and cache
+condition on the 120 Hz Radeon 780M Wayland session with fullscreen HDR
+and 2× MSAA. The race used Stage 26 and six bots. Game timings measure
+the main schedule on the install frame. The Wayland numbers come from
+compositor presentation feedback.
+
+| Median | Fresh cache, before → after | Reused cache, before → after |
+| --- | ---: | ---: |
+| Launch to first displayed buffer | 284 → 267 ms | 256 → 259 ms |
+| Main schedule on the install frame | 24.4 → 14.5 ms | 24.3 → 16.2 ms |
+| Update on the install frame | 12.9 → 3.7 ms | 14.0 → 5.1 ms |
+| Longest displayed gap through graphics readiness | 41.7 → 25.0 ms | 35.6 → 25.0 ms |
+| Estimated missed refreshes through graphics readiness | 10 → 10 | 7 → 9 |
+| Launch to renderer acknowledgement | 834 → 936 ms | 683 → 662 ms |
+
+The change saved 8–10 ms on the install frame's main schedule. The
+updated build displayed its first buffer at 248–268 ms, and every run
+still missed refreshes during loading. Longest displayed gaps were
+17–50 ms. Time to graphics readiness went up in the fresh-cache sample.
+The experiment establishes a reduction in main-thread work on this
+machine. A larger sample is needed to establish changes in first-buffer
+latency, missed refreshes, or overall loading time. The cost to finish
+the install, extract the scene, and prepare its GPU resources remains
+on the path between displayed frames.
+
+#### Offscreen race reveal
+
+A direct-launch prototype kept the loading UI on a lightweight window
+camera and rendered the race separately at native resolution with HDR
+and 2× MSAA. The window camera composited the same race texture after
+reveal. Countdown screenshots from the current path and prototype both
+showed the race and HUD. The two cameras shared Bevy's render schedule
+and GPU.
+
+Each comparison used one optimized development executable, with three
+baseline and three prototype launches per shader-cache condition. The
+Wayland compositor reported the longest gap from the first displayed
+buffer through graphics readiness.
+
+| Prototype | Fresh cache, baseline → prototype median | Reused cache, baseline → prototype median |
+| --- | ---: | ---: |
+| Offscreen, ordinary pipeline creation | 41.7 → 308.4 ms | 41.7 → 282.4 ms |
+| Offscreen, blit pipeline precompiled | 33.3 → 50.0 ms | 33.4 → 58.4 ms |
+
+The first race texture triggered Bevy's synchronous wait for a newly
+specialized output blit. In separate fresh- and reused-cache profiles,
+`prepare_view_upscaling_pipelines` took 241 and 209 ms on that frame.
+Precompiling the exact target-format pipeline before activating the
+camera removed that long wait in all six retests. The first-display
+timings varied, and the longest gaps during later loading were still
+worse than the baseline. Median launch-to-renderer acknowledgement also
+rose from 1.26 to 1.50 seconds with a fresh cache and from 1.34 to
+1.52 seconds with a reused cache. The additional camera and target
+were removed after measurement.
+
+#### First window blit
+
+The normal window path now starts compilation of the first output blit
+as soon as Bevy has the swapchain's view format. View target preparation
+can overlap compilation. Bevy still owns the final draw and its readiness
+check. The change runs only for the first presentation of a single window
+view, on builds where Bevy can compile pipelines asynchronously.
+
+An interleaved Stage 26 comparison measured the compositor's first
+displayed buffer with the optimization toggled in the same optimized
+development executable. Three fresh-cache launches per variant gave
+medians of **293 → 269 ms**, and three reused-cache launches per variant
+gave **272 → 257 ms**. A normal menu launch also presented frames.
+Visible gaps still occurred during race loading. Early compilation
+reduces the wait for the first picture and does not establish smooth
+cadence through the scene handoff.
+
+#### Normal menu to countdown
+
+The native probe launched into the main menu, turned HDR off and back
+on through Settings, opened Freeplay, changed the track and car, and
+selected Start Race. It used the native button actions and captured
+Wayland presentation feedback on the Radeon 780M at 120 Hz. The race
+was Contrary To Popular Believe with six bots. Each shader-cache
+condition had three interleaved launches per optimized development
+build. Countdown timing ends at the game state marker.
+
+The menu had been assembling the grid's race definition on its own
+main thread while the offline worker assembled the same definition.
+The synchronous assembly took 42–49 ms in the interleaved baseline.
+The preview now takes the worker's definition and continues drawing
+while it is pending. The same definition goes into the actual race.
+
+| Median from Start Race to countdown | Fresh cache, before → after | Reused cache, before → after |
+| --- | ---: | ---: |
+| Longest displayed gap | 43.4 → 43.2 ms | 44.2 → 11.0 ms |
+| Estimated missed refreshes | 7 → 5 | 8 → 0 |
+| Time to countdown state | 1,250 → 1,251 ms | 1,248 → 1,249 ms |
+
+Two of three updated warm runs had zero estimated missed refreshes.
+In two fresh-cache runs the longest app frames instead spent 29–43 ms
+acquiring the swapchain image, with no pipelines pending. Opening
+track selection and changing the track and car showed zero estimated
+misses across the twelve interleaved runs. Timed HDR
+preference writes took 1–30 ms on the main thread using an isolated
+settings directory on the workspace filesystem. The longest writes
+aligned with roughly 33–35 ms app frames. This is a separate source of
+settings hitches addressed by background preference saves.
+
+#### Background preference saves
+
+Preference changes apply immediately and queue a snapshot for the I/O
+pool. The store runs one atomic write at a time and keeps the newest
+snapshot if more edits arrive before it finishes. On normal exit it
+waits for the active save and flushes the pending snapshot. The settings
+panel shows save progress and any file error.
+
+Six interleaved normal-menu launches per build toggled HDR off and
+restored it on the same Radeon 780M Wayland session. The twelve
+synchronous saves spent 5.6–6.5 ms each on the frame thread in this
+comparison. Queueing the save in the revised build took under 0.01 ms
+each time. Display gaps still varied, including one 142 ms gap after an
+HDR toggle with 2.5 ms on the main schedule and 162 ms on the render
+schedule. The file-write stall is removed from regular frames. The
+rendering work triggered by changing HDR still needs separate timing.
+
+#### HDR render-target preparation
+
+A disposable system profiler timed HDR toggles in the normal settings
+menu at 2880×1920, 120 Hz and 2× MSAA on the Radeon 780M Wayland session.
+On the HDR-off frame, Bevy's `prepare_view_targets` took a median of
+43.1 ms with a fresh Mesa shader cache and 24.9 ms with a reused cache.
+The respective ranges were 11.3–63.5 ms and 10.5–26.9 ms across five runs
+per condition. Switching HDR changes the format of the two main color
+textures and the multisampled texture, which Bevy obtains through its
+render-thread texture cache. The instrumented runs attribute the
+reproduced stall to that system. The original 142 ms displayed gap
+predates these system timings. A window-size comparison was inconclusive
+because the smaller window lost focus.
+
+In a second probe, the HDR view kept drawing while a worker created
+the three replacement LDR textures and their views. The worker took
+12.2–19.1 ms over six runs, and the worst displayed gaps in the toggle
+intervals were 13.9–21.5 ms. This covers allocation while the old view
+presents. The probe did not install the textures or exercise the new
+configuration's first draw. Bevy 0.20's public texture cache API does
+not accept textures prepared by a worker, so the handoff needs a renderer
+integration that can reuse them and verify first-use readiness.
+
+For that handoff, keep the latest requested configuration as the
+target. Accept a completed preparation only if its configuration,
+viewport size and render device still match the request. Keep drawing
+with the applied configuration until the replacement is ready. Clear
+the pending change if the player returns to the applied configuration.
+Verify rapid toggles and out-of-order completions before enabling the
+handoff. Preference saves already keep the latest queued snapshot.
+
+If keeping the current 3D view active uses too much of the frame budget
+during preparation, test a lightweight loading view for the handoff.
+It should keep presenting and accepting input while the graphics change
+finishes, then return to Settings with the latest choice applied. Measure
+the transition into and out of the loading view as well as the time
+spent there.
+
+#### Restart, return to menu, and a second race
+
+Six focused Wayland sessions at 120 Hz drove the normal menu through
+Freeplay on Contrary To Popular Believe with six bots. After the first
+countdown, the probe opened Pause, restarted, returned to the main menu
+from the restart countdown, and started the same stage again. Three
+launches used a fresh shader cache and three reused it. Display gaps
+include the first 120 ms after each completion marker to cover the
+first frames rendered in the new state.
+
+| Transition | Longest displayed gap across runs | Runs with zero estimated missed refreshes |
+| --- | ---: | ---: |
+| Restart | 8.3–16.8 ms | 5 of 6 |
+| Return to main menu | 8.3 ms | 6 of 6 |
+| Browse again | 8.3–42.0 ms | 5 of 6 |
+| Start second race | 17.2–44.6 ms | 0 of 6 |
+
+The restart countdown state arrived 25–34 ms after the restart action.
+The return-to-menu state arrived 11–12 ms after the menu action.
+There was no evidence of a recurring restart or return hitch on this
+shared path. The two largest gaps while browsing again or starting the
+second race coincided with roughly 39–40 ms swapchain acquisition waits
+and zero pending pipelines. Other misses near the second countdown had
+21–23 ms of main-thread work.
+
+Follow-up phase timing put 16–19 ms in `PreUpdate` on the slow second
+handoff frames, with under 0.4 ms in state transitions. Direct system
+timing found several `Assets<T>::track_assets` calls taking 7–16 ms
+together. Each call takes the same asset-server write lock, so their
+elapsed times overlap. The traces locate the stall around asset tracking.
+They leave open which asset operation holds the lock. The UI text
+system also took 7–10 ms on the initial countdown reveal in three
+profiled runs.
+
+A fresh-cache and a reused-cache control retained the menu's preloaded
+car handles through race start. The fresh-cache control still showed
+an asset-tracking stall of about 10 ms in `PreUpdate`. The warm control
+and its baseline both had zero estimated missed refreshes into the second
+countdown. Retaining those handles alone did not resolve the stall.
+The temporary instrumentation and retention change were removed.
+
+#### Asset lock and decoded music cleanup
+
+A disposable Bevy 0.20 build timed waits and holds on the asset-server
+lock separately. In six focused normal-menu lifecycle runs, leaving the
+menu released three decoded music assets per race launch. Their PCM
+buffer cleanup held the write lock for 7.6–18.2 ms. On one launch, nine
+car asset removals took about 0.08 ms of cleanup after waiting nearly
+12 ms for the lock.
+
+The soundtrack asset and its playback decoder still share one PCM
+buffer. When the last reference goes away, the backing allocation now
+goes to Bevy's I/O pool for deallocation. In four retests, the probe
+reported no asset-lock waits or holds of 1 ms or more during either
+race launch. The two interleaved baseline runs had longest displayed
+gaps of 20–27 ms into the second countdown. The updated runs recorded
+8–19 ms, with missed refreshes in three of four runs. Follow-up needs
+to account for remaining render and presentation delays. The temporary
+Bevy patch and diagnostic harness were removed.
+
+#### Countdown glyphs and HDR cache handoff
+
+A hidden startup label preloaded the countdown glyphs at their normal
+size. In four baseline launches, Bevy's UI text system spent 5.1–7.5 ms
+on the reveal. With the glyphs preloaded, three runs fell below the
+4 ms reporting threshold and one took 5.7 ms. The displayed reveal
+gaps overlapped across variants and time to first presentation varied.
+The extra startup label showed no reliable gain in displayed cadence.
+
+A separate HDR prototype prepared a replacement Bevy texture cache on
+a worker while the old view drew, then installed it on the frame that
+applied the new setting. It completed the HDR-off and HDR-on handoff in
+four runs. The longest displayed gaps while turning HDR off were
+15–108 ms. The slow frames appeared before installation, while the
+allocation was running. Three rapid off/on trials deliberately held
+the off request in flight. The renderer discarded all three obsolete
+caches and kept the original setting visible.
+
+Starting the worker after frame submission brought the HDR-off
+allocation to about 13–16 ms in four follow-up runs. Three runs had
+longest gaps of 15–17 ms and one had a 49 ms gap. The latter included
+44 ms in swapchain acquisition before the cache was ready. Its display
+gap aligned with the same ten-second host-clock phase seen in the
+release comparison below. The staged
+switch worked in this menu fixture, and the latest-request check
+worked in the rapid-toggle trials. It still missed refreshes, and the
+prototype replaced Bevy's entire texture cache. Both prototypes were
+removed after measurement.
+
+#### Release build frame pacing
+
+The same source was compiled with the repository's optimized development
+and release profiles. Release adds higher optimization, ThinLTO and one
+codegen unit. A temporary action driver exercised the normal main menu
+and Freeplay controls on the Radeon 780M at 2880×1920, 120 Hz, fullscreen
+with HDR and 2× MSAA. Each profile had two runs with a fresh Mesa shader
+cache and two with a reused cache. All eight runs completed without
+losing focus.
+
+| Wayland presentation time | Optimized development | Release |
+| --- | ---: | ---: |
+| Process launch to first displayed frame | 286–346 ms | 249–335 ms |
+| Longest gap while toggling HDR off and back on | 12.9–32.7 ms | 8.3–17.5 ms |
+| Longest gap from first Start Race through countdown reveal | 8–29 ms | 9–42 ms |
+| Longest gap through restart | 8.3 ms | 8–26 ms |
+| Longest gap through return to main menu | 8–9 ms | 8.3 ms |
+| Longest gap from second Start Race through countdown reveal | 8–18 ms | 8.3 ms |
+
+Release completed all four second launches at the display's nominal
+8.33 ms cadence. First-frame times overlapped, and initial launch still
+took about 1.23–1.27 seconds to reach the countdown state in both
+profiles. The first race's 42 ms release gap coincided with an app
+frame that spent 39 ms acquiring the swapchain image and 1.8 ms
+on the main schedule. Both reused-cache release runs also recorded
+roughly 21 ms of main schedule work on slow frames in the countdown
+window. Use the release profile and presentation feedback for
+frame-pacing acceptance. The temporary action driver was removed.
+
+The HDR prototype's 49 ms gap began at monotonic time 60,839.940 s.
+The 42 ms first-race gap in release began at 61,639.947 s. Ten gaps
+across all eight release and development captures began within 11 ms
+of the same ten-second clock phase. They lasted 42–55 ms and occurred
+at different points in the flow. This matches the periodic compositor
+hitch independently reproduced in the EGL probe and associated with
+GJS garbage collection. These runs recorded client presentation
+timestamps, so the attribution comes from the shared clock phase.
+
+#### First countdown HUD work
+
+In two release runs with temporary system-body timing, the first
+countdown frame used 21.5–22.2 ms on the main world. The `PostUpdate`
+schedule used 18.1–19.1 ms, of which Bevy's UI `text_system` took
+7.1–8.8 ms. The gaps at reveal were 16.3 and 20.0 ms. CPU sampling in a
+separate release run identified image initialization for new font atlases
+and glyph hinting inside the text system. Timing deferred commands in
+three more release runs found 3.8–8.4 ms across the UI systems that
+initialize and propagate camera and render-target information to the
+new HUD hierarchy.
+
+The normal menu now prepares the fixed countdown and counter glyphs on
+the compute pool during the camera descent. It registers the resulting
+images and atlases ahead of the HUD reveal. They use the live font,
+effective UI scale and the same hinting as the visible text.
+
+Three interleaved release runs per variant on the same 120 Hz session
+used a reused shader cache. On the reveal frame, text-system work fell
+from 4.6–5.5 ms to 2.1–2.7 ms. Main-world work fell from 16.0–16.9 ms
+to 13.7–15.7 ms. Longest display gaps in the reveal window were
+11.5–18.1 ms before and 13.2–26.0 ms after. The 26 ms sample included a
+later slow frame with 2.9 ms in the main world. The comparison confirms
+the CPU saving and leaves the display cadence target open.
+
+The remaining reveal work includes the deferred UI hierarchy setup.
+One baseline also spent 5.1 ms in Bevy's effects playback system
+immediately before the countdown marker even with effects volume at
+zero. The game now skips starting effects at zero volume. It keeps
+observing race events so raising the volume resumes current cues.
+
+#### Reusing the race HUD
+
+The game creates its fixed race HUD hierarchy during startup and keeps it
+hidden through the main menu and the matching-grid handoff. The countdown
+changes visibility on that hierarchy. Returning to the menu resets the
+race's result and network notice state. Nameplates still belong to the
+individual race because they reference its car entities.
+
+The no-config release replay on the fullscreen 120 Hz Radeon 780M used
+one fresh-cache and three reused-cache runs per build. The baseline used
+the earlier glyph optimization. The retained-HUD build also includes
+the zero-volume audio fix. Captures made while an earlier test process
+was using the CPU were discarded and repeated.
+
+All three reused-cache countdown reveals held 8.33 ms cadence, up from
+one of three in the baseline. Two baseline reveals spent 18.7–20.1 ms on
+the main world. No updated warm reveal reported a main-world stall
+above the slow-frame reporting threshold. All four updated runs also
+held cadence at restart, return to menu and second launch.
+
+Two warm first launches still had 15.2–19.0 ms display gaps earlier in
+the camera transition. The updated fresh-cache run had a 16.7 ms gap
+just before the reveal, with 16.8 ms in the render schedule and 2.0 ms
+on the main world. HDR toggles still had displayed gaps above one
+refresh interval.
+
+An additional warmed-cache CPU sample caught a 15.2 ms render
+schedule with 4.1 ms in surface preparation and 6.8 ms in the
+render-submit interval during the first camera descent. The main
+world used 2.2 ms. Render-thread samples covered memory copies,
+allocation and Vulkan calls. The HDR-off sample also captured new
+pipeline queueing and render commands with surface preparation below
+0.3 ms. Render work remains a source of missed refreshes here.
+
+Time from process launch to first presentation varied from 294–479 ms
+in the warm baseline and 425–493 ms with the retained HUD. The single
+fresh-cache pair took 505 and 539 ms. With the action driver and system
+profiler disabled, three more warm startup samples had medians of
+248 ms in the baseline and 264 ms with the retained HUD. The baseline
+ranged from 247 to 455 ms and the updated runs from 254 to 266 ms.
+
+#### Relief index uploads and Settings rendering
+
+The camera descent changed the relief painter order about twenty times
+in the warm Freeplay probe. Each change had been marking the whole mesh
+as modified. The vertices and mesh allocation are now stable. The render
+world uploads the new index order to the mesh's index buffer, padding the
+unused overview triangles with zero indices. It repeats the write when
+the allocator moves the buffer. The geometry test checks that camera and
+overview changes reorder the draw without producing a mesh asset event.
+The two GPU readback fixtures cover the draw order against cars, walls
+and intersecting relief.
+
+Settings now covers the viewport with an opaque panel, letting the camera
+draw its UI while culling the covered scene meshes. In two paired warm
+release captures on the 120 Hz display, the slow HDR-off frame had 16
+pending render pipelines before the change and two with the lighter
+view. Maximal HDR-off display gaps were 11.9–13.4 ms before and 8.4–15.0 ms
+with the lighter view. The render target still changes format and the
+captures leave the zero-drop target open.
+
+The display locked before the combined follow-up. An isolated 120 Hz
+GPU display ran the complete release flow with fresh and reused shader
+caches, including closing Settings with HDR still off. Those samples
+exercised the new paths and recorded render-system timings.
+
+After the display was unlocked, four focused release replays collected
+physical presentation feedback. In the updated fresh-cache run, the
+longest gap from closing Settings through the next Freeplay action
+was 12.0 ms, compared with 16.0 ms in its baseline. Both updated runs had zero
+estimated missed refreshes during first race launch, restart, return to
+menu and second race launch. The longest first-launch gaps were 8.3 ms
+with the reused cache and 11.4 ms with a fresh cache. The updated warm
+run still recorded a 41.7 ms HDR-off gap with 38.7 ms in swapchain
+acquisition. The paired sample leaves HDR frame pacing open.
+
+#### Closing Settings after changing HDR
+
+The 41.7 ms gap began at monotonic time 66,074.951 s. Four other
+42–46 ms gaps in the neighboring captures began within 10 ms of the
+same phase of the ten-second host clock, at different points in the
+menu flow. The timing matches the previously profiled compositor hitch.
+
+The earlier 16.0 to 12.0 ms comparison included part of the following
+Freeplay action. In those captures the display was already holding
+roughly 15.6 ms and 11.8 ms intervals respectively while Settings was
+still open. Each cadence continued through the close.
+
+A follow-up used the same release executable and kept index-only
+uploads enabled on both sides. Each side ran once with a fresh shader
+cache and once with a reused cache. The probe turned HDR off, left
+Settings open for roughly 420 ms, then closed it and waited another
+300 ms before opening Freeplay. With the opaque Settings view, both
+replays held 8.34 ms cadence for the first 120 ms after closing and
+through the rest of the wait. The control also held cadence in the
+fresh-cache run. In its reused-cache run, intervals up to 17 ms were
+already present before closing and continued during the return.
+The render-submit system stayed below 1.8 ms across all four return
+windows. A loading cover would be useful if work needs to finish before
+the scene appears. These replays showed no close-specific render stall
+that required one.
+
+A second follow-up compared Back on the next available update with a
+roughly 420 ms hold. Both used the same release executable and opaque
+Settings view. Each timing had two fresh-cache and two reused-cache
+runs on the physical 120 Hz display. Back arrived 8–14 ms after the
+toggle in the immediate runs. The main-world camera already had HDR
+off at that point in all eight captures.
+
+| Timing | Longest display gaps in the first 120 ms after Back |
+| --- | --- |
+| Immediate | 8.34, 8.34, 13.47, 16.85 ms |
+| Delayed | 8.34, 8.34, 12.39, 13.80 ms |
+
+Both timings held 120 Hz in two of four runs. The slower sustained
+cadences were already present while Settings was open. One immediate
+fresh-cache run also had a distinct 16.85 ms gap, with a nearby render
+schedule taking 30.1 ms, including 8.8 ms in surface preparation and
+3.7 ms in render submission. A preliminary optimized development run
+had an 88.7 ms gap during concurrent release compilation. That sample
+was excluded from the release comparison. The paired release samples
+leave the benefit of delaying Back uncertain. The temporary action
+driver was removed.
+
+The earlier system timings isolate render-target preparation as a source of
+toggle stalls. The first frame in the new format may also specialize render
+pipelines. The immediate-close release sample only split out surface preparation
+and submission, so its remaining 17.6 ms of render work cannot be assigned to
+either cause from that sample. Delaying Back leaves the target allocation in the
+toggle frame.
+
+#### Warm HDR and LDR targets in a minimal Bevy example
+
+Run `cargo run --release -p nfm-game --example hdr_switch` and press **H** to
+switch the spinning cube's internal HDR format. `-- --fullscreen --auto` runs
+16 automatic toggles in FIFO at the display's full resolution. Add
+`--live-target` to change the `Hdr` component on one camera for comparison.
+`--interval-ms 1` requests a change on each available update in the automatic
+run.
+
+Two cameras frame the same scene and share the window. Bevy prepares one set
+of main targets and pipelines for each format during initialization. After
+warmup, a system runs immediately before the camera driver and selects which
+camera draws. Both cameras stay in extraction and preparation, and the scene
+draws once per frame. The switch changes the camera selection without creating
+a different window surface. The render trace identifies the format and texture
+IDs used by each selection.
+
+In a release run on the physical 2880×1920, 120 Hz Wayland display with the
+Radeon 780M, both color textures and the 2× MSAA texture kept the same IDs
+for each format in all six paired-camera captures. The live-camera control
+used a new texture set on every toggle at 200 ms intervals. Both warm paired
+runs and the run that switched on consecutive updates had zero estimated
+missed refreshes near 48 switches, with a longest gap of 8.36 ms. The window
+for each switch extended from 20 ms before render selection to 55 ms after it.
+Both warm live-camera runs also had zero estimated misses near switches, with
+longest gaps of 9.99 and 10.81 ms. One cold live-camera run showed a 14.38 ms
+gap at its first HDR-off switch. One cold run of each path ran below 120 Hz
+between switches as well. The 43–46 ms outliers in three paired captures began
+within 3 ms of the same phase of the ten-second host clock, matching the
+previously observed compositor hitch pattern.
+
+This example keeps the extra view preparation and both color target sets in
+memory. At 2880×1920 and 2× MSAA the extra LDR color targets have about 84 MiB
+of raw pixel storage. The example uses the pinned Bevy render schedule with
+a small scene and a fixed window size for measurement.
+
+#### One camera with a temporary HDR target allocation
+
+Run the Linux prototype with `NFM_EXPERIMENT_HDR_HANDOFF=1 cargo run --release
+-p nfm-game` and use the HDR control in Settings. The worker prepares the
+replacement color textures after frame submission while the current camera
+continues to present. A private color cache feeds Bevy's normal view-target
+preparation system. The other render passes retain the shared cache. The old
+color cache is retired when the camera switches. A request includes the target
+HDR mode, viewport dimensions, and MSAA setting. Only the latest matching
+allocation can advance the switch.
+
+If Back arrives during a switch, the current menu or pause page stays covered
+by an animated applying screen. The game culls the track until it draws the
+first lightweight frame in the new format. It then prepares the destination
+scene under the cover and reveals it after the applicable pipelines finish.
+The request and transition state are exercised by the game tests, including
+an HDR request that is canceled and superseded before Back.
+
+The release comparison used the physical 2880×1920, 120 Hz Wayland display
+with 2× MSAA and the Radeon 780M. The action driver requested HDR off/on/off
+on successive updates and then activated Back. In the cold-cache comparison,
+the longest presented gap from the first toggle until 100 ms after closing
+was 21.0 ms with the ordinary toggle and 12.6 ms with the handoff. The handoff
+capture was already presenting at roughly 12.6 ms intervals before the toggle.
+The replacement targets were prepared 61 ms after the first input, installed
+at 84 ms, and the destination was visible at 433 ms. In a warm capture the
+handoff held its preceding roughly 12.3 ms cadence through the same flow and
+closed at 349 ms. One warm control held 8.34 ms. Another warm handoff capture
+did not install the last request because its button was rebuilt between the
+driver's activation and dispatch. Settings now updates labels on existing
+buttons when the list of controls is unchanged.
+
+In optimized development builds of the revised flow, both the fresh-cache and
+repeat captures held 8.34 ms menu cadence through HDR off and immediate Back.
+There were zero estimated missed refreshes in both menu windows. The covers
+stayed up for about 458 ms, mostly while the track pipelines compiled. The
+same runs opened Settings through a paused-race fixture and switched HDR on.
+Those transitions also had zero estimated missed refreshes, with maximum
+display gaps of 10.15 and 10.51 ms and about 51 ms of visible cover. The
+paused-race control also had zero estimated misses. The pause menu currently
+has no Settings entry. The results show the handoff can preserve cadence,
+with inconsistent release cadence and first-use cover duration still open.
+
+#### Dedicated 2D Settings and loading camera
+
+Set `NFM_EXPERIMENT_HDR_2D=1` alongside `NFM_EXPERIMENT_HDR_HANDOFF=1` to make
+Settings and its loading cover draw through a separate SDR camera with MSAA
+off. The window and its swapchain stay the same. The color targets for the
+2D view are cached separately, so installing the new 3D target cannot evict
+them. The 2D camera is active only while Settings or the cover is visible.
+Its two textures are retained between visits and occupy about 42 MiB at
+2880×1920.
+
+The 3D camera retains its target while the 2D view presents. The renderer
+queues destination pipelines while the 2D view draws, then draws the prepared
+scene into its own target with window output skipped. The window is handed
+back to the 3D camera on the following update after readiness is acknowledged.
+The remaining shared resources include the graphics device and surface.
+
+In optimized development captures of this version, the 2D cover held 8.34 ms
+on the menu replay with a reused cache and in the menu portion of the paused-
+race fixture. The paused-race transition in that fixture had a maximum
+10.20 ms gap and zero estimated missed refreshes. Two separate fresh-cache
+menu captures had 12.50 and 13.17 ms maxima during the toggle, compared with
+12.39 and 13.08 ms before it. The slower cadence persisted while only the 2D
+cover was drawing.
+
+Final release captures used the physical 2880×1920, 120 Hz Wayland display and
+2× MSAA for the scene. Both cover paths held roughly 8.34 ms before each of
+three menu replays. Each path kept that cadence through two replays and had
+one 16.7 ms presentation gap in the third. The 2D miss was in a fresh-cache
+replay. Around that gap a render schedule took 27.5 ms, with 0.08 ms in surface
+preparation and 0.78 ms in submission. The worker completed the allocations
+around the end of that schedule, and the switch installed them afterward.
+The capture does not isolate the cause of the intervening render-thread time.
+
+The final paused-race fixture kept 8.34 ms cadence through the menu toggle.
+In the paused race, the 2D cover stayed up for about 43 ms and the display
+missed two refreshes after returning to the 3D view. The 2D route remains
+experimental. It isolates the on-screen cover from the 3D draw, with similar
+frame-pacing results across the small release comparison.
+
+#### Vulkan allocator contention during the HDR handoff
+
+A disposable native profiler traced Vulkan calls and symbolized futex waits
+in the release build on the Radeon 780M. During an HDR-off request, the worker
+entered `vkAllocateMemory` for a 256 MiB backing block while holding wgpu's
+Vulkan device memory allocator mutex. The block is the allocator's pooled
+allocation for the new textures. In the same interval, Bevy's image upload
+system tried to allocate a staging buffer and waited in `create_buffer` on
+that allocator. Bevy's render schedule waited for the system before it could
+finish the 2D frame. Some captures also showed staging-buffer destruction
+waiting on the allocator.
+
+In three interleaved release controls, the Vulkan call took 11.7–15.8 ms
+and the staging-buffer lock wait took 10.6–13.7 ms. Adding a 15 ms sleep
+inside that specific call, while the worker held the mutex, raised the
+staging-buffer wait to 24.9–31.5 ms. The associated render schedules took
+28.7–34.6 ms with under 0.2 ms in surface preparation. The delay finished
+before the replacement textures were installed and before track pipelines
+were queued. The upload recorded a 512×512 image immediately after the lock
+released in the three ordinary controls.
+
+Two additional controls used one optimized development executable. Prewarming
+the Settings status and cover glyphs moved the 512×512 upload out of the
+toggle interval in all three trials. The 9.5–11.4 ms lock wait still occurred
+in Bevy's `prepare_lights`, which requests a staging buffer while the 3D view
+is kept in preparation behind the 2D cover. Selecting wgpu's `MemoryUsage`
+hint changed the worker allocation pattern from one 256 MiB block to two
+64 MiB blocks. The longest observed staging-buffer wait fell to 2.3–3.1 ms
+over three trials. This shortens the critical section on the measured setup.
+These trials do not establish the hint's effect on other rendering workloads
+or its frame-pacing benefit across machines. A late 53.4 ms gap in one trial
+contained 50.8 ms in surface preparation and matched the recurring ten-second
+phase of the compositor hitch. The temporary profiler and variants were
+removed from the game source.
+
+#### Release comparison of wgpu memory hints
+
+One release executable selected wgpu's default `Performance` hint or its
+`MemoryUsage` hint at startup. Twelve Wayland captures paired the hints on
+the Radeon 780M at 2880×1920, 120 Hz, and 2× MSAA. Each route had two pairs
+with fresh Mesa shader caches and one with reused caches. The replays started
+in HDR, opened Settings, toggled HDR off, pressed Back immediately, and
+started the same seven-car freeplay race with seed 0. The 2D-cover route
+used the experimental background handoff. The ordinary route used Bevy's
+live camera format change.
+
+| Settings route | Memory hint | Startup to first displayed frame, median | Longest display gaps around HDR off, one per run | Start Race to countdown, median |
+| --- | --- | ---: | --- | ---: |
+| Ordinary | `Performance` | 455 ms | 12.88, 16.78, 16.92 ms | 1,241 ms |
+| Ordinary | `MemoryUsage` | 447 ms | 16.72, 8.34, 16.98 ms | 1,241 ms |
+| 2D cover | `Performance` | 444 ms | 17.49, 12.38, 16.35 ms | 1,237 ms |
+| 2D cover | `MemoryUsage` | 470 ms | 17.34, 17.62, 17.35 ms | 1,255 ms |
+
+The HDR window includes the first 100 ms after Settings closed. Most runs
+were already presenting at roughly 12–17 ms while Settings was open. The
+slower cadence continued through the toggle under both hints. The 95th
+percentile of the first driving interval was 8.34 ms in every run to
+two decimal places. Two isolated display gaps of 44 and 53 ms during race
+launch or driving aligned with the recurring compositor phase and contained
+42 and 56 ms in surface preparation, respectively.
+
+Four additional instrumented release captures confirmed the allocator effect.
+The default hint made one 256 MiB request and the longest staging-buffer wait
+was 6.4–6.7 ms. The smaller-block hint made two 64 MiB requests and held each
+staging-buffer wait to 1.7–2.1 ms. This reduced the measured lock wait. The
+on-screen comparison showed mixed results around the toggle and similar
+startup and race timings across the small sample. The temporary comparison
+code was removed from the game source.
+
+#### Reusing the outgoing HDR target memory
+
+Nine release traces recorded the replacement textures' Vulkan memory
+requirements at several window sizes and MSAA settings. Creating an image
+object took under 0.1 ms in these runs. The extra time came from obtaining a
+new device-memory block when the existing pool could not fit another set of
+targets. The 2D cover was already presenting during these allocations.
+
+| Size and MSAA | Total new SDR color texture requirements | New device-memory block |
+| --- | ---: | --- |
+| 2560×1600, off | 32.7 MiB | None in one run |
+| 2560×1600, 2× | 65.3 MiB | None in two runs |
+| 2880×1920, off | 43.3 MiB | None in two runs |
+| 2880×1920, 2× | 85.7 MiB | 256 MiB in both runs, 8.0–8.2 ms |
+| 2880×1920, 4× | 128.1 MiB | 256 MiB in both runs, 9.3–9.6 ms |
+
+The earlier handoff kept the HDR color targets until it installed their SDR
+replacements. A disposable variant explicitly released the three outgoing 3D
+textures while the independent 2D cover owned the window. Release took about
+0.23 ms in three optimized development HDR-off runs. All three runs reused
+device memory and avoided the 256 MiB request, including the 4× run. The
+reverse switch still requested a new block in both development trials with
+early release. At 2880×1920 and 2× MSAA, the replacement HDR targets required
+171.4 MiB after releasing about 85.7 MiB of SDR targets.
+
+Eight additional release captures compared both directions at the default
+2× MSAA. Both HDR-off controls requested a new 256 MiB block. Both early
+release runs destroyed all three outgoing images before the worker ran and
+made zero `vkAllocateMemory` calls for the replacements. Both HDR-on early
+release runs and their controls still requested a new 256 MiB block. The
+traces confirm the memory reuse in the HDR-off direction. Observed menu
+cadence varied before the toggle, and one 44.3 ms presentation gap began
+before early release and matched the recurring compositor phase. The sample
+does not show a consistent display-cadence gain. The prototype exercised
+one toggle followed by immediate Back. Rapid reversal and resize during
+retirement remain open before using the technique in the game. The temporary
+runtime changes were removed after capture.
+
+#### HDR-off retirement and recovery
+
+The experimental 2D handoff now retires the outgoing HDR color targets after
+the 2D camera has submitted a frame for the current viewport. The render
+world suspends 3D target preparation until it has compatible replacements.
+When the player reverses the toggle, restoring the prior format remains a
+request even if that format still matches the camera component. A resize
+invalidates the earlier request and any readiness acknowledgement for its
+dimensions. The cover stays active until the latest request draws a complete
+scene under it. This route uses the existing `NFM_EXPERIMENT_HDR_HANDOFF=1`
+and `NFM_EXPERIMENT_HDR_2D=1` flags.
+
+Ten release replays on the physical Wayland display completed. Three runs
+turned HDR off and immediately pressed Back, three used the previous handoff
+as a control, two reversed the request after retirement, and two resized the
+window after retirement. Both reversals restored HDR and both resizes returned
+in SDR at 2080×1300. The render trace showed the prepared cache being
+installed for the final request. The instrumented HDR-off run made zero
+`vkAllocateMemory` calls for the replacement targets. Its control requested
+a 256 MiB block and spent 8.47 ms in that call.
+
+The release HDR-off replays with retirement had 17.5–17.6 ms maximum displayed
+gaps. The controls had 15.6–17.3 ms maxima. In all six runs, roughly that
+cadence was present before the toggle. Resizing produced a 41.7 ms display
+gap in both replays shortly after the resize request. Both runs then
+completed the handoff with the new dimensions. These measurements verify
+recovery and allocation reuse while leaving consistent 120 Hz pacing open.
+
+#### Wayland window resizing and presentation mode
+
+The two 41.7 ms gaps in the HDR recovery replays began within 2.5–4.4 ms
+of requesting the resize. The first new-size buffers were committed before
+either gap ended. The first frame presented from the new swapchain arrived
+44–46 ms after the resize request.
+
+Independent release replays alternated the window between 2560×1600 and
+2080×1300 without touching HDR. At 120 Hz, ordinary menu resizes under FIFO
+had 33–50 ms displayed gaps. With the 2D Settings camera, FIFO gaps were
+33–42 ms. The new swapchain took less than 1 ms to create in all four traced
+FIFO Settings resizes. A frame latency limit of one and disabling decorations
+still left 33–42 ms gaps.
+
+Mailbox was supported by the Radeon Wayland surface. A temporary profiler
+requested presentation feedback for that mode. The ordinary menu's four
+resize windows had maximum displayed gaps of 16.67, 16.67, 8.34, and 16.67 ms.
+Across eight Settings resizes, the maximum was 25.0 ms and four held roughly
+8.34 ms. The game exposes Mailbox through `NFM_EXPERIMENT_WINDOWED_MAILBOX=1`
+for Linux windowed mode. The surface capability check can fall back to FIFO.
+
+Two optimized development replays of the combined HDR-off and resize case
+used the opt-in while the 2D camera owned the window. Both held 8.34 ms through
+the resize and return, with zero estimated missed refreshes. The two FIFO
+controls for the combined case had 33.3 and 41.7 ms maximum gaps. All four
+installed the final SDR targets at 2080×1300. The traces demonstrate an
+improvement on this Wayland setup, with gaps still observed in some ordinary
+Mailbox resizes.
+
+#### Fixed-size HDR changes and rapid reversals in release
+
+Twenty release replays compared the ordinary Settings toggle and the
+experimental 2D handoff at 2880×1920, 120 Hz, and 2× MSAA on the Radeon 780M
+Wayland display. Each route started in both formats, toggled on one, two, or
+three consecutive updates, and pressed Back on the next update. The single
+and triple sequences ran with both fresh and reused shader caches. The first
+test driver could enqueue duplicate presses before dispatch. The corrected
+driver queued one press per update and verified each preference change.
+Every corrected replay returned with the expected camera format and saved
+preference. The window size stayed fixed.
+
+The fresh-cache HDR-off handoff held 8.34 ms from before the first toggle
+through the return, and its reused-cache replay had a 9.50 ms maximum in the
+transition. Seven of the ten handoff runs kept their maximum displayed gap
+within 1 ms of their own baseline maximum. The other runs had a 51.0 ms gap
+during a reversal, with 46.0 ms in surface preparation at the recurring
+compositor hitch phase, and gaps of 20.8 and 18.6 ms about 70 ms after
+returning to the menu in the two reused-cache HDR-on sequences. Most runs
+already had slower-than-120 Hz cadence before the toggle. In this matrix,
+the ordinary path's maximum stayed within 1 ms of its baseline maximum in
+all ten runs. A separate single-toggle control in the first pass had a
+108.3 ms displayed gap during a 135.2 ms render schedule, of which 12.6 ms
+was surface preparation. The corrected runs did not reproduce that stall.
+
+The 2D handoff took 279–453 ms from Back to closing Settings when the
+format changed, primarily while the destination pipelines finished. Both
+two-toggle reversals returned in 67–129 ms. Two additional instrumented
+replays confirmed that turning HDR off reused device memory, whereas turning
+it on requested a 256 MiB allocation that took 16.2 ms on the worker. The
+HDR-on allocation replay retained its pre-toggle display cadence. The
+results leave consistent 120 Hz pacing and the cause of the post-return
+HDR-on gaps open.
+
+#### Preparing the destination UI pipeline before the HDR reveal
+
+Five release HDR-on controls, including four with fresh Mesa caches, each
+created one graphics pipeline on a worker 14–29 ms after Settings closed.
+The vertex layout matched Bevy's built-in UI pipeline. The 2D camera uses
+the SDR UI specialization while it owns the window, so the HDR variant
+was first requested when UI nodes moved back to the scene camera. The
+Vulkan graphics pipeline call took at most 0.12 ms in the controls.
+
+The experimental handoff now queues the destination UI variant in Bevy's
+shared specialization cache, using the extracted UI view's target format
+and anti-aliasing setting. The existing readiness check keeps the cover
+visible while the requested pipeline is pending. At 2880×1920, 120 Hz, and
+2× MSAA, the five traced HDR-on replays moved that pipeline into the cover
+interval. None of the seven traced replays created a graphics or compute
+pipeline in the first 225 ms after Settings closed. The replays included
+an HDR-off switch and rapid reversals. All eight replays, including one
+with the Vulkan trace disabled, returned with the expected format.
+
+Later HDR-on display gaps still reached 19–26 ms. One 26.2 ms gap had
+15.4 ms in render submission in the nearby render schedule. Several
+other gaps had 8.5–10.7 ms waits for a swapchain image. The traces establish
+that the new timings occur without late pipeline creation. Pre-toggle
+cadence varied between runs, and the comparison does not establish a
+frame-pacing improvement.
+
+#### Splitting the HDR render submission timing
+
+The CPU diagnostic named `render_submit` includes the camera schedules,
+command-buffer completion, Vulkan submission, and presentation. In the
+original 15.4 ms sample, a symbolized render-thread stack recorded 1.8 ms
+waiting inside Bevy's command-buffer completion. The existing Vulkan trace
+recorded no slow queue submit or present call in that interval. The rest of
+that original sample could not be assigned to a specific operation.
+
+A disposable release profiler split those phases and measured Wayland
+presentation at 2880×1920 and 120 Hz. The 22 usable 2× MSAA captures included
+15 HDR-on switches, six Settings closes with HDR already on, and one HDR-off
+switch. Two additional captures had no presentation feedback and were
+excluded. The 15.4 ms spike did not repeat. During the first 250 ms after
+Settings closed, the largest measured render submission phase was 6.6 ms,
+and Vulkan queue submission and presentation calls stayed below 0.60 ms and
+0.28 ms respectively. Seven HDR-on replays kept their longest post-return
+display gap below 8.5 ms. All five comparisons with the prior release
+binary, including one without the native profiler, held that cadence after
+the return as well.
+
+One HDR-on run had a 28.5 ms displayed gap while the 2D cover was visible.
+The worker spent 52.6 ms obtaining a 256 MiB Vulkan memory block. Bevy's
+mesh-buffer cleanup and texture staging upload each waited over 51 ms on
+the device allocator before window preparation. The renderer still
+submitted a frame quickly once those systems completed.
+
+Six more fresh-cache replays varied MSAA at the same resolution. All three
+with MSAA off reused pooled memory for roughly 86.6 MiB of HDR targets.
+All three with 2× MSAA needed roughly 171.4 MiB of targets and requested a
+new 256 MiB block, taking 8.3–12.5 ms inside Vulkan. This confirms the
+allocation difference without establishing a consistent frame-pacing
+improvement across the small sample. The settings and profiling changes
+used for these replays were temporary.
+
+#### Smaller Vulkan allocator blocks for the 2D HDR handoff
+
+One release executable compared wgpu's default allocator policy with its
+`MemoryUsage` hint at 2880×1920, 120 Hz, and 2× MSAA. Both variants used
+the same experimental 2D handoff and HDR textures. Each variant ran seven
+HDR-on replays, with fresh and reused shader caches, and one HDR-off
+replay. Three runs per variant continued from Settings through a Freeplay
+race. The main findings were:
+
+| Measurement | Default allocator | Smaller Vulkan blocks |
+| --- | ---: | ---: |
+| Worker allocations for HDR on | One 256 MiB block | Two 64 MiB blocks and one 84.8 MiB allocation |
+| Longest individual worker allocation across HDR-on replays | 8.6–11.5 ms per run | 3.0–6.2 ms per run |
+| Longest overlapping render-side allocator wait | 7.0–9.8 ms per run | Up to 4.3 ms per run |
+| Startup to first displayed frame, median | 351 ms | 343 ms |
+| Start Race to countdown | 1,244–1,256 ms | 1,243–1,251 ms |
+
+Neither HDR-off run needed a new memory block. Display intervals during
+HDR-on preparation largely followed the cadence already present in
+Settings. Both variants had an 8.34 ms median during the sampled driving
+intervals. The sample establishes shorter allocator waits, with variable
+display cadence and limited evidence across GPUs.
+
+The Linux 2D handoff now selects the smaller-block hint when both
+`NFM_EXPERIMENT_HDR_HANDOFF` and `NFM_EXPERIMENT_HDR_2D` are enabled. The hint
+is selected at device creation and applies to the whole device for that
+session. The normal renderer uses Bevy's default allocator policy.
+
+#### Tracing fixed-size swapchain image waits to Wayland release points
+
+Fixed-size fullscreen FIFO controls reproduced the long image acquisitions
+with only the 2D Settings view drawing and with no HDR change. In one
+capture, a 14.53 ms Vulkan acquisition contained 14.41 ms in
+`drmSyncobjTimelineWait`. The native probe matched the DRM handles and
+timeline points back to Wayland's `set_release_point` requests. All 547
+recorded successful waits in two Settings controls and a separate minimal
+Bevy cube example resolved to a compositor release point for an image
+previously handed to Wayland. The kernel calls used `WAIT_AVAILABLE` to wait
+for a fence to become available at that point. Separate runs of the
+minimal example also recorded image acquisitions over 50 ms with no
+Settings UI, HDR change, or resize.
+
+At a fixed 2560×1600 window size, the FIFO controls still typically spent
+around 4.7–4.9 ms acquiring a swapchain image. One 47.24 ms FIFO acquire
+included 47.16 ms in the release-timeline wait. The two detailed Mailbox
+traces at the same size had maxima of 0.15 and 0.17 ms in acquisition.
+Mailbox did not eliminate all displayed gaps. The comparison identifies
+the image-release wait and shows that the game's presentation mode
+influences it. It does not identify why the compositor, driver, or
+display took longer to make a particular release point available.
+The profiling changes were temporary.
+
+#### Fixed 120 Hz and adaptive refresh comparison
+
+The same release executable ran ten fullscreen FIFO replays with a warm
+shader cache, the 2D Settings view open, and no HDR change. The single
+2880×1920 panel alternated between fixed 120 Hz and its adaptive 120 Hz
+mode. There were four fixed and six adaptive captures. Each capture held
+8.33–8.34 ms during the measured Settings interval, with the refresh
+counter advancing by one between frames. Median acquire time was
+approximately 5 ms in each mode. The original adaptive refresh mode was
+restored and verified.
+
+Wayland reported hardware-synchronized presentation without its zero-copy
+flag in all ten captures. In the earlier fullscreen Settings captures,
+Wayland reported zero-copy presentation. Of 1,753 adjacent presented
+intervals in those archived runs, 442 lasted 16.1–17.5 ms and 930 lasted
+8.2–8.5 ms. The earlier 16–17 ms traces also typically advanced the
+display counter by one per frame, which fits slower adaptive refreshes.
+The mode comparison measures the composited path. It leaves the earlier
+slow cadence open because neither side reproduced zero-copy presentation.
+Two additional cube replays in adaptive mode also used the composited
+path and had an 8.33 ms median, with isolated gaps still present.
+
+#### Zero-copy presentation at 100% scale
+
+At native resolution and 100% scale, the fullscreen 2D Settings control
+used zero-copy presentation with both fixed and adaptive refresh. The two
+fixed 120 Hz runs held 8.33–8.34 ms between frames. Both adaptive FIFO
+runs settled at 16.8–16.9 ms, with median swapchain acquires around 13.5 ms.
+Two more captures with the panel's native SDR color mode at 200% scale
+showed the same difference. Another control changed from composited to
+zero-copy midway through Settings at 200% scale. Its intervals changed
+from 8.33 ms to about 17 ms when that happened. These controls used the
+same renderer and did not toggle HDR. The earlier comparison had sampled
+the composited path.
+
+A standalone Vulkan program using only a clear operation and Wayland
+reproduced occasional 40–52 ms presentation gaps with zero-copy. It
+otherwise held a median of about 8.34 ms with FIFO and Mailbox at both
+refresh settings. The 16–17 ms sustained cadence therefore depends on
+more than enabling adaptive refresh and zero-copy alone. Four follow-up
+FIFO captures added either 2.5 or 4 ms of CPU delay between acquiring and
+submitting each frame, under both fixed and adaptive refresh. All four
+retained the 8.33–8.34 ms median.
+
+Six game replays at 100% scale with adaptive refresh switched HDR and
+continued into Freeplay. Two FIFO runs settled near 16.6–16.7 ms in
+Settings and through the switch. The third held an 8.34 ms median with
+one 41.7 ms gap around the switch. All three fullscreen Mailbox runs
+held 8.34 ms through Settings, the HDR switch, and the first measured
+second of driving. Start Race to countdown was 1.24–1.26 seconds with
+either mode. The fullscreen Mailbox replays used a temporary Vulkan
+override. They made about 4.5–4.9 presentation requests per displayed
+frame in Settings and 1.3–1.5 during the sampled racing interval.
+
+Linux fullscreen Mailbox is available through
+`NFM_EXPERIMENT_FULLSCREEN_MAILBOX=1`. It remains opt-in given the extra
+work in Settings and the isolated presentation gaps seen in some other
+captures. Bevy selects FIFO if the surface does not support Mailbox.
+
+Four follow-up fullscreen FIFO replays ran with the panel set to fixed
+120 Hz at 100% scale. Settings held 8.34 ms in all four. The game completed
+HDR on and off with fresh and reused caches, then reached the race
+countdown 1.24 seconds after Start Race in each run. The measured driving
+interval held 8.34 ms in three runs. The fourth had an isolated 50 ms gap
+with a 54 ms swapchain acquire at the recurring compositor hitch phase.
+
+The HDR transition interval still had occasional 16.67 ms gaps. Two
+additional controls showed the same pattern without changing HDR. Both
+held 8.34 ms in Settings, then missed one refresh roughly every 25 ms
+for the first 100 ms after returning to the 3D menu. This reproduces the
+short post-return issue independently of the HDR allocation. The panel
+mode was verified before and after the four HDR replays.
+
+#### Frame completion when returning to the 3D menu
+
+Six release controls closed Settings without changing HDR at fixed 120 Hz
+and 100% scale. They covered both Settings camera paths, HDR and SDR, and
+HDR with MSAA off. All six fullscreen FIFO replays used zero-copy
+presentation. Each missed three refreshes in the first 100 ms after
+Settings closed and 23 in the first 600 ms. The same uneven cadence was
+already visible in the 3D menu before opening Settings. The typical
+post-return pattern was alternating 8.33 and 16.67 ms display intervals.
+
+A disposable Vulkan probe observed completion on the game's GPU queue and
+matched frame submissions to Wayland presentation feedback. FIFO allowed
+an independent check against the image index and Wayland buffer ID.
+In the HDR control with MSAA off, the missed-refresh frames in the first
+100 ms were committed to Wayland before the skipped refresh, and graphics
+queue completion was observed about 7 ms before that refresh. The
+matching HDR 2× MSAA examples usually completed about 4 ms before it.
+Lowering the measured time to GPU completion to about 6.5 ms by disabling
+MSAA preserved the same pattern. The observed delay came after the game
+submitted the frame. Availability of the fence to the compositor and its
+presentation scheduling remain open.
+
+Three fullscreen Mailbox comparisons at the same resolution and refresh
+rate missed zero or one refresh in the first 100 ms and five to ten in
+600 ms. Two FIFO controls in a near-native, composited 2880×1853 window
+held 120 Hz through the first 100 ms without MSAA. One had an isolated
+long gap later in the sample. These comparisons associate the repeatable
+cadence with the fullscreen presentation path on this setup. The
+composited window also had a slightly smaller render area.
+
+#### Native resolution, HDR, and 4× MSAA at 120 Hz
+
+Five release replays used the native 2880×1920 panel at fixed 120 Hz and
+100% scale. The quality fixture checked the camera format, sample count,
+and physical size in the menu and at race countdown. The flow went
+through the 3D menu, Settings, and a seven-car Freeplay race, including
+eight seconds after driving began. GPU timestamps bracketed the frame's
+render graph command buffers, separately from Wayland presentation. One
+4× replay disabled those timestamp queries as a control.
+
+| Fullscreen setting | 3D menu displayed FPS | Driving displayed FPS | 3D menu GPU p95 | Driving GPU p95 |
+| --- | ---: | ---: | ---: | ---: |
+| HDR, 4× MSAA, FIFO | 71.0 | 81.8 | 11.90 ms | 11.53 ms |
+| HDR, 4× MSAA, Mailbox | 96.8 | 113.6 | 11.01 ms | 9.20 ms |
+| HDR, 4× MSAA, Mailbox, GPU queries off | 92.8 | 110.2 | — | — |
+| HDR, 2× MSAA, FIFO comparison | 80.0 | 80.7 | 8.87 ms | 8.97 ms |
+
+The 120 Hz budget is 8.33 ms. In the 4× Mailbox replay, 59 of 126 sampled
+menu frames and 192 of 759 sampled driving frames exceeded that budget on
+the GPU. The 2D Settings view used about 1.8 ms of GPU time. An additional
+4× FIFO replay switched from SDR to HDR in Settings and again exceeded
+the budget during launch, countdown, and driving once HDR was active.
+Native-resolution HDR with 4× MSAA does not sustain a game-side 120 Hz
+budget on the tested Radeon 780M. These samples identify a rendering
+cost independent of the previously traced presentation waits. The
+temporary quality driver and GPU timestamp hooks were removed.
+
+#### Resolve the 3D scene after transparency
+
+The separate Bevy main passes resolved the native-size MSAA color target
+after opaque geometry and again after transparent draws. The game now
+draws sorted transparency in the same multisampled pass, after the
+existing ground, relief, opaque, and alpha-mask phases. Transmission
+and atmosphere still run between the passes when active. Bevy still
+handles order-independent transparency in its own pass.
+
+Two release replays per variant used 2880×1920, HDR, 4× MSAA, fullscreen
+Mailbox, and the same seven-car race. The two runs are listed in capture
+order. The first three completed their game replays with Wayland
+discarding all presentation feedback.
+
+| Main pass configuration | 3D menu GPU p95 | Driving GPU p95 |
+| --- | ---: | ---: |
+| Separate passes | 12.06 / 8.09 ms | 8.94 / 8.58 ms |
+| Combined pass | 9.43 / 9.24 ms | 6.88 / 6.67 ms |
+| Combined pass and discarded MSAA color store | 9.16 / 9.39 ms | 6.76 / 9.61 ms |
+
+Combining the passes removed about 2 ms of driving GPU time at p95.
+In the two replays that had full presentation feedback, driving increased
+from 114.8 to 118.4 displayed fps. The combined replay still had one
+sample above 8.33 ms out of 980 driving frames and two above budget out
+of 333 countdown frames. Menu results varied across runs and still
+exceeded budget. The combined pass retains the MSAA color store.
+
+Two further alternating pairs recorded Wayland feedback and GPU clocks.
+The combined pass brought menu GPU p95 from 8.33–8.41 ms to 6.98–7.40 ms
+and driving GPU p95 from 8.74–9.62 ms to 6.99–7.04 ms. The corresponding
+driving rates were 108.0 displayed fps with separate passes and
+117.3–117.6 with the combined pass. With the combined pass, 1 of 382
+menu samples, 0 of 710 countdown samples, and 4 of 1,957 driving
+samples went over 8.33 ms. Median driving core clocks were between
+2.13 and 2.23 GHz across these runs. Median driving GPU utilization
+fell from 98–99% to 91–93%.
+
+The same replays reopened the HDR scene from Settings without changing
+its format. The combined pass kept all 27 sampled frames in that return
+window under budget. In the two menu-to-race descents, the GPU had zero
+samples over budget with the combined pass and 175 with separate passes.
+
+Two more replays switched from SDR to HDR and immediately closed
+Settings. The 2D cover's maximum GPU time was 2.27 ms in FIFO and 1.15 ms
+in Mailbox. After the cover, the Mailbox replay had zero GPU overruns
+through the return to menu, the descent, and driving, with one overrun
+during countdown. One launch frame also recorded a 17.81 ms render
+submit span. Matching that sample to the Vulkan trace found 14.63 ms
+inside `vkQueuePresentKHR` after the GPU queue submissions. The FIFO
+replay reached 8.58 ms GPU p95 after closing and
+9.96 ms while driving. These two runs completed without Wayland
+presentation feedback, so they measured game-side timings only.
+
+The ground phase was the largest named GPU span in the remaining
+steady-state overruns. It also reached 5.07 ms during one menu-to-race
+descent. That span includes the decorative ground, road artwork, and
+backdrop geometry. Per-group GPU timings would distinguish the draws.
+
+#### Headroom and ground work at native resolution
+
+The display refresh interval remains 8.33 ms at 120 Hz. A working GPU
+target of roughly 7 ms leaves about 1.3 ms for variation and delivery.
+The game's measured budget is diagnostic. It does not control pacing.
+
+Six release replays kept 2880×1920 and 4× MSAA, with HDR active by race
+launch. Five timed the render graph and split the existing ground draws
+in place by their layer order. The sixth disabled GPU queries and the
+native tracer as a control.
+
+| Interval | Fullscreen Mailbox GPU p95 | Fullscreen FIFO GPU p95 |
+| --- | ---: | ---: |
+| Opening 3D menu, already in HDR | 9.46–9.74 ms | 9.73 ms |
+| After Settings closed in HDR | 6.88–7.63 ms | 9.92–9.95 ms |
+| Menu-to-race descent | 7.21–8.00 ms | 10.18–10.22 ms |
+| Driving | 6.84–7.24 ms | 9.70–10.11 ms |
+
+In the two Mailbox opening HDR menus, the decorative ground field took
+1.88–1.96 ms at median. Road paint and rough relief together took about
+0.10 ms. The tonemapping and final output medians totalled 2.04–2.12 ms.
+The decorative field remained significant during the descent. In
+driving, the field took 0.33–0.68 ms and layer-zero draws, which include
+backdrops and some road geometry, took 0.74–0.87 ms. None of the 2,772
+sampled Mailbox driving frames exceeded the GPU's 8.33 ms budget.
+Two of those runs recorded 117.9 and 118.9 displayed fps while driving.
+
+The slower opening menus coincided with lower GPU memory clocks.
+Both FIFO replays stayed at the reported 1600 MHz during the HDR return
+and driving, while the Mailbox replays spent nearly all of those
+intervals at 2800 MHz. This establishes an association under the tested
+conditions. The replays used automatic clocks and did not isolate the
+reason for the clock changes.
+
+The 14.63 ms present call from the earlier launch did not recur. Across
+five native traces, the longest present call between Start Race and
+countdown was 0.57 ms. Two Mailbox replays observed 11.99 and 13.37 ms
+render-graph submit spans at countdown while native queue submission and
+present calls were short. The replay with GPU queries and the native
+tracer disabled had no over-budget render-submit span between closing
+Settings and the end of driving. The temporary replay and timing hooks
+were removed.
+
+#### Frame-by-frame reporting
+
+The CPU report now joins main-world and render-world records by frame
+ID. It reports preparation through queue submission, surface preparation,
+and time after the render graph independently. GPU summaries use render
+graph timestamps, count samples above both thresholds, and show the
+largest pass spans from the same sample as the maximum. The decorative
+ground field has its own pass timing.
+
+Five release replays verified the reports at 2880×1920 and 4× MSAA.
+The native trace matched 51–56 ms of surface preparation to waits in
+`vkAcquireNextImageKHR`. One 54.53 ms surface stall also reproduced with
+GPU queries and native tracing disabled, with 3.24 ms of render readiness
+in that frame. The largest present call during race launch was 0.49 ms.
+
+Opening Settings with HDR already active had a 21.26 ms readiness
+spike in FIFO and a 26.42 ms spike in Mailbox. The native stacks
+identified two 64 MiB Vulkan allocations while Bevy prepared the 2D
+cover's view and depth textures. In a separate SDR-to-HDR switch, a
+169.45 MiB worker allocation took 21.61 ms while the render thread spent
+24.25 ms parked. The frame's readiness was 28.98 ms, with zero pending
+pipelines. The CPU-only control also captured a separate 16.63 ms
+readiness outlier late in driving. Its specific operation is still open.
+
+The two already-HDR runs again showed different GPU throughput. The
+FIFO reporting windows sustained 9.29–9.56 ms GPU p95 during driving.
+Mailbox reported 7.40–7.75 ms in the windows ending during driving, with
+zero samples above 8.33 ms in those windows. The decorative field took
+2.02 ms in a slow opening menu sample, and the layer-zero ground and
+backdrop group reached 2.86 ms in a slow countdown sample.
+
 #### SDR-to-HDR handoff with reserved color textures
 
 A disposable release control reserved the HDR scene textures after the

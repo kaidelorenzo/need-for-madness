@@ -29,8 +29,8 @@ Each generated backdrop is batched into an ordinary Bevy mesh. Existing polygon
 triangulation handles the outlines; vertex colors and opaque unlit materials
 retain the painter's shading. Scenery casts and receives no dynamic shadows.
 The race and preview cameras share a 20 km far plane. Stars sit behind the
-expanded backdrops with their previous angular size. The menu overview hides
-both backdrops along with perimeter artwork, keeping opaque clouds out of the map view.
+expanded backdrops with their previous angular size. After the menu reveals the
+preview, backdrops and perimeter artwork stay visible as the camera descends.
 
 ## Atmospheric shading policy
 
