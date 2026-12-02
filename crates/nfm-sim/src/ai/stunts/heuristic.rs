@@ -21,6 +21,7 @@ struct Candidate {
     preparation: f64,
     reward: f32,
     target: bool,
+    long_protection: bool,
     navigation: bool,
     /// Advisory tie-break only: resource sufficiency and effort come first.
     landing_error: f32,
@@ -31,6 +32,7 @@ impl Candidate {
     fn better(&self, other: &Self) -> bool {
         self.target
             .cmp(&other.target)
+            .then_with(|| self.long_protection.cmp(&other.long_protection))
             .then_with(|| self.navigation.cmp(&other.navigation))
             .then_with(|| {
                 if self.target && other.target {
@@ -182,6 +184,12 @@ fn best_candidate(
             preparation,
             reward,
             target: resource_goal(ctx, config, reward),
+            // The source grants twice the protection when a cap-reaching
+            // stunt earns more than 150. Prefer it when replenishing power.
+            long_protection: config.reserve_below_ms > 0
+                && needs_reward(ctx, config)
+                && reward > 150.0
+                && ctx.me.power + reward > 98.0,
             navigation: navigation == Some(maneuver),
             landing_error: landing_error.map_or(0.0, |error| {
                 // Signed input duration comes from the existing actuator

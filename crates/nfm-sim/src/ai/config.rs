@@ -67,7 +67,10 @@ impl Default for Profile {
             ],
             controllers: vec![
                 Controller::Recover(Recovery::default()),
-                Controller::Stunts(Stunts::default()),
+                Controller::Stunts(Stunts {
+                    power_below: 98,
+                    ..Stunts::default()
+                }),
                 Controller::Drive(Driving::default()),
             ],
         }

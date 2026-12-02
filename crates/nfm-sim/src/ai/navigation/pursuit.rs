@@ -145,7 +145,15 @@ fn rejoin(
     let preview =
         f64::from(speed.abs()) * f64::from(LEGACY_UPDATES_PER_SECOND) * f64::from(milliseconds)
             / 1000.0;
-    let ahead = (along + preview.max(cross)).clamp(0.0, length);
+    // Outside the racing corridor, use the lateral error as the merge length.
+    // A high cruising speed otherwise makes the aim follow the road far ahead
+    // and leaves the car parallel to the racing line for longer.
+    let merge = if cross > f64::from(corridor) {
+        cross
+    } else {
+        preview.max(cross)
+    };
+    let ahead = (along + merge).clamp(0.0, length);
     if cross <= f64::from(corridor) && ahead >= length {
         // Close enough for corner preview to spend its remaining lookahead on
         // the outgoing segment. Farther away, track the line ahead instead of
@@ -276,6 +284,11 @@ mod tests {
         let end = [0, -10000];
         let aim = rejoin([4000., 0., -2000.], start, end, 200., 450, 2000).unwrap();
         assert_eq!(aim, [0, -6000]);
+        assert_eq!(
+            rejoin([4000., 0., -2000.], start, end, 500., 1000, 2000),
+            Some(aim),
+            "a long speed preview must not keep a wide car off the racing line"
+        );
         // The forward distance matches lateral correction: a 45 degree merge,
         // rather than an abrupt turn perpendicular to the road.
         assert_eq!(
