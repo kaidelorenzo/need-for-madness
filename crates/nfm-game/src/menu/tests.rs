@@ -4691,8 +4691,33 @@ fn choose_room_role(app: &mut App, spectating: bool) {
 
 #[test]
 fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
-    for from_menu in [false, true] {
+    #[derive(Resource, Default)]
+    struct InstalledReplacement(Option<bool>);
+
+    for (from_menu, matching_grid) in [(false, false), (true, true), (true, false)] {
         let mut app = launch_app(from_menu);
+        app.init_resource::<InstalledReplacement>().add_systems(
+            Update,
+            (|mut installed: ResMut<InstalledReplacement>,
+              prepared: Option<Res<crate::presentation::PreparedRace>>| {
+                installed.0 = Some(prepared.is_some());
+            })
+            .after(crate::race::RaceSystems::Load)
+            .before(crate::presentation::setup)
+            .run_if(resource_added::<Race>),
+        );
+        if from_menu && !matching_grid {
+            app.add_systems(
+                Update,
+                (|grid: Option<ResMut<crate::presentation::GridHandoff>>| {
+                    if let Some(mut grid) = grid {
+                        grid.0[0] ^= 1;
+                    }
+                })
+                .before(crate::race::RaceSystems::Load)
+                .run_if(resource_added::<crate::presentation::GridHandoff>),
+            );
+        }
         let preview = if from_menu {
             open_mode(&mut app);
             wait(&mut app, ready);
@@ -4752,11 +4777,17 @@ fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
             app.world().resource::<Race>().mode,
             crate::race::Mode::Offline(_)
         ));
+        assert_eq!(
+            app.world().resource::<InstalledReplacement>().0,
+            Some(!matching_grid),
+            "only a matching menu grid can skip preparing replacements"
+        );
         if let Some(root) = preview {
-            assert!(app.world().get_entity(root).is_ok());
-            assert!(
+            assert_eq!(app.world().get_entity(root).is_ok(), matching_grid);
+            assert_eq!(
                 app.world()
-                    .contains_resource::<crate::presentation::GridHandoff>()
+                    .contains_resource::<crate::presentation::GridHandoff>(),
+                matching_grid
             );
             let raced_cars = app
                 .world_mut()
@@ -4765,11 +4796,15 @@ fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
                 .collect::<Vec<_>>();
             return_to_menu(&mut app);
             wait(&mut app, ready);
-            assert_eq!(app.world().resource::<preview::Scene>().root, root);
-            assert_eq!(
-                app.world().get::<Visibility>(root),
-                Some(&Visibility::Inherited)
-            );
+            if matching_grid {
+                assert_eq!(app.world().resource::<preview::Scene>().root, root);
+                assert_eq!(
+                    app.world().get::<Visibility>(root),
+                    Some(&Visibility::Inherited)
+                );
+            } else {
+                assert!(app.world().get_entity(root).is_err());
+            }
             for car in raced_cars {
                 assert!(app.world().get_entity(car).is_err());
             }
