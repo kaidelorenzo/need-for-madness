@@ -23,6 +23,7 @@ pub(super) enum Reservation {
 
 #[derive(Clone, Copy)]
 pub(super) struct View {
+    pub(super) color_format: TextureFormat,
     color_usage: TextureUsages,
     depth: DepthTarget,
 }
@@ -45,11 +46,14 @@ impl View {
         const MAX_PIXELS: u64 = 2880 * 1920;
         let size = scene.size?;
         (scene.hdr
-            && scene.format == TextureFormat::Rgba16Float
             && alternate(scene.samples).is_some()
             && size.min_element() > 0
             && u64::from(size.x) * u64::from(size.y) <= MAX_PIXELS)
-            .then_some(Self { color_usage, depth })
+            .then_some(Self {
+                color_format: scene.format,
+                color_usage,
+                depth,
+            })
     }
 
     pub(super) fn size(self) -> UVec2 {
@@ -57,7 +61,9 @@ impl View {
     }
 
     fn same_targets(self, other: Self) -> bool {
-        self.color_usage == other.color_usage && self.matches_depth(other.depth)
+        self.color_format == other.color_format
+            && self.color_usage == other.color_usage
+            && self.matches_depth(other.depth)
     }
 
     fn matches_depth(self, depth: DepthTarget) -> bool {
@@ -70,7 +76,7 @@ impl View {
 
     fn supported_by(self, adapter: &RenderAdapter) -> bool {
         [
-            (TextureFormat::Rgba16Float, TextureUsages::RENDER_ATTACHMENT),
+            (self.color_format, TextureUsages::RENDER_ATTACHMENT),
             (CORE_3D_DEPTH_FORMAT, self.depth.usage),
         ]
         .into_iter()
@@ -186,6 +192,10 @@ mod tests {
         let native = UVec2::new(2880, 1920);
         let view = hdr_view(native, Msaa::Sample2).unwrap();
         assert!(view.same_targets(hdr_view(native, Msaa::Sample4).unwrap()));
+        assert!(!view.same_targets(View {
+            color_format: TextureFormat::Rg11b10Ufloat,
+            ..view
+        }));
         assert!(view.matches_request(&Request::new(true, native, Msaa::Sample4)));
         assert!(!view.matches_request(&Request::new(false, native, Msaa::Sample4)));
         assert!(!view.matches_request(&Request::new(true, native, Msaa::Off)));

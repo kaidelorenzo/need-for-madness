@@ -1,4 +1,5 @@
 //! On-demand HDR and MSAA handoff for the persistent game camera.
+mod color_format;
 mod cover;
 mod reservation;
 mod spinner;
@@ -26,6 +27,7 @@ use bevy::{
     },
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
 };
+use color_format::HdrColorFormat;
 use std::{
     sync::{
         Arc,
@@ -170,6 +172,7 @@ pub(super) fn install(app: &mut App) {
         return;
     };
     render.init_resource::<Targets>();
+    color_format::install(render);
     render.add_systems(RenderStartup, warm_command_pools);
     // Bevy 0.20 exposes the target preparation system and the texture cache separately.
     // Run the same system with a private color cache, leaving the shared cache available
@@ -350,7 +353,7 @@ fn prepare(world: &mut World) {
             {
                 targets.active.get(
                     &device,
-                    sampled_color_descriptor(view.size(), TextureFormat::Rgba16Float, samples),
+                    sampled_color_descriptor(view.size(), view.color_format, samples),
                 );
             }
             targets.active.update();
@@ -619,6 +622,7 @@ type TargetViews<'w, 's> = Query<
 fn progress(
     transition: Option<Res<Transition>>,
     device: Res<RenderDevice>,
+    hdr_format: Res<HdrColorFormat>,
     spinner: Option<Res<spinner::Spinner>>,
     pipelines: Res<PipelineCache>,
     cameras: Res<SortedCameras>,
@@ -711,7 +715,7 @@ fn progress(
         return;
     }
     let format = if request.hdr {
-        TextureFormat::Rgba16Float
+        hdr_format.0
     } else {
         let Some(format) = output.and_then(ViewTarget::out_texture_view_format) else {
             return;

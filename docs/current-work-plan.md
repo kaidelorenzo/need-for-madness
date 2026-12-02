@@ -8118,6 +8118,56 @@ outside the named draws was 2.99–3.00 ms under that filter. All four
 arms still produced overruns across their full samples. The store
 operation change stayed in the replay.
 
+#### Packed floating-point color for the HDR scene
+
+The packed RGB11/11/10 floating-point format uses four bytes per
+color sample. RGBA16 uses eight. Both release variants rendered the
+scene at the native 2880×1920 with HDR, 4× MSAA, and the same lighting,
+depth, transparencies, and draw order. The prototype verified that
+the Radeon 780M supported blending, filtering, and multisample
+resolve with the packed target. Vulkan tracing confirmed that the
+packed 2× and 4× images were both created.
+
+Two RGBA16 controls and three packed runs measured the 12-second
+Stage 26 menu dwell after the 2×-to-4× Settings transition. The
+replays included cold and warm shader caches and verified the
+camera and saved settings.
+
+| HDR scene color | Median main-pass time outside timed draws | GPU p99 | GPU p99.9 | GPU peak | Samples over 8.33 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| RGBA16 float | 3.00 ms | 7.15 ms | 8.13 ms | 8.52 ms | 1 / 1,855 |
+| RGB11/11/10 float | 1.49 ms | 5.77 ms | 6.53 ms | 6.94 ms | 0 / 3,506 |
+
+The packed target has lower color precision and omits alpha. The
+persistent game camera draws an opaque scene, and the separate
+Settings cover owns its own target. The compared Stage 26 sky
+samples changed by up to nine levels in an 8-bit channel, compared
+with up to three levels between consecutive RGBA16 captures at
+those points. The Stage 24 night screenshot had an RGB root mean
+square difference of 1.11 levels. The prototype also completed the
+Stage 26 menu-to-race roundtrip, including restoring the preview.
+
+On Linux Vulkan, the game selects the packed scene format at render
+startup when the device supports the format, blending and filtering,
+and 2× and 4× MSAA with resolve. Other configurations use RGBA16.
+The game applies the selected format to the scene's UI and view
+pipeline keys and uses it for startup reservations and replacement
+HDR targets. The selected format stays fixed across MSAA changes.
+
+The integrated release completed a cold 2× → 4× → 2× → 4× replay
+without creating any full-size images after Back. In two
+independent Stage 26 4× returns it recorded no GPU overruns in
+2,115 samples, with p99.9 of 5.80 ms and a 6.14 ms peak. CPU render
+readiness peaked at 5.03 ms in those post-close windows. Wayland
+feedback still recorded eight intervals above 10 ms across the two
+runs, with a 66.67 ms peak.
+
+Separate native release replays verified HDR on and off at 4×,
+a Stage 26 race and return to its retained preview, and an HDR
+2×-to-4× change with the RGBA16 fallback selected by Bevy's
+lower-feature device configuration.
+The isolated game suite passed 354 tests.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
