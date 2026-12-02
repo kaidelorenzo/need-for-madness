@@ -2,6 +2,7 @@
 use bevy::{
     audio::{ChannelCount, Decodable, SampleRate, Source},
     prelude::*,
+    tasks::IoTaskPool,
 };
 use std::{
     sync::{
@@ -28,10 +29,32 @@ pub(super) enum Error {
 pub(super) struct TrackerAudio {
     pub title: Option<String>,
     pub gain: f32,
-    samples: Arc<[i16]>,
+    samples: Arc<PcmSamples>,
     channels: ChannelCount,
     sample_rate: SampleRate,
 }
+
+struct PcmSamples(Box<[i16]>);
+
+impl std::ops::Deref for PcmSamples {
+    type Target = [i16];
+
+    fn deref(&self) -> &[i16] {
+        &self.0
+    }
+}
+
+impl Drop for PcmSamples {
+    fn drop(&mut self) {
+        // The last reference can be released under Bevy's asset-server lock
+        // or by the audio mixer. Free the large allocation on the I/O pool.
+        if let Some(pool) = IoTaskPool::try_get() {
+            let samples = std::mem::take(&mut self.0);
+            pool.spawn(async move { drop(samples) }).detach();
+        }
+    }
+}
+
 pub(super) fn render(bytes: &[u8]) -> Result<TrackerAudio, Error> {
     let module = Module::load_mod(bytes).map_err(|e| Error::Module(e.to_string()))?;
     let mut player = XmrsPlayer::new(&module, RATE, 0);
@@ -70,7 +93,7 @@ pub(super) fn render(bytes: &[u8]) -> Result<TrackerAudio, Error> {
         gain: 1.0,
         title: Some(module.name.trim_matches(char::from(0)).trim().to_owned())
             .filter(|title| !title.is_empty()),
-        samples: samples.into(),
+        samples: Arc::new(PcmSamples(samples.into_boxed_slice())),
         channels: ChannelCount::new(2).expect("stereo"),
         sample_rate: SampleRate::new(RATE).expect("positive sample rate"),
     })
@@ -124,7 +147,7 @@ pub(super) fn decode(bytes: Vec<u8>, is_mod: bool) -> Result<TrackerAudio, Error
     Ok(TrackerAudio {
         gain: 1.0,
         title: None,
-        samples: samples.into(),
+        samples: Arc::new(PcmSamples(samples.into_boxed_slice())),
         channels,
         sample_rate,
     })
@@ -140,9 +163,9 @@ impl Decodable for TrackerAudio {
         }
     }
 }
-/// One shared PCM allocation, with no per-loop buffering or allocations on the audio thread.
+/// Playback reuses the shared PCM buffer across loops.
 pub(super) struct LoopingPcm {
-    samples: Arc<[i16]>,
+    samples: Arc<PcmSamples>,
     cursor: usize,
     channels: ChannelCount,
     sample_rate: SampleRate,
