@@ -341,7 +341,34 @@ fn lift_time(clearance: f64, slope: f64) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{expected_reward, lift_time};
+    use super::{Candidate, Maneuver, expected_reward, lift_time};
+
+    #[test]
+    fn prefers_longer_power_protection_when_both_stunts_meet_the_target() {
+        let short = Candidate {
+            maneuver: Maneuver::RollLeft,
+            milliseconds: 500,
+            preparation: 0.0,
+            reward: 90.0,
+            target: true,
+            long_protection: false,
+            navigation: true,
+            landing_error: 0.0,
+            lift: false,
+            estimated_seconds: 0.5,
+        };
+        let long = Candidate {
+            maneuver: Maneuver::BackFlip,
+            milliseconds: 800,
+            reward: 155.0,
+            long_protection: true,
+            navigation: false,
+            estimated_seconds: 0.8,
+            ..short
+        };
+        assert!(long.better(&short));
+        assert!(!short.better(&long));
+    }
 
     #[test]
     fn equally_useful_rolls_choose_the_direction_that_reduces_lateral_error() {
