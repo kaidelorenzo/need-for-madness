@@ -158,7 +158,7 @@ fn continuous(
 ) {
     let mut desired: Vec<_> = race
         .as_ref()
-        .filter(|race| race.error.is_none())
+        .filter(|race| sounds.volume > 0.0 && race.error.is_none())
         .zip(settings.as_deref())
         .and_then(|(race, settings)| {
             desired_loops(race, &settings.options.cars, camera.spectated_player)
@@ -299,7 +299,8 @@ fn events(
                 .unwrap_or(car),
         );
         for impact in observer.observe_opponents(frame, cars, player, race.definition.tick_hz()) {
-            if *budget == 0 || local_position.distance(impact.position) > NEARBY_OPPONENT_DISTANCE {
+            let distance = local_position.distance(impact.position);
+            if sounds.volume <= 0.0 || *budget == 0 || distance > NEARBY_OPPONENT_DISTANCE {
                 continue;
             }
             *budget -= 1;
@@ -344,6 +345,11 @@ fn events(
 }
 
 fn spawn_local(commands: &mut Commands, sounds: &Sounds, sample: &str, important: bool) {
+    // The observer has already consumed this cue, so raising the volume
+    // resumes playback from the next cue.
+    if sounds.volume <= 0.0 {
+        return;
+    }
     let mut voice = commands.spawn((
         EffectVoice,
         OneShot,
@@ -581,6 +587,45 @@ mod tests {
             assert_eq!(gain, 0.0);
         }
     }
+    #[test]
+    fn zero_volume_skips_countdown_voices_and_consumes_the_cue() {
+        use bevy::ecs::system::RunSystemOnce;
+        let definition = nfm_sim::definition::RaceDefinition::practice(
+            nfm_sim::roster::PlayerCount::new(1).unwrap(),
+        );
+        let simulation = Simulation::from_definition(&definition);
+        let snapshot = simulation.snapshot();
+        let hz = definition.tick_hz();
+        let mut world = World::new();
+        world.insert_resource(Race {
+            mode: Mode::offline(simulation),
+            previous: snapshot.clone(),
+            current: snapshot,
+            definition: definition.into(),
+            error: None,
+            start: crate::race::StartSequence::Countdown { ticks_left: 3 * hz },
+        });
+        world.init_resource::<CameraSettings>();
+        world.init_resource::<EventObserver>();
+        world.insert_resource(Sounds {
+            handles: BTreeMap::from([("two.wav".into(), Handle::default())]),
+            volume: 0.0,
+            muted: false,
+        });
+        let mut voices = world.query_filtered::<Entity, With<OneShot>>();
+        world.run_system_once(events).unwrap();
+        assert_eq!(voices.iter(&world).count(), 0);
+
+        world.resource_mut::<Sounds>().volume = 0.5;
+        world.run_system_once(events).unwrap();
+        assert_eq!(voices.iter(&world).count(), 0);
+
+        world.resource_mut::<Race>().start =
+            crate::race::StartSequence::Countdown { ticks_left: 2 * hz };
+        world.run_system_once(events).unwrap();
+        assert_eq!(voices.iter(&world).count(), 1);
+    }
+
     #[test]
     fn busy_impact_voices_do_not_suppress_the_full_power_stunt_sound() {
         use bevy::ecs::system::RunSystemOnce;
