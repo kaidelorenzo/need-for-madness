@@ -15,6 +15,10 @@ pub(super) enum Choice {
     },
     Lift,
 }
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Independent resource, navigation and lift checks"
+)]
 struct Candidate {
     maneuver: Maneuver,
     milliseconds: u16,

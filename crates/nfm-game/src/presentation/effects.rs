@@ -83,7 +83,7 @@ pub(super) fn emit(
         let ticks = frame.saturating_sub(race.previous.frame).max(1) as f32;
         #[allow(clippy::cast_precision_loss)] // Validated simulation rates are small.
         let ticks_per_second = race.definition.tick_hz() as f32;
-        let speed = position_delta.x.hypot(position_delta.z) * ticks_per_second / ticks;
+        let chassis_speed = position_delta.x.hypot(position_delta.z) * ticks_per_second / ticks;
         let surface = || {
             race.definition
                 .track()
@@ -96,8 +96,7 @@ pub(super) fn emit(
                 previous,
                 race.definition.track(),
                 &mut observer.observed[id],
-                active,
-                speed,
+                active.then_some(chassis_speed),
                 seed,
             );
         }
@@ -105,7 +104,7 @@ pub(super) fn emit(
             ^ u32::try_from(step & u64::from(u32::MAX))
                 .expect("masked visual seed")
                 .wrapping_mul(0x85eb_ca6b);
-        if active && speed > 8.4 {
+        if active && chassis_speed > 8.4 {
             if current.physics.wtouch {
                 if current.physics.capsized {
                     if scrape_due {
@@ -140,8 +139,7 @@ fn emit_events(
     previous: &CarSnapshot,
     track: &Track,
     history: &mut CarEffects,
-    active: bool,
-    speed: f32,
+    active_chassis_speed: Option<f32>,
     seed: u32,
 ) {
     let id = usize::from(current.id.0);
@@ -182,7 +180,10 @@ fn emit_events(
         emitter.burst(center, seed.rotate_left(13), 12, Kind::Fragment(id));
         emitter.burst(center, seed.rotate_left(5), 16, Kind::Spark);
     }
-    if active && current.physics.wtouch && !current.physics.capsized {
+    if let Some(chassis_speed) = active_chassis_speed
+        && current.physics.wtouch
+        && !current.physics.capsized
+    {
         if !previous.physics.wtouch && previous.physics.motion_velocity()[1] > 30.0 {
             let kind = if track.surface_skid([current.body.x, current.body.z]) == 0 {
                 Kind::TireSmoke
@@ -191,7 +192,7 @@ fn emit_events(
             };
             wheel_puff(emitter, current, seed, kind);
             wheel_puff(emitter, current, seed ^ 1, kind);
-        } else if skidded && speed > 1.0 {
+        } else if skidded && chassis_speed > 1.0 {
             let kind = if current.physics.skid_surface == 0 {
                 Kind::TireSmoke
             } else {
