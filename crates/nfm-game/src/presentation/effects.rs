@@ -25,6 +25,7 @@ pub(super) struct EffectObserver {
 struct CarEffects {
     repairs: Option<u32>,
     skids: Option<u32>,
+    destroyed: Option<bool>,
 }
 pub(super) fn emit(
     mut commands: Commands,
@@ -166,7 +167,12 @@ fn emit_events(
         emitter.burst(center, seed, 24, Kind::Repair);
         emitter.burst(center, seed, 1, Kind::RepairFlash);
     }
-    if current.physics.is_destroyed() && !previous.physics.is_destroyed() {
+    let destroyed = current.physics.is_destroyed();
+    let was_destroyed = history
+        .destroyed
+        .replace(destroyed)
+        .unwrap_or_else(|| previous.physics.is_destroyed());
+    if destroyed && !was_destroyed {
         emitter.burst(center, seed, 1, Kind::Flash);
         emitter.burst(center, seed.rotate_left(13), 12, Kind::Fragment(id));
         emitter.burst(center, seed.rotate_left(5), 16, Kind::Spark);

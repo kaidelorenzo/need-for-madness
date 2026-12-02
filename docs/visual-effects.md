@@ -28,7 +28,9 @@ remain in `presentation/repair.rs`. None modifies the simulation, AI, controls,
 rollback snapshots or physics RNG.
 
 One-shot events use a monotonic frame observer to avoid replaying the same impact
-on every rendered frame. Predicted events can be lost or survive a correction;
+on every rendered frame. The destruction burst compares each car with its last
+observed state so it still plays when the renderer skips the transition tick.
+Predicted events can be lost or survive a correction;
 these are disposable cosmetics, not a guaranteed simulation event stream.
 Continuous dust, scraping and wreck fire use render time, independent of physics
 Hz. Fire/smoke continues over the end screen; driving dust stops when the

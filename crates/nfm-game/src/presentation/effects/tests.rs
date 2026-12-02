@@ -275,6 +275,34 @@ fn impact_landing_skid_repair_and_destruction_have_baseline_effects() {
     );
 }
 #[test]
+fn wreck_burst_survives_skipped_physics_frames() {
+    let mut app = scene();
+    app.update();
+    {
+        let mut race = app.world_mut().resource_mut::<Race>();
+        // The car was destroyed between render updates. Both physics snapshots
+        // already show a wreck when the presentation gets to observe it.
+        race.current.cars[0].physics.dest = true;
+        race.current.frame = 3;
+        race.previous = race.current.clone();
+        race.previous.frame -= 1;
+    }
+    app.update();
+    assert_eq!(count(&mut app, Kind::Flash), 1);
+    assert_eq!(count(&mut app, Kind::Fragment(0)), 12);
+
+    app.update();
+    {
+        let mut race = app.world_mut().resource_mut::<Race>();
+        race.previous = race.current.clone();
+        race.current.frame += 1;
+    }
+    app.update();
+    assert_eq!(count(&mut app, Kind::Flash), 1);
+    assert_eq!(count(&mut app, Kind::Fragment(0)), 12);
+}
+
+#[test]
 fn particles_are_bounded_and_restart_discards_old_effects() {
     let mut app = scene();
     for _ in 0..400 {
