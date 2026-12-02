@@ -8093,6 +8093,31 @@ exceeded 8.33 ms and all ten were within the presentation-gap
 analysis window. The 5,074 samples outside the window met the
 GPU budget.
 
+#### MSAA attachment store operations
+
+Eight native Stage 26 release replays compared retaining both
+attachments with discarding multisampled color, depth, or both at the
+end of the combined main pass. The color resolve still wrote the
+single-sample image. The probe selected discard only when transparency
+could draw in the same pass. Each arm ran with a fresh and a warm
+shader cache, at 2880×1920, fixed 120 Hz FIFO, and HDR 4× after
+closing Settings. The camera and saved preference matched in each
+replay.
+
+| Attachment stores | Median main-pass time outside timed draws | GPU p99 | GPU peak | Samples over 8.33 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Retain both | 3.00 ms | 7.96 ms | 10.45 ms | 8 / 1,821 |
+| Discard color | 3.01 ms | 7.14 ms | 8.92 ms | 1 / 1,922 |
+| Discard depth | 3.00 ms | 7.46 ms | 9.06 ms | 1 / 1,927 |
+| Discard both | 3.01 ms | 7.76 ms | 10.52 ms | 4 / 1,838 |
+
+GPU clock distributions varied across the arms. With sample collection
+bracketed by at least 1700 MHz core and 2800 MHz memory, whole-frame
+GPU p99 was 6.47–6.51 ms across all four arms. Median main-pass time
+outside the named draws was 2.99–3.00 ms under that filter. All four
+arms still produced overruns across their full samples. The store
+operation change stayed in the replay.
+
 ### Nimi's Stage 26 opening
 
 The graphics trace race used seed 0 at 120 Hz with Tornado Shark, Masheen,
