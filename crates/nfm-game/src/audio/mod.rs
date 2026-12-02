@@ -834,20 +834,46 @@ mod tests {
         );
     }
 
+    fn cached_menu_themes(app: &App) -> Vec<(MenuTrack, AssetId<TrackerAudio>)> {
+        app.world()
+            .resource::<Soundtrack>()
+            .menu_handles
+            .iter()
+            .map(|(track, handle)| (*track, handle.id()))
+            .collect::<Vec<_>>()
+    }
+
+    fn enter_music_test_race(app: &mut App) {
+        let definition = std::sync::Arc::new(nfm_sim::definition::RaceDefinition::practice(
+            nfm_sim::roster::PlayerCount::default(),
+        ));
+        let simulation = nfm_sim::race::Simulation::from_definition(&definition);
+        let snapshot = simulation.snapshot();
+        app.insert_resource(RaceSettings {
+            options: nfm_content::RaceOptions {
+                stage: "2".into(),
+                ..default()
+            },
+            humans: nfm_sim::roster::PlayerCount::default(),
+        })
+        .insert_resource(Race {
+            mode: crate::race::Mode::offline(simulation),
+            current: snapshot.clone(),
+            previous: snapshot,
+            definition,
+            error: None,
+            start: crate::race::StartSequence::Running,
+        });
+        app.world_mut().remove_resource::<MenuMusic>();
+        app.update();
+    }
+
     #[test]
     fn race_handoff_keeps_menu_themes_and_uses_the_preloaded_stage_track() {
         use std::time::{Duration, Instant};
         let mut app = menu_music_app();
         let deadline = Instant::now() + Duration::from_secs(30);
-        let cached = |app: &App| {
-            app.world()
-                .resource::<Soundtrack>()
-                .menu_handles
-                .iter()
-                .map(|(track, handle)| (*track, handle.id()))
-                .collect::<Vec<_>>()
-        };
-        let menu_themes = cached(&app);
+        let menu_themes = cached_menu_themes(&app);
         assert_eq!(menu_themes.len(), 3);
         let menu = app
             .world_mut()
@@ -901,30 +927,9 @@ mod tests {
             .resource_mut::<NextState<RacePhase>>()
             .set(RacePhase::Loading);
         app.update();
-        assert_eq!(cached(&app), menu_themes);
+        assert_eq!(cached_menu_themes(&app), menu_themes);
         assert!(app.world().get_entity(track_player).is_ok());
-        let definition = std::sync::Arc::new(nfm_sim::definition::RaceDefinition::practice(
-            nfm_sim::roster::PlayerCount::default(),
-        ));
-        let simulation = nfm_sim::race::Simulation::from_definition(&definition);
-        let snapshot = simulation.snapshot();
-        app.insert_resource(RaceSettings {
-            options: nfm_content::RaceOptions {
-                stage: "2".into(),
-                ..default()
-            },
-            humans: nfm_sim::roster::PlayerCount::default(),
-        })
-        .insert_resource(Race {
-            mode: crate::race::Mode::offline(simulation),
-            current: snapshot.clone(),
-            previous: snapshot,
-            definition,
-            error: None,
-            start: crate::race::StartSequence::Running,
-        });
-        app.world_mut().remove_resource::<MenuMusic>();
-        app.update();
+        enter_music_test_race(&mut app);
         assert!(
             app.world().get_entity(track_player).is_ok(),
             "countdown does not restart the song"
@@ -958,6 +963,6 @@ mod tests {
             "return starts the cached song immediately"
         );
         assert!(app.world().get_entity(track_player).is_err());
-        assert_eq!(cached(&app), menu_themes);
+        assert_eq!(cached_menu_themes(&app), menu_themes);
     }
 }

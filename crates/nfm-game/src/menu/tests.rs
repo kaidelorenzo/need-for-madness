@@ -3652,8 +3652,14 @@ fn p2p_menu_spectators_join_before_and_during_racing_and_return() {
     let frame = race.current.frame;
     settings_key(&mut watcher, KeyCode::Escape);
     assert_eq!(watcher.world().resource::<RaceUi>().page, PausePage::Menu);
-    activate(&mut watcher, navigation::Intent::Pause(PauseChoice::Controls));
-    assert_eq!(watcher.world().resource::<RaceUi>().page, PausePage::Controls);
+    activate(
+        &mut watcher,
+        navigation::Intent::Pause(PauseChoice::Controls),
+    );
+    assert_eq!(
+        watcher.world().resource::<RaceUi>().page,
+        PausePage::Controls
+    );
     pump_apps(&mut [&mut host, &mut driver, &mut watcher], |apps| {
         apps[2].world().resource::<Race>().current.frame > frame + 12
     });
@@ -4789,28 +4795,32 @@ fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
                     .contains_resource::<crate::presentation::GridHandoff>(),
                 matching_grid
             );
-            let raced_cars = app
-                .world_mut()
-                .query_filtered::<Entity, With<crate::presentation::CarVisual>>()
-                .iter(app.world())
-                .collect::<Vec<_>>();
-            return_to_menu(&mut app);
-            wait(&mut app, ready);
-            if matching_grid {
-                assert_eq!(app.world().resource::<preview::Scene>().root, root);
-                assert_eq!(
-                    app.world().get::<Visibility>(root),
-                    Some(&Visibility::Inherited)
-                );
-            } else {
-                assert!(app.world().get_entity(root).is_err());
-            }
-            for car in raced_cars {
-                assert!(app.world().get_entity(car).is_err());
-            }
-            assert!(!app.world().contains_resource::<RetainedStage>());
+            assert_offline_menu_return(&mut app, root, matching_grid);
         }
     }
+}
+
+fn assert_offline_menu_return(app: &mut App, root: Entity, matching_grid: bool) {
+    let raced_cars = app
+        .world_mut()
+        .query_filtered::<Entity, With<crate::presentation::CarVisual>>()
+        .iter(app.world())
+        .collect::<Vec<_>>();
+    return_to_menu(app);
+    wait(app, ready);
+    if matching_grid {
+        assert_eq!(app.world().resource::<preview::Scene>().root, root);
+        assert_eq!(
+            app.world().get::<Visibility>(root),
+            Some(&Visibility::Inherited)
+        );
+    } else {
+        assert!(app.world().get_entity(root).is_err());
+    }
+    for car in raced_cars {
+        assert!(app.world().get_entity(car).is_err());
+    }
+    assert!(!app.world().contains_resource::<RetainedStage>());
 }
 
 #[test]

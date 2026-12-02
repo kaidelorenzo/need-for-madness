@@ -323,22 +323,15 @@ mod tests {
             }
         }
         let image = tread_image();
-        let pixels = image.data.as_ref().unwrap();
+        let (pixels, remainder) = image.data.as_ref().unwrap().as_chunks::<4>();
+        assert_eq!(remainder, []);
         assert!(
-            pixels[..4 * 128 * 4]
-                .chunks_exact(4)
-                .all(|pixel| pixel == [31, 31, 31, 255])
+            pixels[..4 * 128]
+                .iter()
+                .all(|&pixel| pixel == [31, 31, 31, 255])
         );
-        assert!(
-            pixels[4 * 128 * 4..]
-                .chunks_exact(4)
-                .any(|pixel| pixel == [25, 25, 25, 255])
-        );
-        assert!(
-            pixels[4 * 128 * 4..]
-                .chunks_exact(4)
-                .any(|pixel| pixel == [47, 47, 47, 255])
-        );
+        assert!(pixels[4 * 128..].contains(&[25, 25, 25, 255]));
+        assert!(pixels[4 * 128..].contains(&[47, 47, 47, 255]));
     }
 
     use super::*;

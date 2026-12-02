@@ -621,8 +621,7 @@ type TargetViews<'w, 's> = Query<
 
 fn progress(
     transition: Option<Res<Transition>>,
-    device: Res<RenderDevice>,
-    hdr_format: Res<HdrColorFormat>,
+    (device, hdr_format): (Res<RenderDevice>, Res<HdrColorFormat>),
     spinner: Option<Res<spinner::Spinner>>,
     pipelines: Res<PipelineCache>,
     cameras: Res<SortedCameras>,

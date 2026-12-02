@@ -29,6 +29,7 @@ mod tests {
     use super::super::ModelSurface;
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
+    use nfm_sim::model::RimStyle;
 
     #[test]
     fn authored_lamp_faces_switch_between_emissive_and_daytime_materials() {
@@ -40,7 +41,7 @@ mod tests {
                 let mut standard = Assets::<StandardMaterial>::default();
                 let mut materials = world.resource_mut::<Assets<super::super::CarMaterial>>();
                 assets
-                    .materials((&mut standard, &mut materials), Default::default())
+                    .materials((&mut standard, &mut materials), RimStyle::default())
                     .surfaces
             });
         world.init_resource::<Track>();

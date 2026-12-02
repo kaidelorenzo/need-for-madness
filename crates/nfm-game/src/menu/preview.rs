@@ -358,28 +358,13 @@ pub(super) fn load(
         }
     }
     let Some(mut building) = building else {
-        for id in [pending.stage.id().untyped(), pending.car.id().untyped()] {
-            if let Some(LoadState::Failed(error)) = server.get_load_state(id) {
-                *status = PreviewStatus::Failed(error.to_string());
-                commands.remove_resource::<Pending>();
-                return;
-            }
-            if !server.is_loaded_with_dependencies(id) {
-                return;
-            }
-        }
-        let (Some(stage), Some(car)) = (stage, car) else {
-            return;
-        };
-        let selection = pending.selection;
-        let track = stage.track.clone();
-        let revision = stage.revision.clone();
-        let car = car.0.clone();
-        commands.insert_resource(Building {
-            selection,
-            task: AsyncComputeTaskPool::get()
-                .spawn(async move { prepare(selection, track, revision, car) }),
-        });
+        start_build(
+            &mut commands,
+            &server,
+            &pending,
+            stage.zip(car),
+            &mut status,
+        );
         return;
     };
     // The worker can build geometry during the first draw, but publishing it
@@ -391,25 +376,10 @@ pub(super) fn load(
     {
         return;
     }
-    let Some(result) = check_ready(&mut building.task) else {
+    let Some(prepared) = finished_build(&mut commands, &mut building, &pending, stage, &mut status)
+    else {
         return;
     };
-    commands.remove_resource::<Building>();
-    if building.selection != pending.selection {
-        // A newer selection arrived while this worker ran. Never install stale geometry.
-        return;
-    }
-    let prepared = match result {
-        Ok(prepared) => prepared,
-        Err(error) => {
-            *status = PreviewStatus::Failed(error);
-            commands.remove_resource::<Pending>();
-            return;
-        }
-    };
-    if stage.is_none_or(|stage| !Arc::ptr_eq(&prepared.revision, &stage.revision)) {
-        return;
-    }
     let root = install(
         &mut commands,
         &mut render,
@@ -424,6 +394,64 @@ pub(super) fn load(
         wait_for_renderer.is_some(),
         root,
     );
+}
+
+fn finished_build(
+    commands: &mut Commands,
+    building: &mut Building,
+    pending: &Pending,
+    stage: Option<&StageAsset>,
+    status: &mut PreviewStatus,
+) -> Option<Prepared> {
+    let result = check_ready(&mut building.task)?;
+    commands.remove_resource::<Building>();
+    if building.selection != pending.selection {
+        // A newer selection arrived while this worker ran. Never install stale geometry.
+        return None;
+    }
+    let prepared = match result {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            *status = PreviewStatus::Failed(error);
+            commands.remove_resource::<Pending>();
+            return None;
+        }
+    };
+    if stage.is_none_or(|stage| !Arc::ptr_eq(&prepared.revision, &stage.revision)) {
+        return None;
+    }
+    Some(prepared)
+}
+
+fn start_build(
+    commands: &mut Commands,
+    server: &AssetServer,
+    pending: &Pending,
+    assets: Option<(&StageAsset, &CarAsset)>,
+    status: &mut PreviewStatus,
+) {
+    for id in [pending.stage.id().untyped(), pending.car.id().untyped()] {
+        if let Some(LoadState::Failed(error)) = server.get_load_state(id) {
+            *status = PreviewStatus::Failed(error.to_string());
+            commands.remove_resource::<Pending>();
+            return;
+        }
+        if !server.is_loaded_with_dependencies(id) {
+            return;
+        }
+    }
+    let Some((stage, car)) = assets else {
+        return;
+    };
+    let selection = pending.selection;
+    let track = stage.track.clone();
+    let revision = stage.revision.clone();
+    let car = car.0.clone();
+    commands.insert_resource(Building {
+        selection,
+        task: AsyncComputeTaskPool::get()
+            .spawn(async move { prepare(selection, track, revision, car) }),
+    });
 }
 
 fn finish_install(commands: &mut Commands, status: &mut PreviewStatus, wait: bool, root: Entity) {
@@ -549,20 +577,9 @@ fn install(
     );
     commands.entity(car_entity).insert(ChildOf(root));
     commands.entity(root).insert(Visibility::Inherited);
-    let polygons = car.model().polygons();
-    let original_paint = nfm_sim::definition::CarPaint {
-        primary: polygons
-            .iter()
-            .find(|p| p.paint == nfm_sim::model::PaintChannel::Primary)
-            .map(|p| p.color),
-        secondary: polygons
-            .iter()
-            .find(|p| p.paint == nfm_sim::model::PaintChannel::Secondary)
-            .map(|p| p.color),
-    };
     commands.insert_resource(Scene {
         selection,
-        original_paint,
+        original_paint: super::paint::original(&car),
         stage_asset,
         stage_revision: revision,
         root,

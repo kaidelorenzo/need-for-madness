@@ -111,6 +111,20 @@ fn hex(color: [u8; 3]) -> String {
     format!("#{:02X}{:02X}{:02X}", color[0], color[1], color[2])
 }
 
+pub(super) fn original(car: &nfm_sim::car::CarDefinition) -> CarPaint {
+    let polygons = car.model().polygons();
+    CarPaint {
+        primary: polygons
+            .iter()
+            .find(|p| p.paint == nfm_sim::model::PaintChannel::Primary)
+            .map(|p| p.color),
+        secondary: polygons
+            .iter()
+            .find(|p| p.paint == nfm_sim::model::PaintChannel::Secondary)
+            .map(|p| p.color),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

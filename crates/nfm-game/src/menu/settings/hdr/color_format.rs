@@ -75,9 +75,11 @@ fn uses_packed_format(format: Res<HdrColorFormat>) -> bool {
     format.0 == TextureFormat::Rg11b10Ufloat
 }
 
+type HdrRaceCameras<'w, 's> = Query<'w, 's, RenderEntity, (With<RaceCamera>, With<Hdr>)>;
+
 fn select_ui_format(
     format: Res<HdrColorFormat>,
-    cameras: Extract<Query<RenderEntity, (With<RaceCamera>, With<Hdr>)>>,
+    cameras: Extract<HdrRaceCameras>,
     mut formats: ResMut<CameraMainPassTextureFormats>,
 ) {
     // The game camera draws an opaque scene. UI blends over that scene.
