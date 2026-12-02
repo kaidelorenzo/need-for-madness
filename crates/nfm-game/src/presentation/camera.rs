@@ -118,7 +118,19 @@ struct Subject {
     position: Vec3,
     heading: f32,
     initial_heading: f32,
-    moving: bool,
+    motion_weight: f32,
+}
+
+fn horizontal_speed(car: &nfm_sim::race::CarSnapshot) -> f32 {
+    let [x, _, z] = car.physics.motion_velocity();
+    x.hypot(z) * super::LEGACY_SCALE * LEGACY_UPDATES_PER_SECOND
+}
+
+const MIN_CHASE_SPEED: f32 = 0.6;
+
+fn motion_weight(speed: f32) -> f32 {
+    // Wheel contact impulses can dominate the travel heading at a crawl.
+    (speed - MIN_CHASE_SPEED).clamp(0.0, 1.0)
 }
 #[derive(Default)]
 enum ViewState {
@@ -203,9 +215,7 @@ pub(crate) struct RaceCamera {
 impl RaceCamera {
     fn pose(&mut self, subject: Subject, mode: CameraView, look: f32, dt: f32) -> Transform {
         if self.subject == Some(subject.key) {
-            if subject.moving {
-                self.yaw = follow_motion_yaw(self.yaw, subject.heading, dt);
-            }
+            self.yaw = follow_motion_yaw(self.yaw, subject.heading, dt * subject.motion_weight);
             if self.view.mode() != mode {
                 self.view = ViewState::new(mode, &subject);
                 self.look = look::Motion::default();
@@ -250,24 +260,24 @@ pub(super) fn update(
     let previous = race.previous.cars.get(id).unwrap_or(current);
     let alpha = race.interpolation();
     let dt = time.delta_secs().clamp(0.0, 0.1);
+    let motion_weight = motion_weight(horizontal_speed(current));
+    let heading = current.physics.mxz.to_radians();
+    let heading = if horizontal_speed(previous) > MIN_CHASE_SPEED {
+        lerp_angle(previous.physics.mxz.to_radians(), heading, alpha)
+    } else {
+        heading
+    };
     for (mut camera, mut rig, mut shake) in &mut cameras {
         let subject = Subject {
             key: (current.id, race.current.race.restart.round),
             position: interpolated_position(previous, current, alpha),
-            heading: lerp_angle(
-                previous.physics.mxz.to_radians(),
-                current.physics.mxz.to_radians(),
-                alpha,
+            heading,
+            initial_heading: lerp_angle(
+                current.continuous_world_angles()[0].to_radians(),
+                current.world_motion_yaw().to_radians(),
+                motion_weight,
             ),
-            initial_heading: current.world_motion_yaw().to_radians(),
-            // At rest, the source motion heading becomes zero. It no longer
-            // describes a direction for the camera to follow. Ignore residual
-            // motion below roughly one centimetre per second.
-            moving: {
-                let x = current.physics.scx.iter().sum::<f32>() / 4.0;
-                let z = current.physics.scz.iter().sum::<f32>() / 4.0;
-                x.hypot(z) > 0.05
-            },
+            motion_weight,
         };
         if rig.subject != Some(subject.key) {
             *shake = ImpactShake::default();
@@ -316,7 +326,7 @@ mod tests {
             position,
             heading: 0.0,
             initial_heading: 0.0,
-            moving: true,
+            motion_weight: 1.0,
         }
     }
 
@@ -328,9 +338,10 @@ mod tests {
         moving.heading = moving.initial_heading;
         camera.pose(moving, CameraView::Chase, 0.0, 0.01);
         let heading = camera.yaw;
-        for _ in 0..240 {
+        for frame in 0..240 {
             let mut stopped = subject(Vec3::ZERO);
-            stopped.moving = false;
+            stopped.heading = if frame % 2 == 0 { 0.0 } else { -1.0 };
+            stopped.motion_weight = motion_weight(0.3);
             camera.pose(stopped, CameraView::Chase, 0.0, 1.0 / 120.0);
         }
         assert_eq!(camera.yaw, heading);

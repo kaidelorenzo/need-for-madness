@@ -78,6 +78,12 @@ pub(super) fn emit(
         };
         let seed = frame ^ (u32::from(current.id.0) * 0x9e37);
         let active = !race.is_finished() && !current.physics.is_destroyed();
+        let position_delta = super::physical_position(current) - super::physical_position(previous);
+        #[allow(clippy::cast_precision_loss)] // Only the distance between two recent snapshots.
+        let ticks = frame.saturating_sub(race.previous.frame).max(1) as f32;
+        #[allow(clippy::cast_precision_loss)] // Validated simulation rates are small.
+        let ticks_per_second = race.definition.tick_hz() as f32;
+        let speed = position_delta.x.hypot(position_delta.z) * ticks_per_second / ticks;
         let surface = || {
             race.definition
                 .track()
@@ -91,6 +97,7 @@ pub(super) fn emit(
                 race.definition.track(),
                 &mut observer.observed[id],
                 active,
+                speed,
                 seed,
             );
         }
@@ -98,10 +105,7 @@ pub(super) fn emit(
             ^ u32::try_from(step & u64::from(u32::MAX))
                 .expect("masked visual seed")
                 .wrapping_mul(0x85eb_ca6b);
-        let velocity = current.physics.wheel_velocity_sum();
-        let moving =
-            Vec2::new(velocity[0], velocity[2]).length_squared() > (40.0 * 4.0_f32).powi(2);
-        if active && moving {
+        if active && speed > 8.4 {
             if current.physics.wtouch {
                 if current.physics.capsized {
                     if scrape_due {
@@ -137,6 +141,7 @@ fn emit_events(
     track: &Track,
     history: &mut CarEffects,
     active: bool,
+    speed: f32,
     seed: u32,
 ) {
     let id = usize::from(current.id.0);
@@ -186,7 +191,7 @@ fn emit_events(
             };
             wheel_puff(emitter, current, seed, kind);
             wheel_puff(emitter, current, seed ^ 1, kind);
-        } else if skidded {
+        } else if skidded && speed > 1.0 {
             let kind = if current.physics.skid_surface == 0 {
                 Kind::TireSmoke
             } else {

@@ -161,7 +161,10 @@ fn driving_dust_follows_the_current_surface_after_a_dirt_skid() {
         car.physics.wtouch = true;
         car.physics.scz = [120.0; 4];
         car.physics.skid_surface = 2;
+        race.current.frame = 1;
         race.previous = race.current.clone();
+        race.previous.frame = 0;
+        race.previous.cars[0].body.z -= 120.0;
     }
     app.update();
     assert_eq!(count(&mut app, Kind::Dust), 1);
@@ -190,6 +193,8 @@ fn driving_dust_follows_the_current_surface_after_a_dirt_skid() {
         race.current.cars[0].physics.skid_events += 1;
         // Simulate rendering after the skid tick has already passed.
         race.previous = race.current.clone();
+        race.previous.frame -= 1;
+        race.previous.cars[0].body.z -= 120.0;
     }
     app.update();
     app.update();
@@ -209,6 +214,7 @@ fn impact_landing_skid_repair_and_destruction_have_baseline_effects() {
         car.physics.skid = 1;
         car.physics.speed = 120.0;
         car.physics.scz = [120.0; 4];
+        car.body.z += 120.0;
     }
     app.update();
     assert!(count(&mut app, Kind::Spark) > 0);
@@ -230,6 +236,7 @@ fn impact_landing_skid_repair_and_destruction_have_baseline_effects() {
         // A capsized car's driving scalar can be zero while its body still slides.
         race.current.cars[0].physics.capsized = true;
         race.current.cars[0].physics.speed = 0.0;
+        race.current.cars[0].body.z += 120.0;
     }
     app.world_mut()
         .resource_mut::<Time>()
@@ -300,6 +307,26 @@ fn wreck_burst_survives_skipped_physics_frames() {
     app.update();
     assert_eq!(count(&mut app, Kind::Flash), 1);
     assert_eq!(count(&mut app, Kind::Fragment(0)), 12);
+}
+
+#[test]
+fn stationary_wheel_motion_and_skid_updates_do_not_emit_driving_particles() {
+    let mut app = scene();
+    app.update();
+    {
+        let mut race = app.world_mut().resource_mut::<Race>();
+        race.current.frame += 1;
+        let car = &mut race.current.cars[0];
+        car.physics.wtouch = true;
+        car.physics.scz = [120.0; 4];
+        car.physics.skid_events += 1;
+    }
+    app.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(Duration::from_millis(200));
+    app.update();
+    assert_eq!(count(&mut app, Kind::Dust), 0);
+    assert_eq!(count(&mut app, Kind::TireSmoke), 0);
 }
 
 #[test]
