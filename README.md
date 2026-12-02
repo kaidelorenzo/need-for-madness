@@ -544,7 +544,8 @@ of whether the monitor supports HDR output.
 Wheel geometry and car materials are shared across cars and previews; lamp
 emission follows the stage's night flag.
 Each wheel uses a tire mesh and a combined cap/spoke mesh; enclosed hub geometry
-is omitted. Body meshes remain per car so damage and repair stay independent.
+is omitted. A shared tread texture wraps around the tires, with plain rubber on
+the sidewalls. Body meshes remain per car so damage and repair stay independent.
 Wheel spin follows each solver wheel's velocity along its steered rolling
 direction, divided by tire radius, with interpolation between simulation ticks.
 Airborne or overturned wheels retain their last spin rate. This is visual only;

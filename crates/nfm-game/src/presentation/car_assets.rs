@@ -1,6 +1,11 @@
 //! Reusable car parts. Damaged body meshes remain owned by each car.
 use super::{CarMaterial, LEGACY_SCALE, ModelSurface, car_surface_materials, rim_material};
-use bevy::prelude::*;
+use bevy::{
+    asset::RenderAssetUsages,
+    mesh::VertexAttributeValues,
+    prelude::*,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+};
 use nfm_sim::model::{RimStyle, Wheel};
 use std::collections::HashMap;
 
@@ -59,7 +64,7 @@ impl WheelGeometry {
     fn new(wheel: &Wheel, rims: RimStyle) -> Self {
         let shape = WheelShape::new(wheel, rims);
         Self {
-            tire: Mesh::from(Cylinder::new(shape.radius, shape.width)),
+            tire: tire_mesh(shape.radius, shape.width),
             rim: shape.rim_mesh(),
             radius: shape.radius,
         }
@@ -72,6 +77,70 @@ impl WheelGeometry {
             radius: self.radius,
         }
     }
+}
+
+fn tire_mesh(radius: f32, width: f32) -> Mesh {
+    let mut mesh = Mesh::from(Cylinder::new(radius, width));
+    let caps: Vec<_> = match mesh.attribute(Mesh::ATTRIBUTE_NORMAL) {
+        Some(VertexAttributeValues::Float32x3(normals)) => {
+            normals.iter().map(|normal| normal[1] != 0.0).collect()
+        }
+        _ => unreachable!("cylinder normals"),
+    };
+    let Some(VertexAttributeValues::Float32x2(uvs)) = mesh.attribute_mut(Mesh::ATTRIBUTE_UV_0)
+    else {
+        unreachable!("cylinder UVs")
+    };
+    for (uv, is_cap) in uvs.iter_mut().zip(caps) {
+        // The first rows of the texture are a plain rubber swatch for the sidewalls.
+        *uv = if is_cap {
+            [0.5, 1.5 / 32.0]
+        } else {
+            [uv[0], (4.5 + uv[1] * 27.0) / 32.0]
+        };
+    }
+    mesh
+}
+
+fn tread_image() -> Image {
+    let mut pixels = Vec::with_capacity(128 * 32 * 4);
+    for y in 0_i32..32 {
+        for x in 0_i32..128 {
+            let shoulder = (y - 18).abs();
+            let groove = (x + shoulder / 2).rem_euclid(8) <= 1;
+            let value = if y < 4 {
+                31
+            } else if groove || matches!(y, 12 | 23) {
+                25
+            } else {
+                47
+            };
+            pixels.extend([value, value, value, 255]);
+        }
+    }
+    Image::new(
+        Extent3d {
+            width: 128,
+            height: 32,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        pixels,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+pub(super) fn setup_tire(
+    mut assets: ResMut<CarRenderAssets>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    assets.tire = Some(materials.add(StandardMaterial {
+        base_color_texture: Some(images.add(tread_image())),
+        perceptual_roughness: 0.92,
+        ..default()
+    }));
 }
 
 #[derive(Clone)]
@@ -233,6 +302,45 @@ impl WheelShape {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tread_uses_the_barrel_uvs_and_leaves_the_sidewalls_plain() {
+        use super::*;
+        let mesh = tire_mesh(0.3, 0.2);
+        let Some(VertexAttributeValues::Float32x3(normals)) =
+            mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+        else {
+            panic!("wheel normals");
+        };
+        let Some(VertexAttributeValues::Float32x2(uvs)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0)
+        else {
+            panic!("wheel UVs");
+        };
+        for (normal, uv) in normals.iter().zip(uvs) {
+            if normal[1] == 0.0 {
+                assert!(uv[1] > 4.0 / 32.0);
+            } else {
+                assert_eq!(*uv, [0.5, 1.5 / 32.0]);
+            }
+        }
+        let image = tread_image();
+        let pixels = image.data.as_ref().unwrap();
+        assert!(
+            pixels[..4 * 128 * 4]
+                .chunks_exact(4)
+                .all(|pixel| pixel == [31, 31, 31, 255])
+        );
+        assert!(
+            pixels[4 * 128 * 4..]
+                .chunks_exact(4)
+                .any(|pixel| pixel == [25, 25, 25, 255])
+        );
+        assert!(
+            pixels[4 * 128 * 4..]
+                .chunks_exact(4)
+                .any(|pixel| pixel == [47, 47, 47, 255])
+        );
+    }
+
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
     use nfm_sim::{

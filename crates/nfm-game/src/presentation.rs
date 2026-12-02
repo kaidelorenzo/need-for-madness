@@ -137,7 +137,14 @@ impl Plugin for PresentationPlugin {
         announcements::install(app);
         startup::install(app);
         // Let Bevy lay out the fixed HUD on the first frame and reuse it at each reveal.
-        app.add_systems(Startup, (initialize_camera, setup_hud));
+        app.add_systems(
+            Startup,
+            (
+                initialize_camera,
+                setup_hud,
+                car_assets::setup_tire.run_if(resource_exists::<Assets<StandardMaterial>>),
+            ),
+        );
         app.add_systems(
             OnEnter(crate::race::RacePhase::Menu),
             (cleanup, network::reset_notice, result::reset).in_set(crate::menu::MenuSetup::Cleanup),
