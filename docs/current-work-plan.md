@@ -105,6 +105,40 @@ driving GPU samples, all in one run. They arrived 25–82 ms after a
 1,117 MHz. Taken together, the three batches associate all twelve
 recorded driving overruns with recovery after a long surface wait.
 
+### Stage 24 render-thread waits and presentation feedback
+
+A second investigation replayed the opening menu at the same native
+settings. Sixteen uninstrumented launches recorded one 10.35 ms frame
+in 1,445 samples. Sixteen launches with render-phase markers and
+direct Vulkan tracing recorded zero in 1,443 samples. Moving Vulkan
+events to a bounded in-memory trace reproduced three overruns in
+2,395 samples. The moderate overruns spent 6.58 ms in asset
+preparation and 7.78 ms in the later Prepare set respectively. An
+isolated 92.10 ms frame spent 90.53 ms in the graph submission
+interval, while its main native queue submit took 0.19 ms.
+
+Adding render-thread sampling reproduced three moderate overruns.
+The render thread was parked in a futex during the longer part of
+each captured interval. A separate stack capture located a 6.06 ms
+wait in Bevy's multithreaded executor under the camera driver. The
+matching Vulkan queue submit took less than a millisecond. The
+capture identifies where the render thread waited and leaves the
+worker system responsible for the delay open. In a diagnostic run
+under CPU load from a release build, two Bevy compute workers woke
+the render thread after 5.33 ms in the outer render schedule and
+4.52 ms in the camera schedule.
+
+Eight ten-second driving replays also collected Wayland presentation
+feedback and GPU core clocks. Fourteen of 9,403 GPU samples exceeded
+8.33 ms. Eleven were collected within 110 ms of the end of a
+presentation gap lasting at least 66.67 ms. For 9,156 samples, no
+presentation interval above 12 ms intersected the window from
+100 ms before through 25 ms after collection. Two of those samples
+exceeded budget, both in the same replay, at 8.34 and 8.51 ms. The
+largest named pass in the 8.51 ms sample was solid geometry at
+2.27 ms. The frame samples and presentation feedback use different
+reporting paths, so their time correlation is approximate.
+
 # Current playtest follow-up
 
 - [x] Investigate AI slowing at the start of 4 Dimensional Vertigo; retain a newly verified approach when another policy changes its first input.
