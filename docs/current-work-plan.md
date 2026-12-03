@@ -139,6 +139,12 @@ largest named pass in the 8.51 ms sample was solid geometry at
 2.27 ms. The frame samples and presentation feedback use different
 reporting paths, so their time correlation is approximate.
 
+A disposable release build can run the Core3d schedule on the render
+thread for an executor comparison. The native run stopped at the
+locked-display check. Both the usual and alternate schedules reached
+the headless compositor but timed out before the menu-ready marker.
+The native comparison is still pending.
+
 # Current playtest follow-up
 
 - [x] Investigate AI slowing at the start of 4 Dimensional Vertigo; retain a newly verified approach when another policy changes its first input.
