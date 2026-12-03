@@ -140,10 +140,30 @@ largest named pass in the 8.51 ms sample was solid geometry at
 reporting paths, so their time correlation is approximate.
 
 A disposable release build can run the Core3d schedule on the render
-thread for an executor comparison. The native run stopped at the
-locked-display check. Both the usual and alternate schedules reached
-the headless compositor but timed out before the menu-ready marker.
-The native comparison is still pending.
+thread for an executor comparison. Both executors timed out before
+menu readiness in a headless compositor. After the display was
+unlocked, the native comparison used the same release binary, shared
+shader cache, in-memory Vulkan trace, wait probes, and display settings
+for both executors. It ran two blocks of 12 launches per executor,
+starting and ending with a control block.
+
+| Core3d executor | Opening menu samples over 8.33 ms | Render readiness p99.9 / peak | Graph submission p99.9 |
+| --- | ---: | ---: | ---: |
+| Default multithreaded | 1 / 2,144 | 6.59 / 9.68 ms | 1.77 ms |
+| Single-threaded | 0 / 2,128 | 4.59 / 6.62 ms | 1.83 ms |
+
+The 9.68 ms frame spent 7.43 ms in the extraction-command interval
+before the camera schedule ran. The longest graph submission
+interval was 2.17 ms. The effect of the executor change on the
+earlier long camera-schedule wait remains open.
+
+Both full replays per executor completed Settings, race launch,
+driving, pause, resume, and return to the menu. Driving CPU render
+readiness met budget in all four runs, with p99.9 of 3.26–3.82 ms for
+the default and 3.43–5.40 ms for the alternate. One alternate run
+recorded three driving GPU overruns 18–34 ms after a 68.21 ms surface
+wait. The comparison favors retaining the default executor until a
+test reproduces the camera-schedule wait and demonstrates a reduction.
 
 # Current playtest follow-up
 
