@@ -1291,7 +1291,7 @@ fn server_menu_browses_creates_and_joins_independent_rooms() {
     };
     let defaults = nfm_content::RaceOptions {
         stage: "3".into(),
-        bots: 2,
+        bots: 6,
         tick_hz: 21,
         ..default()
     };
@@ -1452,7 +1452,8 @@ fn server_menu_browses_creates_and_joins_independent_rooms() {
     assert_ne!(a.definition.fingerprint(), c.definition.fingerprint());
     assert_eq!(a.definition.humans().get(), 2);
     assert_eq!(c.definition.humans().get(), 1);
-    assert_eq!(a.definition.bot_count(), 2);
+    assert_eq!(a.definition.bot_count(), 5);
+    assert_eq!(c.definition.bot_count(), 6);
     assert_eq!(a.definition.tick_hz(), 21);
     assert_eq!(
         a.definition.track().name,

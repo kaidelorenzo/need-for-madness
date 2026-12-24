@@ -36,6 +36,31 @@ fn ready_all(host: &mut Lobby, guests: &mut [&mut Lobby]) {
 }
 
 #[test]
+fn bots_fill_only_vacant_racing_slots_up_to_the_requested_count() {
+    let host = Lobby::host(
+        "127.0.0.1:0".parse().unwrap(),
+        Kind::Casual,
+        Settings {
+            bots: 6,
+            capacity: PlayerCount::new(256).unwrap(),
+            ..Settings::default()
+        },
+        PlayerSelection::default(),
+    )
+    .unwrap();
+    let mut view = host.view().unwrap().clone();
+    view.spectators.push(999);
+    for (humans, bots) in [(1, 6), (2, 5), (6, 1), (7, 0), (8, 0), (3, 4)] {
+        view.members.resize(humans, view.members[0].clone());
+        assert_eq!(view.bot_count(), bots);
+    }
+    view.settings.bots = 2;
+    assert_eq!(view.bot_count(), 2);
+    view.settings.bots = 0;
+    assert_eq!(view.bot_count(), 0);
+}
+
+#[test]
 fn java_bug_fixes_are_editable_in_casual_rooms_and_fixed_by_dedicated_servers() {
     for kind in [Kind::Casual, Kind::Authoritative] {
         let host = Lobby::host(

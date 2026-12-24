@@ -384,7 +384,11 @@ impl NetworkMenu {
         {
             options.directory = content_root.cloned();
         }
-        options.bots = view.settings.bots;
+        options.bots = view.bot_count();
+        // A previous host may have supplied one profile per bot for a different roster.
+        if options.ai.len() > 1 && options.ai.len() != usize::from(options.bots) {
+            options.ai.clear();
+        }
         options.laps = view.settings.laps;
         options.tick_hz = view.settings.tick_hz;
         options.experimental_scaling = view.settings.experimental_scaling;
@@ -602,7 +606,12 @@ impl NetworkMenu {
         let view = lobby.view().unwrap();
         let mut settings = view.settings.clone();
         match action {
-            Action::Bots => settings.bots = (settings.bots + 1) % 7,
+            Action::Bots => {
+                if view.bot_limit() == 0 {
+                    return Ok(());
+                }
+                settings.bots = (view.bot_count() + 1) % (view.bot_limit() + 1);
+            }
             Action::Laps => {
                 settings.laps = match settings.laps {
                     None => Some(1),
@@ -613,10 +622,7 @@ impl NetworkMenu {
             Action::Capacity => {
                 let capacities: Vec<_> = [2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32, 64, 128, 256]
                     .into_iter()
-                    .filter(|n| {
-                        *n >= view.members.len()
-                            && *n + usize::from(settings.bots) <= nfm_sim::roster::MAX_PLAYERS
-                    })
+                    .filter(|n| *n >= view.members.len())
                     .collect();
                 let next = capacities
                     .iter()

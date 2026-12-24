@@ -335,8 +335,14 @@ impl Context<'_> {
             } else if view.room_key.is_some() {
                 specs.push(visibility_spec(view.listed));
             }
+            specs.push(Spec {
+                enabled: view.bot_limit() > 0,
+                ..Spec::new(
+                    format!("Bots: {}", view.bot_count()),
+                    Intent::Menu(Action::Bots),
+                )
+            });
             for (label, action) in [
-                (format!("Bots: {}", view.settings.bots), Action::Bots),
                 (
                     format!(
                         "Laps: {}",

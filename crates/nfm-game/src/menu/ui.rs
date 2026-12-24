@@ -619,7 +619,7 @@ fn room_text(
                     v.members.len(),
                     v.settings.capacity.get(),
                     v.spectators.len(),
-                    v.settings.bots,
+                    v.bot_count(),
                     v.settings.tick_hz,
                     v.settings
                         .laps

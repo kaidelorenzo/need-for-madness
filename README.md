@@ -838,7 +838,10 @@ The host shares confirmed presentation state; spectators never join the input me
 
 Each room has its own roster, settings, readiness, content agreement and authority; multiple rooms
 can race independently. The room creator chooses the stage, bots, laps and
-capacity, then starts when everyone is ready. Dedicated rooms use the server’s
+capacity, then starts when everyone is ready. The bot setting is a maximum.
+Bots fill up to seven racers as people join or leave. Spectators don't count,
+and rooms with seven or more human racers run without bots.
+Dedicated rooms use the server’s
 configured `[race].tick_hz`; room owners cannot change it. Server rooms can also start
 with one human and bots. Other players choose their car, paint and nickname.
 The creator can return their group to the room to select another race. Leaving an

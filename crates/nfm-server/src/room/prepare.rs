@@ -46,7 +46,7 @@ impl Start {
                 || options.scheduled_roughness != settings.scheduled_roughness
                 || options.ai_planning_interval_ticks != settings.ai_planning_interval_ticks
                 || options.java_bug_fixes != settings.java_bug_fixes
-                || options.bots != settings.bots
+                || options.bots != snapshot.bot_count()
                 || options.laps != settings.laps
             {
                 return Err("start does not match room settings".into());

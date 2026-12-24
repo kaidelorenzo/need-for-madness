@@ -35,6 +35,7 @@ pub enum Kind {
 pub struct Settings {
     pub stage: u8,
     pub custom_stage: Option<String>,
+    /// Requested maximum. The current roster determines how many bots race.
     pub bots: u16,
     pub laps: Option<u8>,
     pub tick_hz: u32,
@@ -109,7 +110,7 @@ impl Settings {
             || self.laps.is_some_and(|laps| !(1..=15).contains(&laps))
             || self.capacity.get() < 2
             || humans > self.capacity.get()
-            || self.capacity.get() + usize::from(self.bots) > nfm_sim::roster::MAX_PLAYERS
+            || usize::from(self.bots) >= nfm_sim::roster::MAX_PLAYERS
         {
             return Err(Error::Setup("invalid lobby settings"));
         }
@@ -177,6 +178,17 @@ impl View {
         }
         Ok(())
     }
+    /// Spectators and unoccupied human slots do not count toward the seven racers.
+    #[must_use]
+    pub fn bot_limit(&self) -> u16 {
+        7_u16.saturating_sub(u16::try_from(self.members.len()).unwrap_or(u16::MAX))
+    }
+
+    #[must_use]
+    pub fn bot_count(&self) -> u16 {
+        self.settings.bots.min(self.bot_limit())
+    }
+
     #[must_use]
     pub fn can_start(&self) -> bool {
         !self.members.is_empty()
