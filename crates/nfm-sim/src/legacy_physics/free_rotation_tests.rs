@@ -62,8 +62,8 @@ fn frozen_free_rotation_matches_independent_java_across_axes_tilts_and_relative_
         );
         let after = if axis == 0 { physics.pzy } else { physics.pxy };
         assert_eq!(after - value(1), value(3), "{row}");
-        for wheel in 0..4 {
-            assert_eq!(physics.scy[wheel], value(4 + wheel), "{row}");
+        for (wheel, &velocity) in physics.scy.iter().enumerate() {
+            assert_eq!(velocity, value(4 + wheel), "{row}");
         }
         assert_eq!(body.y, value(8), "{row}");
         assert!(!physics.wtouch);

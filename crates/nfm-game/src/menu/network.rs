@@ -280,8 +280,7 @@ impl NetworkMenu {
             let transport = self
                 .native_host
                 .take()
-                .map(nfm_net::link::Network::Nearby)
-                .unwrap_or_default();
+                .map_or(nfm_net::link::Network::Ip, nfm_net::link::Network::Nearby);
             let bind = match &transport {
                 nfm_net::link::Network::Ip => bind.into(),
                 nfm_net::link::Network::Nearby(hub) => nfm_net::NativeAddress {
