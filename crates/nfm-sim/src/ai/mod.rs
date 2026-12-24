@@ -16,6 +16,8 @@ mod approach;
 mod checkpoint;
 mod combat;
 pub mod config;
+#[cfg(test)]
+mod corner_tests;
 mod diagnostics;
 mod driving;
 mod execution;

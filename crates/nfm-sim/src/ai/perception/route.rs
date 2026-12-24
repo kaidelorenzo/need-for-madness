@@ -18,6 +18,18 @@ pub struct RoutePosition {
     pub distance: f32,
     pub distance_to_gate: f32,
 }
+impl RoutePosition {
+    /// A straight overshoot at a bend can have zero signed lateral offset.
+    /// Measure from the finite segment except at the required gate, where
+    /// projection stops even if the road continues straight through it.
+    pub(in crate::ai) fn landing_deviation(self, point: [f32; 3]) -> f32 {
+        if self.distance_to_gate <= f32::EPSILON {
+            self.lateral_offset.abs()
+        } else {
+            length(difference(point, self.center))
+        }
+    }
+}
 #[derive(Clone, Copy, Debug)]
 pub struct RoadAhead {
     pub position: [f32; 3],

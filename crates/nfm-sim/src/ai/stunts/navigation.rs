@@ -241,7 +241,8 @@ fn improves(ctx: &Context<'_>, goal: DriveGoal, baseline: Landing, candidate: La
         match (project(baseline), project(candidate)) {
             (Some(before), Some(after)) => {
                 after.distance > before.distance + 1.0
-                    && after.lateral_offset.abs() <= before.lateral_offset.abs() + ctx.me.radius
+                    && after.landing_deviation(candidate.surface.position)
+                        <= before.landing_deviation(baseline.surface.position) + ctx.me.radius
             }
             _ => false,
         }

@@ -23,7 +23,7 @@ fn scenario(hz: u32, repair: bool) -> Simulation {
             .goals
             .insert(0, config::Goal::Power(config::Power::default()));
     }
-    scenario_with_ramp(hz, repair, profile, 0, Track::default().checkpoints)
+    scenario_with_ramp(hz, repair, profile, 0, Track::default())
 }
 
 fn scenario_on_route(hz: u32, repair: bool, profile: config::Profile, ramp_x: i32) -> Simulation {
@@ -32,20 +32,23 @@ fn scenario_on_route(hz: u32, repair: bool, profile: config::Profile, ramp_x: i3
         repair,
         profile,
         ramp_x,
-        vec![
-            crate::race::Checkpoint {
-                x: 0,
-                y: 250,
-                z: 14000,
-                axis: crate::race::Axis::Z,
-            },
-            crate::race::Checkpoint {
-                x: 0,
-                y: 250,
-                z: -14000,
-                axis: crate::race::Axis::Z,
-            },
-        ],
+        Track {
+            checkpoints: vec![
+                crate::race::Checkpoint {
+                    x: 0,
+                    y: 250,
+                    z: 14000,
+                    axis: crate::race::Axis::Z,
+                },
+                crate::race::Checkpoint {
+                    x: 0,
+                    y: 250,
+                    z: -14000,
+                    axis: crate::race::Axis::Z,
+                },
+            ],
+            ..Track::default()
+        },
     )
 }
 
@@ -54,7 +57,7 @@ fn scenario_with_ramp(
     repair: bool,
     mut profile: config::Profile,
     ramp_x: i32,
-    checkpoints: Vec<crate::race::Checkpoint>,
+    course: Track,
 ) -> Simulation {
     // This isolated launch is not the narrow racing-line fixture below it.
     for goal in &mut profile.goals {
@@ -86,8 +89,7 @@ fn scenario_with_ramp(
         } else {
             Vec::new()
         },
-        checkpoints,
-        ..Track::default()
+        ..course
     };
     let definition = RaceDefinition::new(track, vec![crate::car::CarDefinition::tornado(); 2], 0)
         .unwrap()
@@ -930,5 +932,23 @@ fn a_repair_approach_keeps_its_lane_while_a_parallel_car_is_beside_it() {
             "holding a lane must still make forward progress"
         );
         assert!(replay.state.rollbacks > 0);
+    }
+}
+
+#[test]
+fn power_jump_must_land_within_the_bend() {
+    for hz in [21, 120] {
+        for (bend, seek) in [(8000, false), (20000, true)] {
+            let course = super::corner_tests::right_angle(bend);
+            let mut sim =
+                scenario_with_ramp(hz, false, config::Profile::advanced_racer(), 0, course);
+            sim.step([Input::NEUTRAL]);
+            let goal = sim.snapshot().cars[1].ai.as_ref().unwrap().goal();
+            assert_eq!(
+                matches!(goal, Some(GoalKind::Power(_))),
+                seek,
+                "{hz} Hz bend={bend} goal={goal:?}"
+            );
+        }
     }
 }

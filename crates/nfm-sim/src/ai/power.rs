@@ -124,27 +124,24 @@ impl PowerMemory {
                 .filter(|launch| f64::from(launch.landing.seconds) > seconds)
                 .filter(|launch| {
                     let view = ctx.geometry();
-                    match (
-                        view.project(launch.entry, ctx.me.pose.yaw, ctx.progress),
-                        view.project(launch.exit, ctx.me.pose.yaw, ctx.progress),
-                    ) {
-                        (Some(entry), Some(exit)) => {
-                            (detour || on_route(launch, entry.center, exit.center))
-                                && entry.lateral_offset.abs() <= f32::from(route_plan.corridor)
-                                && exit.lateral_offset.abs() <= f32::from(route_plan.corridor)
-                                && entry.distance + ctx.me.radius * 2.0 >= route.distance
-                                && exit.distance > entry.distance + ctx.me.radius
-                        }
-                        _ => false,
-                    }
-                })
-                .filter(|launch| {
-                    ctx.geometry()
-                        .project(launch.exit, ctx.me.pose.yaw, ctx.progress)
-                        .is_some_and(|p| {
-                            p.distance > route.distance + ctx.me.radius
-                                && p.distance <= route.distance + route.distance_to_gate
-                        })
+                    let project = |point| view.project(point, ctx.me.pose.yaw, ctx.progress);
+                    let (Some(entry), Some(exit)) = (project(launch.entry), project(launch.exit))
+                    else {
+                        return false;
+                    };
+                    let width = f32::from(route_plan.corridor);
+                    (detour || on_route(launch, entry.center, exit.center))
+                        && entry.lateral_offset.abs() <= width
+                        && exit.lateral_offset.abs() <= width
+                        && entry.distance + ctx.me.radius * 2.0 >= route.distance
+                        && exit.distance > entry.distance + ctx.me.radius
+                        && exit.distance > route.distance + ctx.me.radius
+                        && exit.distance <= route.distance + route.distance_to_gate
+                        && exit::on_course(
+                            ctx,
+                            launch.landing.surface.position,
+                            route_plan.corridor,
+                        )
                 })
                 .min_by(|a, b| {
                     a.approach_distance
@@ -156,9 +153,9 @@ impl PowerMemory {
                 self.search_in = ticks(100, ctx.hz);
                 return None;
             };
-            self.reserve(ctx, config, stunts, launch)?;
+            self.reserve(ctx, config, stunts, launch, route_plan.corridor)?;
         }
-        self.review_overflight(ctx, config, stunts);
+        self.review_overflight(ctx, config, stunts, route.corridor);
         let approach = self.approach.as_mut()?;
         approach.advance(ctx);
         // Before capture an existing racing line can supply the run-up. Once
@@ -176,10 +173,12 @@ impl PowerMemory {
         config: &config::Power,
         stunts: &config::Stunts,
         launch: super::perception::Launch,
+        corridor: u16,
     ) -> Option<()> {
         self.attempted.insert(launch.ramp);
         let upper_speed = ctx.me.powered_speed().max(ctx.me.speed);
-        let (launch, bypass) = match exit::alternative(ctx, &launch, stunts, upper_speed) {
+        let (launch, bypass) = match exit::alternative(ctx, &launch, stunts, upper_speed, corridor)
+        {
             Some(exit::Alternative::Overflight) => {
                 self.overflight_tracker = Some(launch.tracker);
                 (launch, None)
@@ -202,6 +201,7 @@ impl PowerMemory {
         ctx: &Context<'_>,
         config: &config::Power,
         stunts: &config::Stunts,
+        corridor: u16,
     ) {
         let (Some(tracker), Some(approach)) = (self.overflight_tracker, self.approach.as_ref())
         else {
@@ -228,7 +228,7 @@ impl PowerMemory {
             .find(|launch| launch.tracker == tracker);
         if let Some(launch) = launch
             && let Some(exit::Alternative::Angled(angled, target)) =
-                exit::alternative(ctx, &launch, stunts, ctx.me.speed)
+                exit::alternative(ctx, &launch, stunts, ctx.me.speed, corridor)
         {
             self.approach = Some(Approach::new(angled, ctx.me.position));
             self.bypass = Some(target);

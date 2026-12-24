@@ -25,14 +25,15 @@ pub(super) fn goal(ctx: &Context<'_>, config: &super::config::Racing) -> DriveGo
     let [x, z] = [point[0], point[2]];
     let direct = [x, z];
     let ([mut x, mut z], mut next) = if let Some(route_index) = route_index {
+        let preview_speed = ctx.me.powered_speed().max(ctx.me.speed.abs());
         pursuit::target(
             ctx.track,
             route_index,
             ctx.me.position,
             // A low-speed centerline merge must still leave room to accelerate
             // and turn; a near-zero preview makes adjacent grid lanes converge.
-            ctx.me.powered_speed().max(ctx.me.speed.abs()),
-            preview_ms(ctx, config, segment_end),
+            preview_speed,
+            preview_ms(ctx, config, segment_end, preview_speed),
             config.corridor_width,
         )
     } else {
@@ -100,7 +101,12 @@ pub(super) fn goal(ctx: &Context<'_>, config: &super::config::Racing) -> DriveGo
     clippy::cast_sign_loss,
     reason = "Nonnegative geometric angle and positive steering rates produce a duration"
 )]
-fn preview_ms(ctx: &Context<'_>, config: &super::config::Racing, corner: Option<usize>) -> u16 {
+fn preview_ms(
+    ctx: &Context<'_>,
+    config: &super::config::Racing,
+    corner: Option<usize>,
+    preview_speed: f32,
+) -> u16 {
     let Some(corner) = corner.filter(|_| config.lookahead_ms > 0) else {
         return config.lookahead_ms;
     };
@@ -121,7 +127,25 @@ fn preview_ms(ctx: &Context<'_>, config: &super::config::Racing, corner: Option<
         incoming[0] * outgoing[0] + incoming[1] * outgoing[1],
     )
     .to_degrees();
-    let milliseconds = (super::motion::turn_seconds(ctx.me, angle) * 1000.0).ceil() as u16;
+    let length = libm::hypot(outgoing[0], outgoing[1]);
+    if angle <= f64::EPSILON || length <= f64::EPSILON {
+        return config.lookahead_ms;
+    }
+    // Even at full grip, momentum carries the car across the bend as its
+    // tyres change velocity. With linear correction the mean residual
+    // velocity is half the initial mismatch.
+    let alignment = super::motion::tyre_alignment_seconds(
+        ctx.me,
+        outgoing.map(|v| v / length),
+        ctx.geometry().grip_scale(ctx.me.position),
+    );
+    // Bound the extra chord by the available corridor, especially on ice.
+    let rate = f64::from(crate::race::LEGACY_UPDATES_PER_SECOND);
+    let travel = f64::from(ctx.me.velocity[0].hypot(ctx.me.velocity[2])) * rate;
+    let extra = 0.5 * (alignment * travel).min(f64::from(config.corridor_width))
+        / (f64::from(preview_speed) * rate).max(1.0);
+    let seconds = super::motion::turn_seconds(ctx.me, angle) + extra;
+    let milliseconds = (seconds * 1000.0).ceil() as u16;
     milliseconds.max(config.lookahead_ms)
 }
 

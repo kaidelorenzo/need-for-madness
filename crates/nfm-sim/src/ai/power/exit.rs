@@ -2,6 +2,14 @@
 use super::{Context, config};
 use crate::{ai::perception::Launch, input::Input, race::LEGACY_UPDATES_PER_SECOND};
 
+/// The runway can be on the racing line while the landing overshoots a bend.
+/// Project against the current checkpoint leg so a nearby road cannot qualify it.
+pub(super) fn on_course(ctx: &Context<'_>, point: [f32; 3], corridor: u16) -> bool {
+    ctx.geometry()
+        .project(point, ctx.me.pose.yaw, ctx.progress)
+        .is_some_and(|road| road.landing_deviation(point) <= f32::from(corridor))
+}
+
 pub(super) enum Alternative {
     Overflight,
     Angled(Launch, [i32; 3]),
@@ -13,6 +21,7 @@ pub(super) fn alternative(
     launch: &Launch,
     stunts: &config::Stunts,
     speed: f32,
+    corridor: u16,
 ) -> Option<Alternative> {
     let view = ctx.geometry();
     let gate = ctx.track.next_checkpoint(ctx.progress)?;
@@ -77,7 +86,7 @@ pub(super) fn alternative(
     }
     let pass_distance = (wall.distance + 3.0 * margin).min(along(road, target));
     Some(
-        angled_line(ctx, launch, direction, road, pass_distance, speed)
+        angled_line(ctx, launch, direction, road, pass_distance, speed, corridor)
             .map_or(Alternative::Skip, |(launch, target)| {
                 Alternative::Angled(launch, target)
             }),
@@ -91,6 +100,7 @@ fn angled_line(
     road: [f32; 3],
     pass_distance: f32,
     speed: f32,
+    corridor: u16,
 ) -> Option<(Launch, [i32; 3])> {
     let view = ctx.geometry();
     let margin = ctx.me.radius.max(ctx.me.wheel_offset);
@@ -120,7 +130,8 @@ fn angled_line(
             let Some(landing) = view.landing(&flight) else {
                 continue;
             };
-            if !view.flight_is_clear(&flight, Input::NEUTRAL, 0.0, landing.seconds, margin)
+            if !on_course(ctx, landing.surface.position, corridor)
+                || !view.flight_is_clear(&flight, Input::NEUTRAL, 0.0, landing.seconds, margin)
                 || !super::super::checkpoint::flight_is_preserved(
                     &Context {
                         me: &flight,

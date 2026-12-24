@@ -62,9 +62,9 @@ It attempts safe stunts whenever
 power is below the physics maximum of 98. Full power must still be earned by
 landing tricks; it is never granted by the controller. The optional `corners`
 planner remains available for profiles that deliberately brake for turns.
-The advanced presets use full-physics steering rollouts, follow the authored route
-and use predictive solid-obstacle
-planning (`contact_only = false`). They inspect the intended path and current
+The advanced presets follow the authored route with planar steering rollouts
+and full-physics checks for contact-dependent paths. They use predictive
+solid-obstacle planning (`contact_only = false`). They inspect the intended path and current
 momentum before a collision. Profiles can still deliberately choose reactive
 avoidance with `contact_only = true`.
 
@@ -254,7 +254,10 @@ crossing predicate collects it. Tracks without route markers use checkpoint
 guidance. The obsolete `waypoint_radius` setting has been removed.
 
 `lookahead_ms` (0–2000, default 450 across profiles) previews the route
-using current speed and a time horizon. It blends the steering target into the
+using current speed and a time horizon. At bends, the driver allows time
+for steering and for the tires to redirect momentum on the current surface.
+The extra preview for tire grip is capped at half the configured corridor
+width to limit corner cutting. It blends the steering target into the
 outgoing route, stopping at the required checkpoint. After a wide turn, or a
 collision that throws the car off-road, it aims forward along the current leg
 with a lateral-distance-sized merge horizon. This avoids snapping sideways
@@ -341,7 +344,12 @@ recognizing a goal and executing it are separate qualification steps.
 Ramp approaches publish fixed entry/crest waypoints and a stable incoming segment
 to the same driving planner used for racing. The repair ring is the continuation
 past the crest, so a short forecast does not treat takeoff as an endpoint to stay
-near. Power-building run-ups share the waypoint interface. Steering refinement
+near. Power-building run-ups share the waypoint interface. Before choosing
+a power ramp, the driver checks the predicted landing against the current
+checkpoint leg, including the distance past intermediate bends. Angled exits
+also check their own landing points. In flight, the driver uses the same
+distance check when deciding whether a boost would overshoot a bend.
+Actual landings can change with contact, acceleration or tricks. Steering refinement
 belongs to the driver, rather than moving the goal's physical route corner.
 
 The repair start-condition report varies 21/120 Hz, power 20/40/98 and starting
