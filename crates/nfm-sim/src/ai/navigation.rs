@@ -1,7 +1,9 @@
 //! Advisory route guidance, reprojected from the current car position every tick.
 //! Only the next race checkpoint constrains progress; intermediate markers are not tasks.
+mod pace;
 mod pursuit;
 use super::{Context, DriveGoal, GoalKind};
+pub(super) use pace::prepare;
 pub(super) use pursuit::segment_end;
 
 #[derive(Clone, Copy)]
@@ -131,6 +133,18 @@ fn preview_ms(
     if angle <= f64::EPSILON || length <= f64::EPSILON {
         return config.lookahead_ms;
     }
+    // In traffic keep the shorter steering chord. Leave the lateral space
+    // needed for a wider approach to the local avoidance controller.
+    let turn = super::motion::turn_seconds(ctx.me, angle);
+    let rate = f64::from(crate::race::LEGACY_UPDATES_PER_SECOND);
+    let reach = turn * f64::from(preview_speed) * rate + f64::from(config.corridor_width);
+    if ctx.cars.iter().any(|other| {
+        other.active
+            && other.id != ctx.me.id
+            && super::distance(ctx.me.position, [other.position[0], other.position[2]]) < reach
+    }) {
+        return config.lookahead_ms.max((turn * 1000.0).ceil() as u16);
+    }
     // Even at full grip, momentum carries the car across the bend as its
     // tyres change velocity. With linear correction the mean residual
     // velocity is half the initial mismatch.
@@ -140,11 +154,10 @@ fn preview_ms(
         ctx.geometry().grip_scale(ctx.me.position),
     );
     // Bound the extra chord by the available corridor, especially on ice.
-    let rate = f64::from(crate::race::LEGACY_UPDATES_PER_SECOND);
     let travel = f64::from(ctx.me.velocity[0].hypot(ctx.me.velocity[2])) * rate;
     let extra = 0.5 * (alignment * travel).min(f64::from(config.corridor_width))
         / (f64::from(preview_speed) * rate).max(1.0);
-    let seconds = super::motion::turn_seconds(ctx.me, angle) + extra;
+    let seconds = turn + extra;
     let milliseconds = (seconds * 1000.0).ceil() as u16;
     milliseconds.max(config.lookahead_ms)
 }

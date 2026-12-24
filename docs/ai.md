@@ -61,7 +61,25 @@ countersteering. Automatic ground handbrake turns are disabled for this preset.
 It attempts safe stunts whenever
 power is below the physics maximum of 98. Full power must still be earned by
 landing tricks; it is never granted by the controller. The optional `corners`
-planner remains available for profiles that deliberately brake for turns.
+planner still supports explicit corner speeds.
+
+When racing with prediction and route lookahead enabled, grounded drivers
+check turns of 90 degrees or more. They estimate a safe entry speed from
+steering response, surface grip, corridor width and the length of the exit.
+Straight markers do not shorten that exit. A required checkpoint limits how
+early the driver can cut across a bend. With traffic in turning range, the
+driver uses a shorter steering preview to leave room for avoidance. A pending
+repair keeps its existing approach guidance so racing speed advice cannot
+disrupt the run-up.
+
+The same drivers check ramps on the racing line even at full power. If a
+neutral flight from the crest would leave the corridor or miss a gate, they
+try aiming toward the road at touchdown and reducing entry speed in steps.
+An alternative must fit the ramp, allow time to line up and brake, clear
+obstacles in flight and preserve the next gate. If no alternative qualifies,
+the driver falls back to normal route guidance. Acceleration on the slope and
+the landing point are estimates. See the [stage comparison](ai-testing.md#first-lap-comparison).
+
 The advanced presets follow the authored route with planar steering rollouts
 and full-physics checks for contact-dependent paths. They use predictive
 solid-obstacle planning (`contact_only = false`). They inspect the intended path and current

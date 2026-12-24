@@ -65,6 +65,16 @@ fn scenario_with_ramp(
             racing.corridor_width = 6000;
         }
     }
+    ramp_driver(hz, repair, profile, ramp_x, course)
+}
+
+fn ramp_driver(
+    hz: u32,
+    repair: bool,
+    profile: config::Profile,
+    ramp_x: i32,
+    course: Track,
+) -> Simulation {
     let track = Track {
         trackers: vec![Tracker {
             source_object: None,
@@ -949,6 +959,59 @@ fn power_jump_must_land_within_the_bend() {
                 seek,
                 "{hz} Hz bend={bend} goal={goal:?}"
             );
+        }
+    }
+}
+
+#[test]
+fn full_power_racer_sets_up_for_a_bend_after_a_jump_and_replays() {
+    for hz in [21, 120] {
+        for bend in [11_000, 30_000] {
+            let start = || {
+                let mut profile = config::Profile::advanced_racer();
+                profile.goals.retain(|g| matches!(g, config::Goal::Race(_)));
+                let mut sim = ramp_driver(
+                    hz,
+                    false,
+                    profile,
+                    0,
+                    super::corner_tests::right_angle(bend),
+                );
+                let mut state = sim.snapshot();
+                state.cars[1].body.x = 0.0;
+                state.cars[1].physics.power = 98.0;
+                sim.restore(&state);
+                sim
+            };
+            let mut sim = start();
+            let mut replay = crate::rollback::SyncTest::new(start()).unwrap();
+            let mut airborne = false;
+            let mut landed = false;
+            for tick in 0..hz * 5 {
+                sim.step([Input::NEUTRAL]);
+                replay.step([Input::NEUTRAL]).unwrap();
+                assert_eq!(sim.snapshot(), replay.snapshot());
+                if tick == 0 {
+                    assert_eq!(
+                        sim.last_inputs()[1].bits() & Input::DOWN != 0,
+                        bend == 11_000
+                    );
+                }
+                let me = &sim.ai_observations()[1];
+                if airborne && me.contact.supported() {
+                    let road = me.route.unwrap();
+                    assert!(
+                        road.landing_deviation(me.position)
+                            < f32::from(config::Racing::default().corridor_width),
+                        "{hz} Hz at bend {bend} landed at {:?}",
+                        me.position
+                    );
+                    landed = true;
+                    break;
+                }
+                airborne |= me.position[2] < -6500.0 && !me.contact.supported();
+            }
+            assert!(landed, "{hz} Hz at bend {bend}");
         }
     }
 }

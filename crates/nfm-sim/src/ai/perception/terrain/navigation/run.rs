@@ -46,6 +46,27 @@ impl RampRun {
         Some(points)
     }
 }
+pub(in crate::ai) struct Takeoff {
+    pub origin: [f32; 3],
+    direction: [f32; 3],
+    pub distance: f32,
+    pub ramp: usize,
+}
+
+impl Takeoff {
+    /// Estimate the acceleration still available on the slope after entry.
+    pub(in crate::ai) fn velocity(&self, car: &crate::ai::Observation, speed: f32) -> [f32; 3] {
+        let rise = (self.origin[1] - car.position[1]).max(0.0);
+        let run = (rise / self.direction[1].max(0.01)).min(self.distance);
+        let gain = car
+            .ground_speed_change(crate::ai::input(crate::input::Input::UP))
+            .max(0.0);
+        let launch =
+            libm::sqrtf(speed * speed + 2.0 * gain * run).min(car.powered_speed().max(speed));
+        self.direction.map(|v| v * launch)
+    }
+}
+
 struct Lane<'a> {
     patch: &'a SupportPatch,
     range: [f32; 2],
@@ -60,23 +81,27 @@ impl NavigationMap {
         forward: [f32; 2],
         reach: f32,
     ) -> bool {
+        self.takeoffs(track, car, forward, reach).next().is_some()
+    }
+
+    pub(in crate::ai) fn takeoffs<'a>(
+        &'a self,
+        track: &'a crate::race::Track,
+        car: &'a crate::ai::Observation,
+        forward: [f32; 2],
+        reach: f32,
+    ) -> impl Iterator<Item = Takeoff> + 'a {
         let position = car.position;
-        self.ramps.iter().any(|feature| {
-            feature.trackers.iter().any(|&id| {
-                let Some(patch) = self.support(SurfaceKind::Tracker(id)) else {
-                    return false;
-                };
+        self.ramps.iter().flat_map(move |feature| {
+            feature.trackers.iter().filter_map(move |&id| {
+                let patch = self.support(SurfaceKind::Tracker(id))?;
                 if !line_interval(&patch.boundary, position, forward)
                     .is_some_and(|[entry, exit]| entry <= reach && exit > 0.0)
                 {
-                    return false;
+                    return None;
                 }
-                let Some(run) = self.ramp_run(feature.id, id, position, forward, car.radius) else {
-                    return false;
-                };
-                let Some(points) = run.approach_from(position, car.wheel_offset, forward) else {
-                    return false;
-                };
+                let run = self.ramp_run(feature.id, id, position, forward, car.radius)?;
+                let points = run.approach_from(position, car.wheel_offset, forward)?;
                 let crest = run.points.last().expect("ramp run records its crest");
                 let along = |p: [f32; 3]| {
                     (p[0] - position[0]) * forward[0] + (p[2] - position[2]) * forward[1]
@@ -88,7 +113,7 @@ impl NavigationMap {
                     crest[1] + car.wheel_offset,
                     crest[2] + forward[1] * car.wheelbase,
                 ];
-                end - start >= car.wheelbase
+                let clear = end - start >= car.wheelbase
                     && start <= reach
                     && points.windows(2).all(|pair| {
                         self.clearance(track, pair[0], pair[1], car.radius)
@@ -101,7 +126,18 @@ impl NavigationMap {
                             exit,
                             car.radius,
                         )
-                        .is_none()
+                        .is_none();
+                clear.then(|| {
+                    let grade =
+                        -(run.normal[0] * forward[0] + run.normal[2] * forward[1]) / run.normal[1];
+                    let scale = 1.0 / libm::sqrtf(1.0 + grade * grade);
+                    Takeoff {
+                        origin: [crest[0], crest[1] + car.wheel_offset, crest[2]],
+                        direction: [forward[0] * scale, grade * scale, forward[1] * scale],
+                        distance: end,
+                        ramp: feature.id,
+                    }
+                })
             })
         })
     }

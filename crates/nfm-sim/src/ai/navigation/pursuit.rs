@@ -166,11 +166,15 @@ fn rejoin(
     ])
 }
 pub(super) fn continuation(track: &Track, route: usize) -> Option<[i32; 3]> {
+    next_marker(track, route)
+        .map(|index| crate::world::position(track.racing_route()[index].position))
+}
+
+pub(super) fn next_marker(track: &Track, route: usize) -> Option<usize> {
     let points = track.racing_route();
     (1..points.len())
         .map(|offset| (route + offset) % points.len())
         .find(|&index| points[index].guides_racing())
-        .map(|index| crate::world::position(points[index].position))
 }
 
 #[cfg(test)]

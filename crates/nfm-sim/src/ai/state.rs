@@ -149,10 +149,27 @@ impl AiState {
                 None
             }
         });
+        // A waiting repair may need the current racing line for its run-up.
+        let awaiting_repair = self.repair_requested_at().is_some();
         let mut preserving_car = false;
         for (owner, (config, state)) in profile.goals.iter().zip(&mut self.goals).enumerate() {
             let goal = match (config, &mut *state) {
-                (Goal::Race(_), GoalState::Race) => Some(route.goal),
+                (Goal::Race(_), GoalState::Race) => {
+                    let predictive = profile.controllers.iter().any(|controller| {
+                        matches!(controller, Controller::Drive(drive) if drive.prediction.is_some())
+                    });
+                    Some(
+                        if !awaiting_repair
+                            && predictive
+                            && racing.lookahead_ms > 0
+                            && ctx.grounded()
+                        {
+                            super::navigation::prepare(ctx, route)
+                        } else {
+                            route.goal
+                        },
+                    )
+                }
                 (Goal::Repair(config), GoalState::Repair(state)) => {
                     // No route or a retry cooldown is not permission to fight.
                     // Preserve this higher-priority survival request while
@@ -466,6 +483,15 @@ impl AiState {
             if valid {
                 let route = super::navigation::goal(ctx, racing);
                 let movement = match plan.movement.kind {
+                    // Hold a qualified turn or launch only on its original approach.
+                    // A new segment, departure or gate immediately restores live pursuit.
+                    GoalKind::Race
+                        if plan.movement.speed_limit.is_some()
+                            && plan.movement.approach == route.approach
+                            && ctx.grounded() =>
+                    {
+                        Some(plan.movement)
+                    }
                     GoalKind::Race => Some(route),
                     GoalKind::Combat(_) => pursuit,
                     GoalKind::Power(_) => self.power.follow(ctx, route),

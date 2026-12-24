@@ -34,6 +34,30 @@ are optional reports, not acceptance gates. Their commands are documented in
 [tactical opportunity qualification](ai-tactical-opportunities.md). Controlled
 traffic, checkpoint, resource and physical contact tests remain active.
 
+## First-lap comparison
+
+Run `cargo test --locked -p nfm-content --test route_pace -- --ignored --nocapture`
+to measure one advanced Lead Oxide racer on each of the 32 original stages.
+The human car starts away from the circuit. Each run uses seed 0 and 120 Hz
+and ends at the first lap, destruction or 60 seconds.
+
+The [paired stage data](measurements/ai-route-pace-v74.csv) compare driver 73
+with 74. Both finished the same 17 laps within the limit. Their combined time
+fell from 581.20 to 565.63 seconds. Six laps were faster, nine unchanged and
+two slower (stages 6 and 20). Across all stages, gates collected rose from
+149 to 151. Time outside the corridor fell from 6,555 to 5,020 ticks, though
+stage 26 worsened from 258 to 671. Wall contact starts stayed at 114, with
+93 on stages 30 and 31 alone. These runs cover one car without traffic.
+
+A possible miss is a crossing of the next checkpoint plane within 30 m
+without progress (13 to 10). This can include repeated crossings. Outside
+ticks count horizontal distance over 20 m from the projected route, which is
+bounded by checkpoint progress. Clean landings (295/319 to 304/322) require
+at least 250 ms airborne followed by support inside the corridor without
+wall contact or capsize. These measures use the driver's pre-step observation.
+The report also times simulation steps in nanoseconds, excluding sampling.
+Host load affects these timings, so compare them separately from driving results.
+
 ## Capability contracts
 
 Keep fast Rust tests beside the capability they exercise. Examples include:
