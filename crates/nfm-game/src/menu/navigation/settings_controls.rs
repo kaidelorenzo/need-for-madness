@@ -17,7 +17,7 @@ impl SettingsControls {
     pub(super) fn spawn(commands: &mut Commands, values: &Values) -> Self {
         // Hidden nodes still receive layout and text preparation.
         let root = spawn_root(commands).insert(Visibility::Hidden).id();
-        let specs = screens::settings_specs(values);
+        let specs = screens::settings_specs(values, UVec2::ZERO);
         let buttons = specs
             .iter()
             .enumerate()

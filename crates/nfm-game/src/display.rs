@@ -2,6 +2,7 @@
 //! UI dimensions and minimum size are logical pixels, never physical pixels.
 #![allow(clippy::needless_pass_by_value)]
 mod performance;
+pub(crate) mod resolution;
 use crate::presentation::{AuxiliaryHud, CountdownHud, RaceCamera, RaceHud};
 use bevy::{
     camera::visibility::RenderLayers,
@@ -35,6 +36,7 @@ pub(super) struct DisplayPlugin;
 impl Plugin for DisplayPlugin {
     fn build(&self, app: &mut App) {
         install_fullscreen(app);
+        resolution::install(app);
         performance::configure_profiling(app);
         app.init_resource::<performance::FramePacing>()
             .add_systems(Last, performance::pacing)

@@ -120,6 +120,7 @@ mod tests {
         edited.tick_hz = 60;
         edited.ai_planning_interval_ticks = Some(6);
         edited.display.hdr = false;
+        edited.display.render_divisor = 3;
         edited.display.fullscreen = false;
         edited.display.msaa = nfm_config::MsaaSamples::Off;
         edited.display.show_fps = false;

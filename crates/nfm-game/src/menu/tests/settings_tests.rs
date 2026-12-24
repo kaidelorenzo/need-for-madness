@@ -71,6 +71,7 @@ fn native_tick_rate_entry_edits_validates_saves_and_cancels() {
     tap(&mut app, KeyCode::Enter, Key::Enter, None);
     assert!(app.world().resource::<settings::Panel>().open);
     assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 144);
+    preferences_saved(&mut app);
     assert_eq!(settings::Store::open(path.clone()).1.tick_hz, 144);
     activate(
         &mut app,
@@ -233,6 +234,7 @@ fn planning_interval_editor_validates_persists_cancels_and_restores_auto() {
             .ai_planning_interval_ticks,
         Some(6)
     );
+    preferences_saved(&mut app);
     assert_eq!(
         settings::Store::open(path.clone())
             .1
@@ -253,6 +255,7 @@ fn planning_interval_editor_validates_persists_cancels_and_restores_auto() {
     activate(&mut app, edit);
     type_value(&mut app, "Auto");
     tap(&mut app, KeyCode::Enter, Key::Enter, None);
+    preferences_saved(&mut app);
     assert_eq!(
         settings::Store::open(path.clone())
             .1
@@ -378,4 +381,34 @@ fn settings_controls_reuse_widgets_without_leaking_focus_or_activation() {
                 })
         );
     }
+}
+
+#[test]
+fn resolution_uses_physical_pixels_and_restores_the_preference_after_resize() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("menu.toml");
+    let mut app = preferences_app(&path);
+    let resize = |app: &mut App, width| {
+        let world = app.world_mut();
+        let mut window = world.query::<&mut Window>().single_mut(world).unwrap();
+        window.resolution.set_scale_factor(2.0);
+        window.resolution.set_physical_resolution(width, 1440);
+    };
+    resize(&mut app, 2560);
+    activate(&mut app, Intent::Settings);
+    let setting = Intent::Setting(settings::Row::Resolution, true);
+    let row = button(&mut app, setting);
+    activate(&mut app, setting);
+    assert!(caption(&app, row).contains("1/2 (1280×720)"));
+    activate(&mut app, setting);
+    assert!(caption(&app, row).contains("1/4 (640×360)"));
+    resize(&mut app, 2561);
+    app.update();
+    assert!(caption(&app, row).contains("Native (2561×1440)"));
+    resize(&mut app, 3840);
+    app.update();
+    assert!(caption(&app, row).contains("1/4 (960×360)"));
+    activate(&mut app, Intent::CloseSettings);
+    preferences_saved(&mut app);
+    assert_eq!(settings::Store::open(path).1.display.render_divisor, 4);
 }

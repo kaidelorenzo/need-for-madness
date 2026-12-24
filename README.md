@@ -543,7 +543,14 @@ lock or letterboxing. The perspective camera adapts to the current window size.
 A single persistent 3D camera renders the menu, race, and UI, sharing the final
 output pass. It survives track changes and race startup. In undersized windows,
 its render layers hide world geometry while its UI pass shows the size warning.
-The scene defaults to 2x MSAA at native window resolution. Settings supports Off,
+**Settings → Resolution** defaults to Native. Choose 1/2, 1/3 or 1/4 to
+reduce the width and height of the 3D scene on Windows, Linux and macOS.
+The menu shows the resulting pixel dimensions and skips choices that do
+not divide both physical dimensions evenly. Resizing to an incompatible
+size temporarily restores Native. The HUD and menus retain their full
+resolution. This works in both windowed and fullscreen modes.
+
+The scene defaults to 2x MSAA. Settings supports Off,
 2x and 4x MSAA; Off can reduce rendering bandwidth on high-resolution displays.
 Floating-point HDR
 lighting with Tony McMapface tonemapping is enabled by default; set
@@ -578,8 +585,8 @@ Rendering uses FIFO VSync with Bevy/wgpu's maximum frame latency
 of two, allowing CPU and GPU work to overlap. Physics retains its
 independently configured tick rate. FreeSync/variable refresh depends on monitor,
 driver, and desktop support and settings.
-Settings shows HDR and MSAA selections immediately and applies the final
-choices on Back. Returning both selections to their original values closes
+Settings shows resolution, HDR and MSAA selections immediately and applies the
+final choices on Back. Keeping HDR and MSAA at their original values closes
 Settings without rebuilding the scene targets. On Linux, a loading cover
 keeps drawing while the game prepares replacement targets on a worker.
 The menu or race returns once the new view has rendered behind the cover.
@@ -603,6 +610,7 @@ Display preferences go in `menu.toml`, not in a race launch config:
 width = 1280
 height = 720
 fullscreen = true
+render_divisor = 1 # 1 (native), 2, 3, or 4
 hdr = true # Set false for the faster LDR target.
 show_fps = true
 camera_view = "chase" # "chase", "orbit", or "trackside"; V cycles at runtime.

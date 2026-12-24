@@ -29,6 +29,7 @@ navigation = "checkpoint" # "checkpoint", "opponent", or "off".
 width = 1280
 height = 720
 fullscreen = true
+render_divisor = 1 # 1 (native), 2, 3, or 4
 hdr = true
 msaa = "2x" # "off", "2x" (default), or "4x".
 camera_view = "chase" # "chase", "orbit", or "trackside".
@@ -46,12 +47,25 @@ enabled = true
 volume = 1.0
 ```
 
-The main-menu Settings page edits nickname, fullscreen, HDR, MSAA and music/effects volume. Changes apply immediately and save atomically,
-including when the program was launched with a race config. Fullscreen is
+Settings includes nickname, fullscreen, render resolution, HDR, MSAA and
+music/effects volume. Changes save atomically, including when the program was
+launched with a race config. Resolution, HDR and MSAA apply when Settings closes. Fullscreen is
 controlled through Settings. Initial window size, camera/navigation defaults and menu
 music choices can be edited in the file while the game is closed; the file is
 loaded at startup. Runtime camera/navigation switches and mute hotkeys remain
 session controls.
+
+**Resolution** divides the physical width and height of the 3D scene by
+the selected integer. At 3840×2160, the choices are Native, 1920×1080,
+1280×720 and 960×540. Only exact divisions are offered. Windowed mode uses
+the window's physical pixel size. If resizing or changing displays makes a
+saved choice unavailable, the game temporarily uses Native and restores the
+choice when both dimensions divide evenly again.
+
+Each scene pixel expands into a square of identical samples before the game
+draws menus, names and HUD at native resolution. The monitor mode and refresh
+rate stay unchanged. This reduces 3D shading work. Full-size render targets,
+post-processing and simulation costs remain.
 
 Launch files contain race/session information: track, cars, player selections,
 bots, game rules, content paths and server/P2P connection details. They cannot

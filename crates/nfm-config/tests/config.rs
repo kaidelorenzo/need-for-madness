@@ -756,3 +756,24 @@ fn saved_planning_interval_defaults_to_auto_and_validates_integer_tick_bounds() 
         assert!(Settings::parse(&format!("ai_planning_interval_ticks={invalid}")).is_err());
     }
 }
+
+#[test]
+fn render_resolution_defaults_to_native_and_only_accepts_integer_divisors() {
+    assert_eq!(
+        Settings::parse("[display]\nwidth = 1600")
+            .unwrap()
+            .display
+            .render_divisor,
+        1
+    );
+    for divisor in 1..=4 {
+        let source = format!("[display]\nrender_divisor = {divisor}");
+        assert_eq!(
+            Settings::parse(&source).unwrap().display.render_divisor,
+            divisor
+        );
+    }
+    for invalid in ["0", "5", "1.5", "-1"] {
+        assert!(Settings::parse(&format!("[display]\nrender_divisor = {invalid}")).is_err());
+    }
+}

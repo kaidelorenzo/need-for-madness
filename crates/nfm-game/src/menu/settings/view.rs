@@ -81,7 +81,7 @@ pub(super) fn spawn(mut commands: Commands) {
                 panel.spawn(text("SETTINGS", 30.0));
                 panel.spawn((Status, text("", 16.0)));
                 panel.spawn(text(
-                    "HDR and MSAA apply when you close Settings. Simulation settings are defaults for new races.",
+                    "Render resolution, HDR and MSAA apply when you close Settings. Simulation settings are defaults for new races.",
                     16.0,
                 ));
             });

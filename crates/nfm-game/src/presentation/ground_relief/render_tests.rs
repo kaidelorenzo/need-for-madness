@@ -433,3 +433,115 @@ fn multisampled_transparency_keeps_blend_order_and_opaque_depth() {
         assert!((0..3).all(|channel| expected[channel].abs_diff(actual[channel]) <= 1));
     }
 }
+
+#[test]
+#[ignore = "requires a graphics adapter; software Vulkan is supported"]
+fn integer_scene_scaling_preserves_native_ui_and_full_frame() {
+    use crate::menu::settings::{Panel, Values};
+    let mut app = crate::presentation::render_test_support::app(|app| {
+        app.init_resource::<Panel>()
+            .insert_resource(Values::new(default()));
+        crate::display::resolution::install(app);
+        app.add_plugins(MaterialPlugin::<super::super::StageMaterial>::default());
+        install(app);
+    });
+    app.insert_resource(ClearColor(Color::BLACK));
+    let target = app
+        .world_mut()
+        .resource_mut::<Assets<Image>>()
+        .add(Image::new_target_texture(
+            120,
+            96,
+            bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+            None,
+        ));
+    let camera = app
+        .world_mut()
+        .spawn((
+            Camera3d::default(),
+            IsDefaultUiCamera,
+            RenderTarget::Image(target.clone().into()),
+            Transform::from_xyz(0., 0., 5.),
+            crate::presentation::RaceCamera::default(),
+            Tonemapping::None,
+            bevy::core_pipeline::tonemapping::DebandDither::Disabled,
+        ))
+        .id();
+    let mesh = app
+        .world_mut()
+        .resource_mut::<Assets<Mesh>>()
+        .add(Rectangle::new(2.8, 2.2));
+    let material = app
+        .world_mut()
+        .resource_mut::<Assets<StandardMaterial>>()
+        .add(StandardMaterial {
+            base_color: Color::srgb(1., 0., 0.),
+            unlit: true,
+            ..default()
+        });
+    app.world_mut().spawn((
+        Mesh3d(mesh),
+        MeshMaterial3d(material),
+        Transform::from_rotation(Quat::from_rotation_z(0.42)),
+    ));
+    app.world_mut().spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(1),
+            top: px(1),
+            width: px(1),
+            height: px(1),
+            ..default()
+        },
+        BackgroundColor(Color::srgb(0., 1., 0.)),
+        UiTargetCamera(camera),
+    ));
+    for (divisor, hdr, samples) in [
+        (2, false, Msaa::Off),
+        (3, true, Msaa::Sample4),
+        (4, false, Msaa::Sample4),
+        (1, true, Msaa::Off),
+    ] {
+        app.world_mut()
+            .resource_mut::<Values>()
+            .display
+            .render_divisor = divisor;
+        let mut view = app.world_mut().entity_mut(camera);
+        view.insert(samples);
+        if hdr {
+            view.insert(Hdr);
+        } else {
+            view.remove::<Hdr>();
+        }
+        let image = crate::presentation::render_test_support::capture(&mut app, target.clone());
+        check_scene_pixels(&image, divisor);
+    }
+}
+
+fn check_scene_pixels(image: &Image, divisor: u32) {
+    let pixel = |x, y| image.get_color_at(x, y).unwrap().to_srgba();
+    assert!(
+        pixel(1, 1).green > 0.9 && pixel(2, 1).green < 0.1,
+        "native UI at divisor {divisor}"
+    );
+    assert!(
+        pixel(60, 48).red > 0.9 && pixel(119, 95).red < 0.1,
+        "framing at divisor {divisor}"
+    );
+    let mut fine_edges = 0;
+    for y in 0..96 {
+        for x in 0..120 {
+            let red = pixel(x, y).red;
+            assert!(
+                (red - pixel(x - x % divisor, y - y % divisor).red).abs() < 0.01,
+                "divisor {divisor} at {x},{y}"
+            );
+            if x % 2 == 1 && (red - pixel(x - 1, y).red).abs() > 0.1 {
+                fine_edges += 1;
+            }
+        }
+    }
+    if divisor == 1 {
+        assert!(fine_edges > 0, "native resolution restored");
+    }
+}

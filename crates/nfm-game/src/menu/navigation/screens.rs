@@ -139,7 +139,7 @@ impl Context<'_> {
             return specs;
         }
         if view == View::Settings {
-            return settings_specs(&self.values);
+            return settings_specs(&self.values, self.panel.physical_size);
         }
         let back = Spec::back("Back", Intent::Menu(Action::Back));
         if view == View::Reset {
@@ -465,7 +465,7 @@ impl Context<'_> {
     }
 }
 
-pub(super) fn settings_specs(values: &settings::Values) -> Vec<Spec> {
+pub(super) fn settings_specs(values: &settings::Values, size: UVec2) -> Vec<Spec> {
     use settings::Row;
     let mut specs = vec![Spec::new("Edit nickname", Intent::Menu(Action::Nickname))];
     for timing in [settings::Timing::Physics, settings::Timing::Planning] {
@@ -484,6 +484,9 @@ pub(super) fn settings_specs(values: &settings::Values) -> Vec<Spec> {
                     "Off"
                 }
             ),
+            Row::Resolution => {
+                crate::display::resolution::label(size, values.display.render_divisor)
+            }
             Row::Hdr => format!("HDR: {}", if values.display.hdr { "On" } else { "Off" }),
             Row::Msaa => format!(
                 "MSAA: {}",
@@ -502,7 +505,10 @@ pub(super) fn settings_specs(values: &settings::Values) -> Vec<Spec> {
                 format!("Effects volume: {:.0}%", values.effects_volume() * 100.0)
             }
         };
-        if matches!(row, Row::Fullscreen | Row::Hdr | Row::Msaa | Row::Fps) {
+        if matches!(
+            row,
+            Row::Fullscreen | Row::Resolution | Row::Hdr | Row::Msaa | Row::Fps
+        ) {
             specs.push(Spec::new(label, Intent::Setting(row, true)));
         } else {
             for (suffix, next) in [("-", false), ("+", true)] {

@@ -53,6 +53,9 @@ impl Settings {
         if settings.display.width == 0 || settings.display.height == 0 {
             return Err(Error::Invalid("display dimensions must be positive"));
         }
+        if !(1..=4).contains(&settings.display.render_divisor) {
+            return Err(Error::Invalid("render_divisor must be 1..4"));
+        }
         if !settings.music.volume.is_finite()
             || !(0.0..=1.0).contains(&settings.music.volume)
             || settings
@@ -109,6 +112,8 @@ pub struct Display {
     pub width: u32,
     pub height: u32,
     pub fullscreen: bool,
+    /// Divide both physical dimensions of the 3D scene by this integer.
+    pub render_divisor: u32,
     /// Use a floating-point scene target with a display tonemapping pass.
     pub hdr: bool,
     pub msaa: MsaaSamples,
@@ -121,6 +126,7 @@ impl Default for Display {
             width: 1280,
             height: 720,
             fullscreen: true,
+            render_divisor: 1,
             hdr: true,
             msaa: MsaaSamples::default(),
             show_fps: true,

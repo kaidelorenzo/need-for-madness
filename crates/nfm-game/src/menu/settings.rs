@@ -32,10 +32,14 @@ impl Values {
             0.0
         }
     }
-    fn adjust(&mut self, row: Row, next: bool) {
+    fn adjust(&mut self, row: Row, next: bool, size: UVec2) {
         let step = if next { 1.0 } else { -1.0 };
         match row {
             Row::Fullscreen => self.display.fullscreen = !self.display.fullscreen,
+            Row::Resolution => {
+                self.display.render_divisor =
+                    crate::display::resolution::cycle(size, self.display.render_divisor, next);
+            }
             Row::Hdr => self.display.hdr = !self.display.hdr,
             Row::Fps => self.display.show_fps = !self.display.show_fps,
             Row::Msaa => {
@@ -63,6 +67,7 @@ impl Values {
 pub(super) enum Row {
     #[default]
     Fullscreen,
+    Resolution,
     Hdr,
     Msaa,
     Fps,
@@ -70,8 +75,9 @@ pub(super) enum Row {
     Effects,
 }
 impl Row {
-    pub(super) const ALL: [Self; 6] = [
+    pub(super) const ALL: [Self; 7] = [
         Self::Fullscreen,
+        Self::Resolution,
         Self::Hdr,
         Self::Msaa,
         Self::Fps,
@@ -82,6 +88,7 @@ impl Row {
 #[derive(Resource, Default)]
 pub(crate) struct Panel {
     pub open: bool,
+    pub(super) physical_size: UVec2,
     pub timing: String,
     pub(crate) closing: bool,
     pub(crate) warm_scene: bool,
@@ -135,6 +142,9 @@ pub(super) fn input(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
 ) {
     let size = windows.single().ok().map(Window::physical_size);
+    if panel.physical_size != size.unwrap_or_default() {
+        panel.physical_size = size.unwrap_or_default();
+    }
     let matches_current = |request: &hdr::Request, values: &Values| {
         size.is_some_and(|size| {
             request.targets(
@@ -183,7 +193,7 @@ pub(super) fn input(
             return;
         };
         let mut updated = values.clone();
-        updated.adjust(row, next);
+        updated.adjust(row, next, panel.physical_size);
         if *values != updated {
             store.save(&updated);
         }
