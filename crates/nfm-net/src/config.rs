@@ -46,8 +46,8 @@ impl Casual {
                 players,
                 advertise,
             } => {
-                if players.get() < 2 {
-                    return Err("casual hosting needs 2..256 humans");
+                if !crate::lobby::CAPACITIES.contains(&players.get()) {
+                    return Err("casual hosting needs 2..7 humans");
                 }
                 (bind, advertise)
             }

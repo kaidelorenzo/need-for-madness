@@ -838,9 +838,10 @@ The host shares confirmed presentation state; spectators never join the input me
 
 Each room has its own roster, settings, readiness, content agreement and authority; multiple rooms
 can race independently. The room creator chooses the stage, bots, laps and
-capacity, then starts when everyone is ready. The bot setting is a maximum.
+capacity, then starts when everyone is ready. Lobbies allow two to seven human
+slots, with a separate spectator limit. The bot setting is a maximum.
 Bots fill up to seven racers as people join or leave. Spectators don't count,
-and rooms with seven or more human racers run without bots.
+and rooms with seven human racers run without bots.
 Dedicated rooms use the server’s
 configured `[race].tick_hz`; room owners cannot change it. Server rooms can also start
 with one human and bots. Other players choose their car, paint and nickname.
@@ -873,7 +874,7 @@ and allowing active races to finish before transferring their rooms. See
 network requirements and the shutdown procedure.
 
 `[race]` supplies initial room defaults. `[server]` sets `bind`, default room
-`capacity` (seven), input routing and the acceptance window. `server.players` has
+`capacity` (2–7, default 7), input routing and the acceptance window. `server.players` has
 been removed: capacity is a maximum, and actual readiness determines each roster.
 Set `[race].tick_hz` in the server config to fix the simulation rate for every
 room (20–240 Hz). Clients use the advertised rate regardless of local settings.
@@ -954,9 +955,9 @@ mode also requires peer-reachable UDP endpoints; choose relay when unavailable.
 ICE/STUN/TURN and automatic routing fallback are not implemented. Both modes
 require the server for authoritative progress.
 
-The roster stays fixed for a match. The 256-player limit is a format capacity,
-not a performance guarantee; collisions and direct peer traffic scale
-quadratically. Account authentication, matchmaking, active-driver state resynchronization,
+The roster stays fixed for a match. The underlying format supports 256 slots,
+while multiplayer lobbies allow up to seven racers. Account authentication,
+matchmaking, active-driver state resynchronization,
 and joining an active race as a driver are not implemented. Lobby reconnection
 and joining or reconnecting as a spectator are supported.
 

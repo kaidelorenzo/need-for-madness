@@ -93,7 +93,11 @@ impl Guest {
                 content,
                 manifest,
             } if self.settings.is_none() => {
-                if player == 0 || usize::from(player) >= players.get() || manifest.is_empty() {
+                if !crate::lobby::CAPACITIES.contains(&players.get())
+                    || player == 0
+                    || usize::from(player) >= players.get()
+                    || manifest.is_empty()
+                {
                     return Err(Error::InvalidManifest);
                 }
                 self.settings = Some(Settings {

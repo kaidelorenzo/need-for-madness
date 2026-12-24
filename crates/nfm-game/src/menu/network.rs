@@ -620,16 +620,11 @@ impl NetworkMenu {
                 }
             }
             Action::Capacity => {
-                let capacities: Vec<_> = [2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32, 64, 128, 256]
-                    .into_iter()
-                    .filter(|n| *n >= view.members.len())
-                    .collect();
-                let next = capacities
-                    .iter()
-                    .copied()
-                    .find(|n| *n > settings.capacity.get())
-                    .or_else(|| capacities.first().copied())
-                    .ok_or("no available lobby capacity")?;
+                let next = if settings.capacity.get() == nfm_net::lobby::MAX_DRIVERS {
+                    view.members.len().max(*nfm_net::lobby::CAPACITIES.start())
+                } else {
+                    settings.capacity.get() + 1
+                };
                 settings.capacity = PlayerCount::new(next)?;
             }
             _ => return Ok(()),

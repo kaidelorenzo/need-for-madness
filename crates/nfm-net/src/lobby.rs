@@ -22,6 +22,10 @@ use std::{
 };
 
 pub const DEFAULT_PORT: u16 = 7000;
+/// Human racing slots. Spectators have their own limit.
+pub const MAX_DRIVERS: usize = 7;
+pub const CAPACITIES: std::ops::RangeInclusive<usize> = 2..=MAX_DRIVERS;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind {
     Authoritative,
@@ -60,7 +64,7 @@ impl Default for Settings {
             contact_history: true,
             scheduled_roughness: true,
             java_bug_fixes: true,
-            capacity: PlayerCount::new(7).expect("valid default"),
+            capacity: PlayerCount::new(MAX_DRIVERS).expect("valid default"),
         }
     }
 }
@@ -108,7 +112,7 @@ impl Settings {
                 .is_some_and(|n| !(1..=240).contains(&n))
             || !(20..=240).contains(&self.tick_hz)
             || self.laps.is_some_and(|laps| !(1..=15).contains(&laps))
-            || self.capacity.get() < 2
+            || !CAPACITIES.contains(&self.capacity.get())
             || humans > self.capacity.get()
             || usize::from(self.bots) >= nfm_sim::roster::MAX_PLAYERS
         {
@@ -181,7 +185,7 @@ impl View {
     /// Spectators and unoccupied human slots do not count toward the seven racers.
     #[must_use]
     pub fn bot_limit(&self) -> u16 {
-        7_u16.saturating_sub(u16::try_from(self.members.len()).unwrap_or(u16::MAX))
+        u16::try_from(MAX_DRIVERS.saturating_sub(self.members.len())).unwrap_or_default()
     }
 
     #[must_use]

@@ -173,8 +173,20 @@ fn input(frame: u32, player: usize) -> Input {
 }
 
 #[test]
+fn casual_setup_rejects_eight_drivers() {
+    let result = Setup::host_with_socket(
+        nfm_runtime::UdpSocket::from_std(socket()).unwrap(),
+        None,
+        PlayerCount::new(8).unwrap(),
+        100,
+        PlayerSelection::default(),
+    );
+    assert!(matches!(result, Err(nfm_net::Error::InvalidCasual(_))));
+}
+
+#[test]
 fn serverless_mesh_replays_late_inputs_and_converges_with_packet_faults() {
-    for humans in [2, 3, 7, 8] {
+    for humans in [2, 3, 6, 7] {
         let definition = nfm_content::RaceOptions {
             bots: u16::from(humans < 4),
             tick_hz: 60,

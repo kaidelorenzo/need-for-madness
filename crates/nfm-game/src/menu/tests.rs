@@ -3349,6 +3349,15 @@ fn casual_lobby() -> (App, App, std::net::SocketAddr) {
 }
 
 #[test]
+fn casual_lobby_capacity_wraps_at_seven() {
+    let (mut host, _guest, _) = casual_lobby();
+    for expected in [2, 3, 4, 5, 6, 7, 2] {
+        action(&mut host, Action::Capacity);
+        assert_eq!(room_view(&host).unwrap().settings.capacity.get(), expected);
+    }
+}
+
+#[test]
 fn room_operation_discards_a_package_for_an_outdated_roster() {
     let (mut host, mut guest, _) = casual_lobby();
     let target = guest

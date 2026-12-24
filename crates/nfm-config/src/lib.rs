@@ -86,7 +86,8 @@ impl Default for Server {
             http_bind: None,
             region: None,
             bind: SocketAddr::from(([0, 0, 0, 0], 3456)),
-            capacity: PlayerCount::new(7).expect("valid default room capacity"),
+            capacity: PlayerCount::new(nfm_net::lobby::MAX_DRIVERS)
+                .expect("valid default room capacity"),
             route: Routing::default(),
             input_window_ms: nfm_net::config::InputWindow::default(),
         }
@@ -219,8 +220,8 @@ impl Config {
         {
             return Err(Error::Invalid("supply one valid AI profile or one per bot"));
         }
-        if self.server.capacity.get() < 2 {
-            return Err(Error::Invalid("room capacity must be at least 2"));
+        if !nfm_net::lobby::CAPACITIES.contains(&self.server.capacity.get()) {
+            return Err(Error::Invalid("room capacity must be between 2 and 7"));
         }
         if bots >= 256
             || self.server.capacity.get() + bots > 256

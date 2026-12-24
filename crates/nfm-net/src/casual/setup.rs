@@ -220,7 +220,7 @@ impl Setup {
     }
 }
 fn validate_roster(peers: &[Endpoint], players: PlayerCount) -> Result<()> {
-    if peers.len() != players.get() || players.get() < 2 {
+    if peers.len() != players.get() || !crate::lobby::CAPACITIES.contains(&players.get()) {
         return Err(Error::Setup("invalid roster size"));
     }
     for (slot, peer) in peers.iter().enumerate() {

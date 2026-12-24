@@ -25,6 +25,7 @@ players = 7
     }
     for invalid in [
         source.replace("players = 7", "players = 1"),
+        source.replace("players = 7", "players = 8"),
         source.replace("players = 7", "players = 257"),
         source.replace("players = 7", "players = 7\nplayer = 0"),
         source.replace("players = 7", "players = 7\nmatch_id = 1"),
@@ -231,6 +232,7 @@ fn rejects_typos_ranges_and_conflicting_rosters() {
         "[race]\nseed = -1",
         "[race]\ntick_hzz = 60",
         "[client]\nplayers = 0",
+        "[server]\ncapacity = 8",
         "[server]\ncapacity = 257",
         "[server]\nroute = 'unknown'",
         "[client]\nconnect = '127.0.0.1:3456'\nplayers = 2",
