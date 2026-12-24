@@ -146,9 +146,7 @@ fn discover(
     reason = "The native owner drives setup, ATT replies and byte streams concurrently in one bounded event loop"
 )]
 pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
-    let adapter = Adapter::default()
-        .await
-        .ok_or_else(|| io::Error::other("No Bluetooth adapter"))?;
+    let adapter = Adapter::default().await.map_err(io::Error::other)?;
     wire::bounded(async { adapter.wait_available().await.map_err(io::Error::other) }).await?;
     let mut server = server::Server::new().await?;
     let services = [GAME];

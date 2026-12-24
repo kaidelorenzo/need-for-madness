@@ -18,7 +18,7 @@ bytes = "=1.12.1"
 tokio-util = { version = "=0.7.20", features = ["codec", "compat"] }
 nfm-runtime.workspace = true
 uuid = "=1.28.0"
-bluest = "=0.6.9"
+bluest = "=0.7.0"
 getrandom.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
