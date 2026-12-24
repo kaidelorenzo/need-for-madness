@@ -179,7 +179,7 @@ pub(super) fn apply(
             if let Some(request) = transition
                 .request
                 .as_ref()
-                .filter(|request| request.targets(requested, size, samples))
+                .filter(|request| request.matches_display(&values.display, size))
             {
                 if request.finished() {
                     transition.clear();
@@ -191,7 +191,7 @@ pub(super) fn apply(
                     }
                 }
             } else if recovering || panel.closing && (hdr != requested || *msaa != samples) {
-                transition.request = Some(Request::new(requested, size, samples));
+                transition.request = Some(Request::scene(&values.display, size));
                 transition.warm_scene = false;
                 return;
             }

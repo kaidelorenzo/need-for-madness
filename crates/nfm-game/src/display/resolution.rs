@@ -5,24 +5,29 @@ use crate::{
     presentation::RaceCamera,
 };
 use bevy::{
-    camera::MainPassResolutionOverride,
-    core_pipeline::{
-        Core3d, Core3dSystems,
-        blit::{BlitPipeline, BlitPipelineKey},
-    },
+    camera::CameraOutputMode,
+    core_pipeline::{Core3d, Core3dSystems, upscaling::upscaling},
+    ecs::schedule::ScheduleCleanupPolicy,
     prelude::*,
     render::{
-        GpuResourceAppExt, Render, RenderApp, RenderSystems,
+        Render, RenderApp, RenderSystems,
         camera::ExtractedCamera,
         extract_component::{ExtractComponent, ExtractComponentPlugin},
-        render_resource::{
-            CachedRenderPipelineId, LoadOp, Operations, PipelineCache, RenderPassColorAttachment,
-            RenderPassDescriptor, SpecializedRenderPipeline, StoreOp, TextureFormat,
-        },
+        render_phase::ViewSortedRenderPhases,
+        render_resource::RenderPassDescriptor,
         renderer::{RenderContext, ViewQuery},
-        view::ViewTarget,
+        view::{ExtractedView, ViewTarget},
     },
+    ui_render::{TransparentUi, UiCameraView, ui_pass},
 };
+
+pub(crate) fn scene_size(output: UVec2, divisor: u32) -> UVec2 {
+    if supported(output, divisor) {
+        output / divisor
+    } else {
+        output
+    }
+}
 
 fn supported(size: UVec2, divisor: u32) -> bool {
     divisor == 1
@@ -49,11 +54,7 @@ pub(crate) fn label(size: UVec2, divisor: u32) -> String {
     if size.min_element() == 0 {
         return format!("Resolution: {scale}");
     }
-    let scaled = if supported(size, divisor) {
-        size / divisor
-    } else {
-        size
-    };
+    let scaled = scene_size(size, divisor);
     format!("Resolution: {scale} ({}×{})", scaled.x, scaled.y)
 }
 
@@ -86,116 +87,160 @@ fn apply(
     }
 }
 
-#[derive(Resource)]
-struct ScaleShader(Handle<Shader>);
-#[derive(Resource, Default)]
-struct Pipelines(std::collections::HashMap<(TextureFormat, u32), CachedRenderPipelineId>);
+/// Present only on reduced render views. The main-world camera and extracted
+/// UI view keep the full physical size for projection, input and text layout.
 #[derive(Component)]
-struct Expand(CachedRenderPipelineId);
+pub(crate) struct ScaledOutput(pub UVec2);
 
 fn install_renderer(app: &mut App) {
-    let shader = app
-        .world_mut()
-        .resource_mut::<Assets<Shader>>()
-        .add(Shader::from_wgsl(
-            include_str!("resolution.wgsl"),
-            "resolution.wgsl",
-        ));
     app.add_plugins(ExtractComponentPlugin::<SceneScale>::default());
-    app.sub_app_mut(RenderApp)
-        .insert_resource(ScaleShader(shader))
-        .init_gpu_resource::<Pipelines>()
-        .add_systems(Render, prepare.in_set(RenderSystems::Queue))
-        .add_systems(Core3d, expand.in_set(Core3dSystems::EarlyPostProcess));
+    let render = app.sub_app_mut(RenderApp);
+    render.add_systems(
+        Render,
+        (
+            size_scene
+                .after(RenderSystems::ExtractCommands)
+                .before(RenderSystems::CreateViews),
+            match_ui_format
+                .after(RenderSystems::PrepareViews)
+                .before(RenderSystems::Queue),
+        ),
+    );
+    // Bevy normally blends UI into the scene before its final nearest blit.
+    // Scaled views instead blend directly into the native output afterwards.
+    render
+        .world_mut()
+        .schedule_scope(Core3d, |world, schedule| {
+            let removed = schedule
+                .remove_systems_in_set(ui_pass, world, ScheduleCleanupPolicy::RemoveSystemsOnly)
+                .expect("Bevy 3D UI pass");
+            assert_eq!(removed, 1);
+            schedule.add_systems((
+                ui_pass
+                    .run_if(native)
+                    .after(Core3dSystems::PostProcess)
+                    .before(upscaling),
+                draw_native_ui.after(upscaling),
+            ));
+        });
 }
 
-// Only reduce the viewport when the matching expansion pipeline is ready.
-// Recheck the extracted physical size every frame, including monitor changes.
-fn prepare(
+fn native(view: ViewQuery<Has<ScaledOutput>>) -> bool {
+    !view.into_inner()
+}
+
+// Extraction supplies fresh native dimensions each frame. Change them before
+// allocation so color, depth, MSAA, viewport uniforms and tonemapping agree.
+fn size_scene(
     mut commands: Commands,
-    views: Query<(
+    mut views: Query<(
         Entity,
         &SceneScale,
-        &ExtractedCamera,
-        &ViewTarget,
-        Has<Expand>,
+        &mut ExtractedCamera,
+        &mut ExtractedView,
+        Option<&ScaledOutput>,
     )>,
-    shader: Res<ScaleShader>,
-    blit: Res<BlitPipeline>,
-    cache: Res<PipelineCache>,
-    mut pipelines: ResMut<Pipelines>,
 ) {
-    for (entity, scale, camera, target, active) in &views {
-        let divisor = scale.0;
-        if divisor > 1
-            && camera.viewport.is_none()
-            && let Some(size) = camera.physical_target_size
-            && supported(size, divisor)
+    for (entity, scale, mut camera, mut view, previous) in &mut views {
+        if camera.viewport.is_none()
+            && let Some(output) = camera.physical_target_size
+            && let size = scene_size(output, scale.0)
+            && size != output
         {
-            let format = target.main_texture_format();
-            let id = *pipelines.0.entry((format, divisor)).or_insert_with(|| {
-                let mut desc = blit.specialize(BlitPipelineKey {
-                    target_format: format,
-                    blend_state: None,
-                    samples: 1,
-                    source_space: None,
-                });
-                desc.label = Some("integer scene expansion".into());
-                let fragment = desc
-                    .fragment
-                    .as_mut()
-                    .expect("Bevy blit has a fragment shader");
-                fragment.shader = shader.0.clone();
-                fragment.entry_point = Some(format!("expand_{divisor}").into());
-                cache.queue_render_pipeline(desc)
-            });
-            if cache.get_render_pipeline(id).is_some() {
-                commands
-                    .entity(entity)
-                    .insert((MainPassResolutionOverride(size / divisor), Expand(id)));
-                continue;
+            camera.physical_target_size = Some(size);
+            camera.physical_viewport_size = Some(size);
+            view.viewport.z = size.x;
+            view.viewport.w = size.y;
+            if previous.is_none_or(|current| current.0 != output) {
+                commands.entity(entity).insert(ScaledOutput(output));
             }
-        }
-        if active {
-            commands
-                .entity(entity)
-                .remove::<(MainPassResolutionOverride, Expand)>();
+        } else if previous.is_some() {
+            commands.entity(entity).remove::<ScaledOutput>();
         }
     }
 }
 
-fn expand(
-    view: ViewQuery<(&ViewTarget, Option<&Expand>)>,
-    cache: Res<PipelineCache>,
-    blit: Res<BlitPipeline>,
+fn match_ui_format(
+    cameras: Query<(&UiCameraView, &ViewTarget), With<ScaledOutput>>,
+    mut views: Query<&mut ExtractedView>,
+) {
+    for (ui, target) in &cameras {
+        if let Some(format) = target.out_texture_view_format()
+            && let Ok(mut view) = views.get_mut(ui.0)
+        {
+            view.target_format = format;
+        }
+    }
+}
+
+fn draw_native_ui(
+    world: &World,
+    view: ViewQuery<(&ViewTarget, &ExtractedCamera, &UiCameraView), With<ScaledOutput>>,
+    views: Query<&ExtractedView>,
+    phases: Res<ViewSortedRenderPhases<TransparentUi>>,
     mut ctx: RenderContext,
 ) {
-    let (target, Some(expand)) = view.into_inner() else {
+    let (target, camera, ui) = view.into_inner();
+    if matches!(camera.output_mode, CameraOutputMode::Skip) {
+        return;
+    }
+    let Ok(view) = views.get(ui.0) else { return };
+    let Some(phase) = phases.get(&view.retained_view_entity) else {
         return;
     };
-    let Some(pipeline) = cache.get_render_pipeline(expand.0) else {
+    if phase.items.is_empty() {
+        return;
+    }
+    let Some(attachment) = target.out_texture_color_attachment(None) else {
         return;
     };
-    let write = target.post_process_write();
-    let group = blit.create_bind_group(ctx.render_device(), write.source, &cache);
-    let mut pass = ctx
-        .command_encoder()
-        .begin_render_pass(&RenderPassDescriptor {
-            label: Some("integer scene expansion"),
-            color_attachments: &[Some(RenderPassColorAttachment {
-                view: write.destination,
-                depth_slice: None,
-                resolve_target: None,
-                ops: Operations {
-                    load: LoadOp::Clear(LinearRgba::BLACK.into()),
-                    store: StoreOp::Store,
-                },
-            })],
-            ..default()
-        });
-    pass.set_pipeline(pipeline);
-    pass.set_bind_group(0, &group, &[]);
-    pass.draw(0..3, 0..1);
+    let mut pass = ctx.begin_tracked_render_pass(RenderPassDescriptor {
+        label: Some("native UI over scaled scene"),
+        color_attachments: &[Some(attachment)],
+        ..default()
+    });
+    if let Err(error) = phase.render(&mut pass, world, ui.0) {
+        error!(?error, "Native UI draw failed");
+    }
+}
+
+/// Inspect the actual attachments, since an undersized viewport in native
+/// textures can produce exactly the same screenshot.
+#[cfg(test)]
+pub(crate) fn check_attachments(app: &mut App) {
+    use bevy::render::view::ViewDepthStencilTexture;
+    app.sub_app_mut(RenderApp).add_systems(
+        Core3d,
+        (|view: ViewQuery<(
+            &SceneScale,
+            &ViewTarget,
+            &ViewDepthStencilTexture,
+            &UiCameraView,
+            &Msaa,
+        )>,
+          ui: Query<&ExtractedView>| {
+            let (scale, target, depth, ui_camera, samples) = view.into_inner();
+            let viewport = ui.get(ui_camera.0).unwrap().viewport;
+            let output = UVec2::new(viewport.z, viewport.w);
+            let expected = scene_size(output, scale.0);
+            assert_eq!(
+                target.sampled_main_texture().is_some(),
+                *samples != Msaa::Off
+            );
+            for texture in [
+                Some(target.main_texture()),
+                Some(target.main_texture_other()),
+                target.sampled_main_texture(),
+                Some(depth.texture()),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                assert_eq!(UVec2::new(texture.width(), texture.height()), expected);
+            }
+        })
+        .before(Core3dSystems::MainPass),
+    );
 }
 
 #[cfg(test)]

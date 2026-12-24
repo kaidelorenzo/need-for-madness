@@ -442,6 +442,7 @@ fn integer_scene_scaling_preserves_native_ui_and_full_frame() {
         app.init_resource::<Panel>()
             .insert_resource(Values::new(default()));
         crate::display::resolution::install(app);
+        crate::display::resolution::check_attachments(app);
         app.add_plugins(MaterialPlugin::<super::super::StageMaterial>::default());
         install(app);
     });

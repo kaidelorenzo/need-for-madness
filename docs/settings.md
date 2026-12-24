@@ -64,8 +64,10 @@ choice when both dimensions divide evenly again.
 
 Each scene pixel expands into a square of identical samples before the game
 draws menus, names and HUD at native resolution. The monitor mode and refresh
-rate stay unchanged. This reduces 3D shading work. Full-size render targets,
-post-processing and simulation costs remain.
+rate stay unchanged. The scene color, depth, MSAA and HDR tonemapping passes
+use the reduced dimensions. At 1/2 they process a quarter of the pixels.
+The final upscale, UI and presentation still use the full output resolution.
+Simulation work is unchanged.
 
 Launch files contain race/session information: track, cars, player selections,
 bots, game rules, content paths and server/P2P connection details. They cannot

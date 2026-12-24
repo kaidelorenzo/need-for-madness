@@ -39,7 +39,9 @@ use std::{
 #[derive(Clone)]
 pub(super) struct Request {
     pub(super) hdr: bool,
+    // Scene attachments and the native Settings cover may differ.
     pub(super) size: UVec2,
+    output_size: UVec2,
     pub(super) samples: Msaa,
     stage: Arc<AtomicU8>,
     started: Instant,
@@ -50,10 +52,32 @@ impl Request {
         Self {
             hdr,
             size,
+            output_size: size,
             samples,
             stage: Arc::default(),
             started: Instant::now(),
         }
+    }
+
+    pub(super) fn scene(display: &nfm_config::Display, output: UVec2) -> Self {
+        let size = crate::display::resolution::scene_size(output, display.render_divisor);
+        Self {
+            output_size: output,
+            ..Self::new(
+                display.hdr,
+                size,
+                crate::presentation::multisampling(display.msaa),
+            )
+        }
+    }
+
+    pub(super) fn matches_display(&self, display: &nfm_config::Display, output: UVec2) -> bool {
+        self.output_size == output
+            && self.targets(
+                display.hdr,
+                crate::display::resolution::scene_size(output, display.render_divisor),
+                crate::presentation::multisampling(display.msaa),
+            )
     }
 
     pub(super) fn allocated(&self) -> bool {
@@ -317,7 +341,7 @@ fn prepare(world: &mut World) {
                 .presented_cover
                 .as_ref()
                 .is_some_and(|(size, owner)| {
-                    *size == request.size && owner.wgpu_device() == device.wgpu_device()
+                    *size == request.output_size && owner.wgpu_device() == device.wgpu_device()
                 })
         {
             transition.cover_required.store(true, Ordering::Release);
@@ -371,7 +395,10 @@ fn prepare(world: &mut World) {
                 .and_then(|scene| world.get::<ViewTarget>(scene))
                 .and_then(ViewTarget::out_texture_view_format)
         {
-            warm_cover(world, &mut targets, &device, size, output);
+            let output_size = scene_entity
+                .and_then(|entity| world.get::<crate::display::resolution::ScaledOutput>(entity))
+                .map_or(size, |scaled| scaled.0);
+            warm_cover(world, &mut targets, &device, output_size, output);
         }
     });
 }
@@ -853,6 +880,22 @@ mod tests {
             .request
             .clone()
             .unwrap()
+    }
+
+    #[test]
+    fn scaled_hdr_transition_keeps_the_cover_at_output_size() {
+        let (mut app, _, window) = transition_app();
+        let output = app.world().get::<Window>(window).unwrap().physical_size();
+        app.world_mut()
+            .write_message(Change::Adjust(Row::Resolution, true));
+        app.world_mut()
+            .write_message(Change::Adjust(Row::Hdr, true));
+        app.world_mut().write_message(Change::Back);
+        app.update();
+        let request = current_request(&app);
+        assert_eq!(request.output_size, output);
+        assert_eq!(request.size, output / 2);
+        assert!(request.matches_display(&app.world().resource::<Values>().display, output));
     }
 
     #[test]

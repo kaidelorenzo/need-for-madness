@@ -146,13 +146,7 @@ pub(super) fn input(
         panel.physical_size = size.unwrap_or_default();
     }
     let matches_current = |request: &hdr::Request, values: &Values| {
-        size.is_some_and(|size| {
-            request.targets(
-                values.display.hdr,
-                size,
-                crate::presentation::multisampling(values.display.msaa),
-            )
-        })
+        size.is_some_and(|size| request.matches_display(&values.display, size))
     };
     let pending = |values: &Values| {
         handoff.as_ref().is_some_and(|handoff| {

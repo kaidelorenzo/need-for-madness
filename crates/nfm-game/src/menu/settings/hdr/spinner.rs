@@ -126,7 +126,8 @@ fn select(
                     !window.needs_initial_present
                         && !window.size_changed
                         && !window.present_mode_changed
-                        && request.size == UVec2::new(window.physical_width, window.physical_height)
+                        && request.output_size
+                            == UVec2::new(window.physical_width, window.physical_height)
                         && spinner.pipeline.is_some_and(|(format, pipeline)| {
                             window.swap_chain_texture_view_format == Some(format)
                                 && cache.get_render_pipeline(pipeline).is_some()
