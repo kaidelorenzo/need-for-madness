@@ -1,7 +1,7 @@
-//! Recent local rejections, independent of the optional diagnostics overlay.
+//! Network warnings are independent of the optional diagnostics overlay.
 use crate::{
     input::Prompts,
-    presentation::AuxiliaryHud,
+    presentation::notices,
     race::{Race, RaceUi},
 };
 use bevy::prelude::*;
@@ -11,11 +11,18 @@ const HOLD: Duration = Duration::from_secs(3);
 
 #[derive(Component, Default)]
 pub(in crate::presentation) struct Notice {
+    latency: notices::Sustained,
+    drops: Drops,
+    displayed: Option<(&'static str, Prompts)>,
+}
+
+#[derive(Default)]
+struct Drops {
     previous: Option<(u32, u64)>,
     last_drop: Option<Duration>,
 }
 
-impl Notice {
+impl Drops {
     fn observe(&mut self, round: u32, total: Option<u64>, now: Duration) -> bool {
         let Some(total) = total else {
             *self = Self::default();
@@ -38,27 +45,7 @@ impl Notice {
 }
 
 pub(in crate::presentation) fn spawn(commands: &mut ChildSpawnerCommands) {
-    commands.spawn((
-        Notice::default(),
-        AuxiliaryHud,
-        Text::default(),
-        TextFont {
-            font_size: bevy::text::FontSize::Px(18.0),
-            ..default()
-        },
-        TextColor(Color::srgb(1.0, 0.82, 0.2)),
-        BackgroundColor(Color::srgba(0.02, 0.025, 0.04, 0.92)),
-        Visibility::Hidden,
-        GlobalZIndex(25),
-        Node {
-            position_type: PositionType::Absolute,
-            bottom: px(crate::display::STATUS_HUD_CLEARANCE),
-            right: px(22),
-            width: px(350),
-            padding: UiRect::all(px(12)),
-            ..default()
-        },
-    ));
+    notices::card(commands, Notice::default(), "");
 }
 
 pub(in crate::presentation) fn reset(mut notices: Query<&mut Notice>) {
@@ -72,31 +59,59 @@ pub(in crate::presentation) fn update(
     time: Res<Time<Real>>,
     prompts: Res<Prompts>,
     ui: Res<RaceUi>,
-    mut notices: Query<(&mut Notice, &mut Text, &mut Visibility)>,
+    mut notices: Query<(&mut Notice, &mut Text, &mut Node)>,
 ) {
-    let total = if race.error.is_none()
+    let diagnostics = if race.error.is_none()
         && race.mode.ready()
         && !race.is_finished()
         && !race.is_spectator()
         && !race.local_wasted()
     {
-        race.mode.diagnostics().and_then(|d| d.dropped_ticks)
+        race.mode.diagnostics()
     } else {
         None
     };
-    for (mut notice, mut text, mut visibility) in &mut notices {
-        let recent = notice.observe(race.current.race.restart.round, total, time.elapsed());
-        visibility.set_if_neq(if recent && !ui.is_open() {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        });
-        if recent {
+    let round = race.current.race.restart.round;
+    let total = diagnostics.as_ref().and_then(|d| d.dropped_ticks);
+    let latency = diagnostics
+        .as_ref()
+        .filter(|_| !ui.is_open())
+        .and_then(high_ping);
+    for (mut notice, mut text, node) in &mut notices {
+        let recent = notice.drops.observe(round, total, time.elapsed());
+        let slow = notice
+            .latency
+            .observe(round, latency, time.elapsed(), Duration::from_secs(3));
+        let message = network_message(recent && !ui.is_open(), slow);
+        notices::show(node, message.is_some());
+        if let Some(message) = message
+            && notice.displayed != Some((message, *prompts))
+        {
             let hint = prompts.action(crate::input::PromptAction::Details);
-            text.set_if_neq(Text::new(format!(
-                "INPUTS DROPPED\nSome controls were rejected by the server.\n{hint}: network details"
-            )));
+            text.set_if_neq(Text::new(format!("{message}\n{hint}: network details")));
+            notice.displayed = Some((message, *prompts));
         }
+    }
+}
+
+fn high_ping(diagnostics: &nfm_net::diagnostics::Diagnostics) -> Option<bool> {
+    diagnostics
+        .connections
+        .iter()
+        .filter(|connection| !connection.interrupted)
+        .filter_map(|connection| connection.ping_ms)
+        .max()
+        .map(|ms| ms >= 150)
+}
+
+fn network_message(recent: bool, slow: bool) -> Option<&'static str> {
+    // A confirmed rejection takes priority over a general latency warning.
+    if recent {
+        Some("INPUTS DROPPED\nSome controls were rejected by the server.")
+    } else if slow {
+        Some("HIGH LATENCY\nNetwork delays may affect this race.")
+    } else {
+        None
     }
 }
 
@@ -105,8 +120,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn latency_uses_measured_active_connections_and_yields_to_rejections() {
+        use nfm_net::diagnostics::{Connection, Diagnostics};
+        let mut diagnostics = Diagnostics::default();
+        assert_eq!(high_ping(&diagnostics), None);
+        diagnostics.connections.push(Connection {
+            player: None,
+            ping_ms: None,
+            interrupted: false,
+        });
+        assert_eq!(high_ping(&diagnostics), None);
+        diagnostics.connections[0].ping_ms = Some(149);
+        assert_eq!(high_ping(&diagnostics), Some(false));
+        diagnostics.connections.push(Connection {
+            player: Some(1),
+            ping_ms: Some(150),
+            interrupted: false,
+        });
+        assert_eq!(high_ping(&diagnostics), Some(true));
+        diagnostics.connections[1].interrupted = true;
+        assert_eq!(high_ping(&diagnostics), Some(false));
+        assert!(
+            network_message(true, true)
+                .unwrap()
+                .starts_with("INPUTS DROPPED")
+        );
+        assert!(
+            network_message(false, true)
+                .unwrap()
+                .starts_with("HIGH LATENCY")
+        );
+        assert_eq!(network_message(false, false), None);
+    }
+
+    #[test]
     fn new_drops_extend_the_notice_but_cumulative_totals_do_not() {
-        let mut notice = Notice::default();
+        let mut notice = Drops::default();
         let seconds = Duration::from_secs;
         assert!(!notice.observe(0, Some(0), seconds(0)));
         assert!(notice.observe(0, Some(1), seconds(1)));
@@ -120,7 +169,7 @@ mod tests {
 
     #[test]
     fn join_restart_and_non_authoritative_modes_do_not_show_old_drops() {
-        let mut notice = Notice::default();
+        let mut notice = Drops::default();
         let seconds = Duration::from_secs;
         assert!(!notice.observe(0, Some(10), seconds(0)));
         assert!(notice.observe(0, Some(11), seconds(1)));

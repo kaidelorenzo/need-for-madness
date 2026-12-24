@@ -49,6 +49,8 @@ pub(super) use startup::{PendingPresentation, WaitForRenderer};
 pub(crate) use startup::{PreviewGraphics, WaitForPreviewRenderer};
 mod effects;
 mod network;
+mod notices;
+pub(crate) use notices::show as show_notice;
 mod repair;
 mod result;
 
@@ -136,20 +138,7 @@ impl Plugin for PresentationPlugin {
         app.init_resource::<crate::race::RaceUi>();
         announcements::install(app);
         startup::install(app);
-        // Let Bevy lay out the fixed HUD on the first frame and reuse it at each reveal.
-        app.add_systems(
-            Startup,
-            (
-                initialize_camera,
-                setup_hud,
-                car_assets::setup_tire.run_if(resource_exists::<Assets<StandardMaterial>>),
-            ),
-        );
-        app.add_systems(
-            OnEnter(crate::race::RacePhase::Menu),
-            (cleanup, network::reset_notice, result::reset).in_set(crate::menu::MenuSetup::Cleanup),
-        );
-        app.add_systems(PostStartup, (pause::spawn, result::warm_detail));
+        install_hud_lifecycle(app);
         app.add_systems(
             Update,
             setup
@@ -223,6 +212,26 @@ impl Plugin for PresentationPlugin {
         );
     }
 }
+
+fn install_hud_lifecycle(app: &mut App) {
+    // Let Bevy lay out the fixed HUD on the first frame and reuse it at each reveal.
+    app.add_systems(
+        Startup,
+        (
+            initialize_camera,
+            setup_hud,
+            car_assets::setup_tire.run_if(resource_exists::<Assets<StandardMaterial>>),
+        ),
+    );
+    app.add_systems(
+        OnEnter(crate::race::RacePhase::Menu),
+        (cleanup, network::reset_notice, result::reset).in_set(crate::menu::MenuSetup::Cleanup),
+    );
+    app.add_systems(PostStartup, (pause::spawn, result::warm_detail));
+    // Sample the backlog before this frame submits its batch of physics ticks.
+    app.add_systems(PreUpdate, notices::simulation.after(RaceSystems::Network));
+}
+
 /// Disposable scene/UI root. The application camera and display overlays persist.
 #[derive(Component)]
 pub(super) struct RacePresentation;
@@ -351,7 +360,7 @@ fn setup_hud(mut commands: Commands, mut arrows: ResMut<Assets<navigation::Arrow
                 },
             ));
             hud::spawn(root);
-            network::spawn(root);
+            notices::spawn(root);
             announcements::spawn(root);
             navigation::spawn(root, &mut arrows);
             power::spawn(root);

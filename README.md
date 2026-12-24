@@ -193,7 +193,10 @@ Ground handbraking retains normal acceleration/braking.
 
 The current song and mute status sit at the bottom right. The FPS counter sits
 above them and can be turned off in Settings or with `display.show_fps = false`
-in `menu.toml`.
+in `menu.toml`. During a race, a low FPS warning appears even with the
+counter hidden if the game runs below 80% of the display refresh rate for
+three consecutive one-second windows. It clears after two windows at 90% or
+better. Opening the pause menu or switching away resets the warning.
 Original modules use their embedded song titles; other custom recordings use
 their filenames.
 
@@ -238,8 +241,13 @@ all cars. Solo races hide the counter. Race results and final standings appear
 when appropriate. F3 (controller Create/View/Select button) toggles speed, checkpoint
 progress, restart votes, network information and camera mode. Online
 race details show server RTT or per-peer RTT in casual mode, plus dropped input
-ticks. Separately, an amber **Inputs dropped** notice appears at the lower right
-when the server rejects new local inputs, even with the details overlay closed.
+ticks. Amber notices stack at the lower right above the counter and audio
+status, even when the details overlay is closed. **Simulation falling behind**
+appears when at least 100 ms of physics ticks remain queued for half a second.
+**High latency** appears when a server or peer round trip stays at or above
+150 ms for three seconds. Both clear after two seconds of recovery.
+The **Inputs dropped** notice takes priority over high latency
+when the server rejects new local inputs.
 It remains visible for three seconds after the latest rejection, with a shortcut
 to network details. It stays hidden for offline races, casual P2P, and spectators.
 This cumulative connection total counts server-rejected local proposals
@@ -565,7 +573,7 @@ HUD components are updated only when their displayed values change, avoiding
 unnecessary text layout and visibility updates.
 A persistent bottom-right counter shows smoothed render FPS and frame time in
 milliseconds, refreshed ten times per second in the menu and during races.
-The soundtrack and audio status appear directly above it.
+The soundtrack and audio status appear directly below it.
 Rendering uses FIFO VSync with Bevy/wgpu's maximum frame latency
 of two, allowing CPU and GPU work to overlap. Physics retains its
 independently configured tick rate. FreeSync/variable refresh depends on monitor,

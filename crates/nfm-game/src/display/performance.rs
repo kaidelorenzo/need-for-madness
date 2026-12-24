@@ -1,21 +1,25 @@
 //! Render-frame diagnostics, independent of the fixed simulation rate.
 mod cpu;
 mod gpu;
+mod warning;
 use bevy::{
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     log::tracing,
     prelude::*,
 };
+pub(crate) use warning::LowFps;
 
 fn frame_budget_ms(monitor: Option<&bevy::window::Monitor>) -> f64 {
     let refresh = monitor
         .and_then(|monitor| monitor.refresh_rate_millihertz)
+        .filter(|&rate| rate > 0)
         .unwrap_or(60_000);
-    1_000_000.0 / f64::from(refresh.max(1))
+    1_000_000.0 / f64::from(refresh)
 }
 
 #[derive(Resource, Default)]
 pub(super) struct FramePacing {
+    warning: warning::Detector,
     previous_tick: Option<u32>,
     frames: u32,
     total_ms: f64,
@@ -31,6 +35,8 @@ pub(super) fn pacing(
     windows: Query<(&Window, Option<&bevy::window::OnMonitor>), With<bevy::window::PrimaryWindow>>,
     monitors: Query<&bevy::window::Monitor>,
     race: Option<Res<crate::race::Race>>,
+    ui: Res<crate::race::RaceUi>,
+    mut warning: Query<&mut Node, With<LowFps>>,
     mut pacing: ResMut<FramePacing>,
 ) {
     let Ok((window, monitor)) = windows.single() else {
@@ -42,11 +48,23 @@ pub(super) fn pacing(
         .map_or(0, |(now, before)| now.saturating_sub(before));
     pacing.previous_tick = tick;
     let now = time.elapsed_secs_f64();
+    let budget_ms = frame_budget_ms(monitor.and_then(|m| monitors.get(m.0).ok()));
+    let frame_ms = time.delta_secs_f64() * 1000.0;
+    let active = window.focused
+        && !ui.is_open()
+        && race.as_ref().is_some_and(|race| {
+            race.error.is_none()
+                && race.mode.ready()
+                && race.current.frame > 0
+                && !race.is_finished()
+        });
+    let visible = pacing.warning.sample(active, frame_ms, budget_ms);
+    for node in &mut warning {
+        crate::presentation::show_notice(node, visible);
+    }
     if !window.focused || now < 2.0 {
         return;
     }
-    let budget_ms = frame_budget_ms(monitor.and_then(|m| monitors.get(m.0).ok()));
-    let frame_ms = time.delta_secs_f64() * 1000.0;
     pacing.frames += 1;
     pacing.total_ms += frame_ms;
     if frame_ms > budget_ms * 1.75 {

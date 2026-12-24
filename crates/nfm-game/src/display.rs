@@ -12,6 +12,7 @@ use bevy::{
     },
     winit::{UpdateMode, WinitSettings},
 };
+pub(crate) use performance::LowFps;
 use std::time::Duration;
 const MIN_WIDTH: f32 = 960.0;
 const MIN_HEIGHT: f32 = 540.0;
