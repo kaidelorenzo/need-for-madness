@@ -14,13 +14,14 @@
 )]
 
 use super::{
-    adaptation::Step,
+    adaptation::{Integration, Step},
     chassis::rot,
     movement::{Body, CarSpec, Mad},
     random::PhysicsRandom,
 };
 
-#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 pub fn collide(
     a: &mut Mad,
     body: &mut Body,
@@ -31,12 +32,37 @@ pub fn collide(
     rng: &mut PhysicsRandom,
     timing: Step,
 ) -> bool {
+    collide_with_history(
+        a,
+        body,
+        b,
+        other,
+        ids,
+        specs,
+        rng,
+        timing,
+        &mut Integration::default(),
+    )
+}
+
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+pub(crate) fn collide_with_history(
+    a: &mut Mad,
+    body: &mut Body,
+    b: &mut Mad,
+    other: &mut Body,
+    ids: [usize; 2],
+    specs: [CarSpec; 2],
+    rng: &mut PhysicsRandom,
+    timing: Step,
+    history: &mut Integration,
+) -> bool {
     let [cd, target_spec] = specs;
     // Conditional momentum transfers keep their discrete source strength and
     // damage thresholds. In contrast, the unconditional lift below is
     // applied on every overlapping-pair sample, even with no relative motion.
     // Interpret its authored per-update accumulation as an acceleration while
-    // contact persists. Actual transfer impulses and damage stay unscaled.
+    // contact persists. The damage weight applies only above the deformation threshold.
     let contact_lift = if timing.experimental_scaling {
         super::rates::integrate(cd.lift as f32, timing.authored_dt)
     } else {
@@ -69,9 +95,21 @@ pub fn collide(
     } else if a.caught[other_id] {
         a.caught[other_id] = false;
     }
+    if !a.caught[other_id] || !timing.experimental_scaling {
+        history.impact_load.remove(&other_id);
+    }
     if !a.dominate[other_id] {
         return false;
     }
+    // All wheels in a directed pass use the same weight. Entry is full
+    // strength, and the damage discount never changes the physical shove.
+    let wear = timing.experimental_scaling && a.caught[other_id];
+    let mut exchanged = 0.;
+    let weight = history
+        .impact_load
+        .get(&other_id)
+        .map_or(1., |&load| libm::powf(0.95, load));
+    let damage_force = |force| super::damage::DamageForce(force, weight);
     let dz = relative(a.scz, b.scz);
     let dx = relative(a.scx, b.scx);
     let n3 = ((dz * dz + dx * dx) / 16.0) as i32;
@@ -93,7 +131,6 @@ pub fn collide(
                 #[cfg(test)]
                 let pair_separation = delta[0] * (incoming[2][k] - incoming[0][j])
                     + delta[1] * (incoming[3][k] - incoming[1][j]);
-                #[cfg(test)]
                 let before = [
                     [a.scx[j], a.scy[j], a.scz[j]],
                     [b.scx[k], b.scy[k], b.scz[k]],
@@ -112,9 +149,29 @@ pub fn collide(
                     b.scx[k] += n7;
                     a.scx[j] -= n6;
                     a.scy[j] -= cd.revlift as f32;
-                    b.reg_horizontal(k, n7 * cd.moment * 1.27, other, target_spec, rng, false);
-                    a.reg_horizontal(j, -n6 * cd.moment * 1.27, body, cd, rng, false);
-                    b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
+                    b.reg_horizontal(
+                        k,
+                        damage_force(n7 * cd.moment * 1.27),
+                        other,
+                        target_spec,
+                        rng,
+                        false,
+                    );
+                    a.reg_horizontal(
+                        j,
+                        damage_force(-n6 * cd.moment * 1.27),
+                        body,
+                        cd,
+                        rng,
+                        false,
+                    );
+                    b.regy(
+                        k,
+                        damage_force((cd.revlift * 7) as f32),
+                        other,
+                        target_spec,
+                        rng,
+                    );
                     let _spark = rng.random() > rng.random();
                 }
                 if (a.scz[j] * cd.moment).abs() > (b.scz[k] * target_spec.moment).abs() {
@@ -127,10 +184,36 @@ pub fn collide(
                     b.scz[k] += n13;
                     a.scz[j] -= n12;
                     a.scy[j] -= cd.revlift as f32;
-                    b.reg_horizontal(k, n13 * cd.moment * 1.27, other, target_spec, rng, true);
-                    a.reg_horizontal(j, -n12 * cd.moment * 1.27, body, cd, rng, true);
-                    b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
+                    b.reg_horizontal(
+                        k,
+                        damage_force(n13 * cd.moment * 1.27),
+                        other,
+                        target_spec,
+                        rng,
+                        true,
+                    );
+                    a.reg_horizontal(
+                        j,
+                        damage_force(-n12 * cd.moment * 1.27),
+                        body,
+                        cd,
+                        rng,
+                        true,
+                    );
+                    b.regy(
+                        k,
+                        damage_force((cd.revlift * 7) as f32),
+                        other,
+                        target_spec,
+                        rng,
+                    );
                     let _spark = rng.random() > rng.random();
+                }
+                if wear {
+                    exchanged += (before[0][0] - a.scx[j]).abs()
+                        + (before[1][0] - b.scx[k]).abs()
+                        + (before[0][2] - a.scz[j]).abs()
+                        + (before[1][2] - b.scz[k]).abs();
                 }
                 b.scy[k] -= contact_lift;
                 #[cfg(test)]
@@ -150,6 +233,10 @@ pub fn collide(
                 });
             }
         }
+    }
+    if exchanged > 0. {
+        // One unit is the sum of the two horizontal impulse caps.
+        *history.impact_load.entry(other_id).or_default() += exchanged / 600.;
     }
     contact
 }

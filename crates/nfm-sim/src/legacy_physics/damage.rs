@@ -16,6 +16,15 @@ use super::{
     random::PhysicsRandom,
 };
 
+/// Keep threshold tests and tire cues independent of deformation attenuation.
+pub(super) struct DamageForce(pub f32, pub f32);
+
+impl From<f32> for DamageForce {
+    fn from(force: f32) -> Self {
+        Self(force, 1.)
+    }
+}
+
 impl Mad {
     // Mad applies the old bfase to the face color, then accumulates the last
     // vertex's impact. Squashing accumulates without applying the palette.
@@ -34,12 +43,13 @@ impl Mad {
     pub(super) fn reg_horizontal(
         &mut self,
         wheel: usize,
-        mut force: f32,
+        input: impl Into<DamageForce>,
         body: &mut Body,
         cd: CarSpec,
         rng: &mut PhysicsRandom,
         z_axis: bool,
     ) {
+        let DamageForce(mut force, weight) = input.into();
         force *= cd.dammult;
         if force.abs() <= 100.0 {
             return;
@@ -50,6 +60,7 @@ impl Mad {
         if force < -100.0 {
             force += 100.0;
         }
+        let force = force * weight;
         let count = body.polygons.len();
         for (index, polygon) in std::sync::Arc::make_mut(&mut body.polygons)
             .iter_mut()
@@ -84,16 +95,18 @@ impl Mad {
     pub(super) fn regy(
         &mut self,
         wheel: usize,
-        mut force: f32,
+        input: impl Into<DamageForce>,
         body: &mut Body,
         cd: CarSpec,
         rng: &mut PhysicsRandom,
     ) {
+        let DamageForce(mut force, weight) = input.into();
         force *= cd.dammult;
         if force <= 100.0 {
             return;
         }
         force -= 100.0;
+        let force = force * weight;
         let pitch = normalize(body.zy);
         let roll = normalize(body.xy);
         let n4 = orientation(pitch);

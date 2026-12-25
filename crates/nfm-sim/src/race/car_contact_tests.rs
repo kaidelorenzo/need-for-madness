@@ -189,3 +189,62 @@ fn report_moving_car_contact_phases() {
         }
     }
 }
+
+#[test]
+fn scaled_impacts_discount_only_repeated_damage() {
+    let mut sim = fixture(13, Step::SOURCE, true);
+    let timing = sim.motion_timing();
+    assert!(timing.experimental_scaling);
+    sim.world.resource_mut::<FixedStep>().0 = timing;
+    let mut fresh = sim.snapshot();
+    sim.world.run_system_once(collide).unwrap();
+    let full = sim.snapshot();
+    let load = full.cars[0].integration.impact_load[&1];
+    assert!(load > 0.);
+    // Repeat the identical shove with only the preceding exchange retained.
+    fresh.cars[0].integration.impact_load.insert(1, load);
+    sim.restore(&fresh);
+    sim.world.run_system_once(collide).unwrap();
+    let reduced = sim.snapshot();
+    let mut saved = 0;
+    for (a, b) in full.cars.iter().zip(&reduced.cars) {
+        assert_eq!(a.physics.scx, b.physics.scx);
+        assert_eq!(a.physics.scy, b.physics.scy);
+        assert_eq!(a.physics.scz, b.physics.scz);
+        saved += a.physics.hitmag - b.physics.hitmag;
+    }
+    assert!(saved > 0);
+
+    sim.restore(&fresh);
+    sim.world.resource_mut::<FixedStep>().0 = timing.with_experimental_scaling(false);
+    sim.world.run_system_once(collide).unwrap();
+    let disabled = sim.snapshot();
+    assert!(disabled.cars[0].integration.impact_load.is_empty());
+    for (a, b) in full.cars.iter().zip(&disabled.cars) {
+        assert_eq!(a.physics.hitmag, b.physics.hitmag);
+    }
+}
+
+#[test]
+fn impact_load_replays_and_clears_on_leaving_proximity() {
+    let mut sim = fixture(13, Step::at(120).with_experimental_scaling(true), true);
+    sim.world.run_system_once(collide).unwrap();
+    let saved = sim.snapshot();
+    let mut empty = saved.clone();
+    empty.cars[0].integration.impact_load.clear();
+    assert_ne!(saved.digest(), empty.digest());
+    let advance = |s: &mut Simulation| {
+        for _ in 0..10 {
+            s.world.run_system_once(drive).unwrap();
+            s.world.run_system_once(collide).unwrap();
+        }
+        s.snapshot()
+    };
+    let expected = advance(&mut sim);
+    sim.restore(&saved);
+    assert_eq!(expected, advance(&mut sim));
+    sim.restore(&saved);
+    sim.world.get_mut::<VehicleBody>(sim.entities[1]).unwrap().z = 5000.;
+    sim.world.run_system_once(collide).unwrap();
+    assert!(sim.snapshot().cars[0].integration.impact_load.is_empty());
+}

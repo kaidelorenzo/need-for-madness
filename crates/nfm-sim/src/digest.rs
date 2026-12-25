@@ -195,6 +195,15 @@ fn digest_race(d: &mut Digest, race: &crate::race::RaceState) {
 }
 
 pub(crate) fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integration) {
+    // A non-boolean tag preserves the existing encoding for an empty map.
+    if !integration.impact_load.is_empty() {
+        d.byte(4);
+        d.u64(integration.impact_load.len() as u64);
+        for (&slot, &load) in &integration.impact_load {
+            d.u64(slot as u64);
+            d.float(load);
+        }
+    }
     d.flag(integration.contact_history.is_some());
     if let Some(history) = &integration.contact_history {
         for value in history.residual.into_iter().flatten().chain(history.pose) {

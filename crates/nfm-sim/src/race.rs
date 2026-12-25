@@ -925,9 +925,9 @@ fn collide(
                 let (left, right) = ordered.split_at_mut(i);
                 (&mut right[0], &mut left[j])
             };
-            let (id, body, dynamics, _, progress) = a;
+            let (id, body, dynamics, integration, progress) = a;
             let (other_id, other_body, other_mad, _, other_progress) = b;
-            let contact = crate::legacy_physics::collide(
+            let contact = crate::legacy_physics::collide_with_history(
                 dynamics,
                 body,
                 other_mad,
@@ -939,6 +939,7 @@ fn collide(
                 ],
                 &mut random,
                 timing.0,
+                integration,
             );
             if contact {
                 if !dynamics.is_destroyed() {

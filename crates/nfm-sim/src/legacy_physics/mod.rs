@@ -18,7 +18,9 @@ mod trig;
 mod walls;
 pub use adaptation::Integration;
 pub(crate) use adaptation::{MotionStep, PhysicsOptions, Step};
+#[cfg(test)]
 pub(crate) use collision::collide;
+pub(crate) use collision::collide_with_history;
 pub use movement::{Body, CarSpec, FaceWear, Geometry, Mad as VehicleDynamics, TORNADO, Tracker};
 pub(crate) use movement::{
     material_covers, support_contains, support_seam_height_and_span, support_seam_pair,

@@ -1,7 +1,7 @@
 # Physics option ownership
 
 `experimental_scaling`, `java_bug_fixes`, `scheduled_roughness`, and
-`contact_history` default to true. Race agreement is v108 and wire protocol 147.
+`contact_history` default to true. Race agreement is v115 and wire protocol 148.
 The server or P2P room host owns these settings; clients receive them with race
 content. No compatibility is retained for the retired `wheel_rotation` option.
 
@@ -12,6 +12,21 @@ it does not add negative-compression rotation or change restitution.
 Set `contact_history = false` for fresh probes. The source oracle always uses
 fresh probes. See [contact history](contact-history.md) for constants, state,
 lifecycle, qualification and limitations.
+
+## Repeated car impacts
+
+With `[race] experimental_scaling = true` (the default), repeated shoves
+during one proximity encounter do progressively less damage. The first
+directed pass keeps full strength across every wheel. Each later pass
+scales deformation above the original threshold by `0.95^load`. The load
+sums absolute horizontal velocity changes applied to both cars at each
+wheel pair, divided by 600 (two capped changes). The dominant car stores
+one value per opponent in rollback state until Java's `caught` flag clears.
+A brief gap between wheel contacts preserves the load.
+
+This adjustment leaves the velocity exchange, lift and collision eligibility
+unchanged. It applies only to car impacts. Turning off `experimental_scaling`
+also disables the other timestep adaptations controlled by that option.
 
 ## Rules
 

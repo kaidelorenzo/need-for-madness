@@ -92,6 +92,8 @@ impl Step {
 /// Saved clocks and sample validity, separate from source dynamics.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Integration {
+    /// Cumulative horizontal velocity exchange per opponent while caught.
+    pub(crate) impact_load: std::collections::BTreeMap<usize, f32>,
     pub(crate) contact_history: Option<super::contact_history::ContactHistory>,
     /// Last movement pass's contact, retained for the next AI sensing phase.
     pub(crate) wall_contact: bool,
