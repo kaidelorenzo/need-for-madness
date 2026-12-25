@@ -342,6 +342,7 @@ impl RaceDefinition {
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
         hash.bytes(b"NFM race content v115");
+        hash.car_impacts();
         hash.bytes(b"collision credit v1");
         hash.bytes(b"physical navigation surfaces v1");
         self.hash_drivers(&mut hash);
@@ -437,6 +438,45 @@ impl RaceDefinition {
 }
 struct ContentHash(blake3::Hasher);
 impl ContentHash {
+    fn car_impacts(&mut self) {
+        use crate::legacy_physics::CarImpact;
+        match CarImpact::BUILD {
+            CarImpact::ImpactWear => {}
+            CarImpact::Outward => self.bytes(b"outward car impact v1"),
+            CarImpact::Relative => self.bytes(b"relative car impact v1"),
+            CarImpact::Single => self.bytes(b"single car impact v1"),
+            CarImpact::ApproachGuard => self.bytes(b"wheel approach guard v1"),
+            CarImpact::Repeated {
+                clear_dominance,
+                cap_radius,
+                guard_opening,
+            } => {
+                self.bytes(b"repeated car impact v1");
+                self.bytes(&[
+                    clear_dominance.into(),
+                    cap_radius.into(),
+                    guard_opening.into(),
+                ]);
+            }
+            #[cfg(test)]
+            CarImpact::Study(_)
+            | CarImpact::Fractional(_)
+            | CarImpact::Encounter(_)
+            | CarImpact::Decay(..)
+            | CarImpact::ReadEntry { .. }
+            | CarImpact::PairWindow { .. }
+            | CarImpact::Progress(_)
+            | CarImpact::Ramp { .. }
+            | CarImpact::Follow(_)
+            | CarImpact::Deform(_)
+            | CarImpact::Share(_)
+            | CarImpact::Centered(_) => {
+                unreachable!("diagnostics never select a build policy")
+            }
+            CarImpact::Original | CarImpact::Sustained => {}
+        }
+    }
+
     fn environment(&mut self, track: &Track) {
         self.bytes(&track.sky);
         self.bytes(&track.ground);

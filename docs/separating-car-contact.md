@@ -1,10 +1,63 @@
 # Separating car-contact transfers
 
-**Archived repair proposal, withdrawn.** Java's separating-contact exchange is
-preserved, including with `java_bug_fixes` enabled. The native reproduction
-remains, but physical implausibility and lower casualty counts do not establish
-that the mechanic should change. The guard described below is historical;
-commit `41a98e7` retains it for comparison.
+## Opt-in playtest
+
+Run the same race with each build. The second command enables the per-wheel
+approach check independently of the race settings. Its race content hash
+differs so both peers must use the same build. Ordinary builds and the Java
+reference step keep the original response. The [single-impact prototype](single-impact.md) takes precedence when both
+features are enabled, including with Cargo's `--all-features`.
+
+```sh
+cargo run --locked -p nfm-game -- examples/races/hunters.toml
+cargo run --locked -p nfm-game --features nfm-sim/approach-guard -- examples/races/hunters.toml
+```
+
+The prototype reuses the approach rule from `41a98e7` described below.
+Positive opening speed along the car center line suppresses that wheel
+pair's transfer and associated damage. Zero keeps Java's behavior. Reversing
+direction can produce a hit on the very next evaluation.
+
+See the [Dr Monstaa impact traces](dr-monstaa-impacts.md) for a wheel-by-wheel
+comparison of opening transfers and repeated closing impacts.
+
+### Controlled approaches
+
+Run the diagnostic with either build. It evaluates both policies internally.
+
+```sh
+cargo test --locked -p nfm-sim --lib report_approach_guard -- --ignored --nocapture
+```
+
+Each `APPROACH` row lists car slot, scenario, starting gap in cm, Hz (0 for
+the fixture-checked Rust source step), guard enabled, contact observed,
+combined car-contact damage and the portion from opening wheel pairs.
+The source comparison uses 21 original steps. Other rates run one second.
+These are neutral collision and drive passes without race destruction or AI.
+
+Five attacking cars start 900, 940, 980 or 1020 cm behind Tornado Shark.
+Both face forward. The attacker travels at 120 and the target reverses at
+45 (centered or offset by 140 cm) or travels forward at 45 (rear-end).
+All 60 cases made contact. Totals exclude the five separate overlap controls.
+
+| Timing | Original response | With guard | Original damage on opening pairs |
+| --- | ---: | ---: | ---: |
+| Source | 209,241 | 93,251 | 72,940 |
+| 21 Hz | 252,760 | 93,242 | 105,900 |
+| 60 Hz | 233,642 | 107,954 | 100,914 |
+| 120 Hz | 285,643 | 99,242 | 109,580 |
+| 240 Hz | 559,497 | 94,251 | 277,626 |
+
+The guard reduces variation across rates but also removes substantial source
+damage. At 120 Hz, 40 of 60 totals stay unchanged. Masheen accounts for
+183,898 of the 186,401 reduction. The guard also changes subsequent motion
+and random draws, so its total effect can exceed the damage directly skipped.
+These selected encounters do not estimate how frequently this happens in races.
+
+## Archived investigation
+
+The following results and version numbers describe the earlier
+`java_bug_fixes` experiment, withdrawn from ordinary builds.
 
 ## Independent reproduction
 

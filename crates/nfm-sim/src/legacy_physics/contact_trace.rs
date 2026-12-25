@@ -274,3 +274,136 @@ pub(crate) fn assert_floor_repair(samples: &[Sample]) -> &Sample {
     }
     before
 }
+
+/// Counterfactual drive passes for paired post-impact replays only.
+#[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
+pub(crate) enum Horizontal {
+    #[default]
+    Original,
+    NoClamp,
+    Project,
+    Settle,
+    KeepFirst,
+    Rescale,
+    NoGrip,
+}
+thread_local! {
+    static HORIZONTAL: std::cell::Cell<Horizontal> = const { std::cell::Cell::new(Horizontal::Original) };
+}
+impl Horizontal {
+    pub(crate) fn active(self) -> bool {
+        HORIZONTAL.get() == self
+    }
+    pub(crate) fn during<R>(self, run: impl FnOnce() -> R) -> R {
+        struct Reset(Horizontal);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                HORIZONTAL.set(self.0);
+            }
+        }
+        let _reset = Reset(HORIZONTAL.replace(self));
+        run()
+    }
+
+    pub(super) fn override_clamp(x: &mut [f32; 4], z: &mut [f32; 4], centers: [i32; 2]) -> bool {
+        let mode = HORIZONTAL.get();
+        match mode {
+            Self::Original | Self::NoGrip => false,
+            Self::NoClamp => true,
+            Self::KeepFirst => {
+                for axis in [x, z] {
+                    let center = super::chassis::mean(*axis).trunc();
+                    *axis = axis.map(|v| v.clamp(center - 200., center + 200.));
+                    Self::Project.limit(axis, f64::from(super::chassis::mean(*axis).trunc()));
+                }
+                true
+            }
+            Self::Settle => {
+                for axis in [x, z] {
+                    loop {
+                        let center = super::chassis::mean(*axis).trunc();
+                        let next = axis.map(|v| v.clamp(center - 200., center + 200.));
+                        if axis.map(f32::to_bits) == next.map(f32::to_bits) {
+                            break;
+                        }
+                        *axis = next;
+                    }
+                }
+                true
+            }
+            Self::Project | Self::Rescale => {
+                for (axis, center) in [x, z].into_iter().zip(centers) {
+                    mode.limit(axis, f64::from(center));
+                }
+                true
+            }
+        }
+    }
+
+    // Use the same truncated center as Java, preserving the incoming sum.
+    #[allow(clippy::cast_possible_truncation)]
+    fn limit(self, axis: &mut [f32; 4], center: f64) {
+        let (lo, hi) = (center - 200., center + 200.);
+        let values = axis.map(f64::from);
+        if values.iter().all(|v| (lo..=hi).contains(v)) {
+            return;
+        }
+        let total = values.iter().sum::<f64>();
+        if self == Self::Rescale {
+            let mean = total / 4.;
+            let mut scale = 1.0_f64;
+            for v in values {
+                if v > hi {
+                    scale = scale.min((hi - mean) / (v - mean));
+                }
+                if v < lo {
+                    scale = scale.min((lo - mean) / (v - mean));
+                }
+            }
+            *axis = values.map(|v| (mean + (v - mean) * scale) as f32);
+            return;
+        }
+        // Least squared change: add a common offset before clipping. The
+        // clipped sum increases monotonically with the offset.
+        let mut left = lo - values.into_iter().fold(f64::NEG_INFINITY, f64::max);
+        let mut right = hi - values.into_iter().fold(f64::INFINITY, f64::min);
+        for _ in 0..48 {
+            let offset = left.midpoint(right);
+            let sum = values
+                .iter()
+                .map(|v| (v + offset).clamp(lo, hi))
+                .sum::<f64>();
+            if sum < total {
+                left = offset;
+            } else {
+                right = offset;
+            }
+        }
+        *axis = values.map(|v| (v + right).clamp(lo, hi) as f32);
+    }
+}
+
+#[test]
+fn experimental_wheel_limits_preserve_the_sum_and_java_bounds() {
+    for mode in [Horizontal::Rescale, Horizontal::Project] {
+        for initial in [
+            [-117., -117., -109.41, 733.21],
+            [-317., -141., 159., 159.],
+            [-119., -119., -719., 39.],
+            [400., -400., 400., -400.],
+            [13.5, 14., 15., 16.],
+        ] {
+            for sign in [-1.0_f32, 1.] {
+                let mut axis = initial.map(|v| v * sign);
+                let sum = axis.iter().sum::<f32>();
+                let center = f64::from((sum / 4.).trunc());
+                mode.limit(&mut axis, center);
+                assert!(axis.iter().all(|v| (f64::from(*v) - center).abs() <= 200.));
+                assert!((axis.iter().sum::<f32>() - sum).abs() < 0.001);
+                let once = axis;
+                mode.limit(&mut axis, center);
+                assert_eq!(axis.map(f32::to_bits), once.map(f32::to_bits));
+            }
+        }
+    }
+}

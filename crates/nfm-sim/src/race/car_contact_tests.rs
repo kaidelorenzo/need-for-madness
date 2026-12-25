@@ -1,13 +1,21 @@
 //! Moving contact episodes: isolate Mad.colide from its following drive pass.
 use super::*;
-use crate::{definition::RaceDefinition, legacy_physics::Step};
+use crate::{
+    definition::RaceDefinition,
+    legacy_physics::{CarImpact, Step},
+};
 use bevy_ecs::system::RunSystemOnce;
 mod exposure;
+mod impact_analysis;
+mod repeated;
 mod separation;
+mod single_impact;
 
 fn attacker(slot: usize) -> Arc<CarDefinition> {
     let source = match slot {
         0 => include_str!("../../../../assets/models/2000tornados.rad"),
+        1 => include_str!("../../../../assets/models/formula7.rad"),
+        11 => include_str!("../../../../assets/models/king.rad"),
         12 => include_str!("../../../../assets/models/audir8.rad"),
         13 => include_str!("../../../../assets/models/masheen.rad"),
         14 => include_str!("../../../../assets/models/radicalone.rad"),
@@ -193,8 +201,9 @@ fn report_moving_car_contact_phases() {
 #[test]
 fn scaled_impacts_discount_only_repeated_damage() {
     let mut sim = fixture(13, Step::SOURCE, true);
-    let timing = sim.motion_timing();
+    let mut timing = sim.motion_timing();
     assert!(timing.experimental_scaling);
+    timing.car_impact = CarImpact::ImpactWear;
     sim.world.resource_mut::<FixedStep>().0 = timing;
     let mut fresh = sim.snapshot();
     sim.world.run_system_once(collide).unwrap();
@@ -227,7 +236,11 @@ fn scaled_impacts_discount_only_repeated_damage() {
 
 #[test]
 fn impact_load_replays_and_clears_on_leaving_proximity() {
-    let mut sim = fixture(13, Step::at(120).with_experimental_scaling(true), true);
+    let mut sim = fixture(
+        13,
+        impact_analysis::impact_step(120, CarImpact::ImpactWear),
+        true,
+    );
     sim.world.run_system_once(collide).unwrap();
     let saved = sim.snapshot();
     let mut empty = saved.clone();

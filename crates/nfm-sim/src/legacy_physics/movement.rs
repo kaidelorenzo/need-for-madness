@@ -674,7 +674,18 @@ impl Mad {
         }
         let n15 = mean(self.scx) as i32;
         let n16 = mean(self.scz) as i32;
-        for k in 0..4 {
+        let wheels = 0..4;
+        #[cfg(test)]
+        let wheels = if super::contact_trace::Horizontal::override_clamp(
+            &mut self.scx,
+            &mut self.scz,
+            [n15, n16],
+        ) {
+            0..0
+        } else {
+            wheels
+        };
+        for k in wheels {
             if self.scx[k] - n15 as f32 > 200.0 {
                 self.scx[k] = (200 + n15) as f32;
             }
@@ -793,8 +804,16 @@ impl Mad {
                 // Disabling Java bug fixes keeps all four source corrections,
                 // independently of the timestep adaptation option.
                 if !step.java_bug_fixes() || wheel_support[k] {
-                    approach(&mut self.scx[k], n26, n25 * dt);
-                    approach(&mut self.scz[k], n27, n25 * dt);
+                    #[cfg(test)]
+                    let horizontal_dt = if super::contact_trace::Horizontal::NoGrip.active() {
+                        0.0
+                    } else {
+                        dt
+                    };
+                    #[cfg(not(test))]
+                    let horizontal_dt = dt;
+                    approach(&mut self.scx[k], n26, n25 * horizontal_dt);
+                    approach(&mut self.scz[k], n27, n25 * horizontal_dt);
                     approach(&mut self.scy[k], n28, n25 * dt);
                 }
                 // Preserve skid/roughness cadence and RNG draws under the source drive latch.

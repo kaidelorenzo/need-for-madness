@@ -195,7 +195,22 @@ fn digest_race(d: &mut Digest, race: &crate::race::RaceState) {
 }
 
 pub(crate) fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integration) {
-    // A non-boolean tag preserves the existing encoding for an empty map.
+    // Preserve the existing encoding for an empty set. The next field is
+    // a boolean, so 2 unambiguously introduces the extra contact words.
+    if integration.car_contacts != crate::legacy_physics::CarContacts::default() {
+        d.byte(2);
+        for word in integration.car_contacts.0 {
+            d.u64(word);
+        }
+    }
+    if !integration.contact_speeds.is_empty() {
+        d.byte(3);
+        d.u64(integration.contact_speeds.len() as u64);
+        for (&slot, &speed) in &integration.contact_speeds {
+            d.u64(slot as u64);
+            d.i32(speed);
+        }
+    }
     if !integration.impact_load.is_empty() {
         d.byte(4);
         d.u64(integration.impact_load.len() as u64);

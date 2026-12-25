@@ -24,6 +24,15 @@ async-channel.workspace = true
 # Retains the pre-migration frame-exact Java fixtures for source-port review.
 # The runtime solver intentionally uses continuous pose values instead.
 legacy-oracle = []
+# Playtest only. Changes synchronized car collision response.
+approach-guard = []
+single-impact = []
+outward-impacts = []
+relative-impacts = []
+clear-dominance = []
+cap-contact-radius = []
+opening-guard = []
+multi-impact = ["clear-dominance", "cap-contact-radius", "opening-guard"]
 
 [lints]
 workspace = true

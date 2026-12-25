@@ -34,7 +34,7 @@ also disables the other timestep adaptations controlled by that option.
   adaptation or an intentional gameplay change is explicitly requested. Physical
   plausibility and closer endpoint metrics alone do not authorize replacements.
 - Reproducing behavior in Java establishes its origin, not that it is a defect.
-  The separating-contact exchange is preserved; its proposed guard was withdrawn.
+  Ordinary builds preserve separating contacts. The [approach guard](separating-car-contact.md), [single-impact](single-impact.md) and [repeated-impact](repeated-impacts.md) playtests are opt-in at build time.
 - Speculative handling alternatives belong in temporary experiments or explicit
   demo builds, not permanent selectable race features.
 - The base port follows Java's source structure, with deterministic math,

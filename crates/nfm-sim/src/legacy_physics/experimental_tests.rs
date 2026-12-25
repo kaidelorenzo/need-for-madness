@@ -52,6 +52,7 @@ fn angled_ground_impacts_keep_the_java_restitution_coefficient() {
 #[test]
 fn experimental_corrections_and_noise_use_separate_scalings() {
     let timing = Step {
+        car_impact: Step::SOURCE.car_impact,
         authored_dt: 0.25,
         experimental_scaling: true,
         contact_history: false,

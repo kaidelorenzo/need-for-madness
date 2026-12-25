@@ -1,0 +1,22 @@
+# Offline collision playtest. Drive Dr Monstaa against four bots.
+# Select the collision response at build time as described in docs/repeated-impacts.md.
+[race]
+stage = "1"
+cars = ["drmonster", "2000tornados", "audir8", "radicalone", "masheen"]
+bots = 4
+tick_hz = 120
+
+[[race.ai]]
+preset = "aggressive"
+
+[[race.ai]]
+preset = "hunter"
+
+[[race.ai]]
+preset = "aggressive"
+
+[[race.ai]]
+preset = "ambusher"
+
+[client]
+players = 1

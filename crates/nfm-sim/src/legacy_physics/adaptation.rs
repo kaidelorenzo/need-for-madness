@@ -10,6 +10,97 @@
     clippy::unused_self
 )]
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum CarImpact {
+    #[default]
+    Original,
+    ApproachGuard,
+    ImpactWear,
+    #[cfg(test)]
+    Study(super::collision_trace::Envelope),
+    #[cfg(test)]
+    Fractional(super::fractional::Method),
+    #[cfg(test)]
+    Encounter(super::fractional::Method),
+    #[cfg(test)]
+    Decay(super::decay::Curve, super::decay::Scope),
+    #[cfg(test)]
+    ReadEntry {
+        gate: bool,
+        impulse: bool,
+    },
+    #[cfg(test)]
+    PairWindow {
+        first: u8,
+        last: u8,
+    },
+    #[cfg(test)]
+    Centered(u8),
+    #[cfg(test)]
+    Follow(super::follow_up::Rule),
+    #[cfg(test)]
+    Deform(super::follow_up::Rule),
+    #[cfg(test)]
+    Share(super::collision_trace::Reach),
+    #[cfg(test)]
+    Ramp {
+        percent: u8,
+        follow_only: bool,
+    },
+    #[cfg(test)]
+    Progress(super::collision_trace::Progression),
+    Single,
+    Outward,
+    Relative,
+    Repeated {
+        clear_dominance: bool,
+        cap_radius: bool,
+        guard_opening: bool,
+    },
+    /// Assigned only for a pair whose first impact was already processed.
+    Sustained,
+}
+
+impl CarImpact {
+    pub const BUILD: Self = if cfg!(feature = "single-impact") {
+        Self::Single
+    } else if cfg!(feature = "approach-guard") {
+        Self::ApproachGuard
+    } else if cfg!(feature = "outward-impacts") {
+        Self::Outward
+    } else if cfg!(feature = "relative-impacts") {
+        Self::Relative
+    } else if cfg!(any(
+        feature = "clear-dominance",
+        feature = "cap-contact-radius",
+        feature = "opening-guard"
+    )) {
+        Self::Repeated {
+            clear_dominance: cfg!(feature = "clear-dominance"),
+            cap_radius: cfg!(feature = "cap-contact-radius"),
+            guard_opening: cfg!(feature = "opening-guard"),
+        }
+    } else {
+        Self::ImpactWear
+    };
+}
+
+/// The lower slot owns the pair. A bit represents actual wheel overlap,
+/// independent of the broader region where Java remembers dominance.
+/// The encounter experiment reuses this bit for a shove within that region.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CarContacts(pub(crate) [u64; crate::roster::MAX_PLAYERS.div_ceil(64)]);
+
+impl CarContacts {
+    pub fn contains(self, slot: usize) -> bool {
+        self.0[slot / 64] & (1 << (slot % 64)) != 0
+    }
+
+    pub fn insert(&mut self, slot: usize) {
+        self.0[slot / 64] |= 1 << (slot % 64);
+    }
+}
+
 /// Immutable runtime choices, separate from per-vehicle integration state.
 /// Experimental adaptations include discrete operators whose finite-step
 /// behavior breaks under subdivision. Native source-defect repairs remain
@@ -44,6 +135,7 @@ impl Default for PhysicsOptions {
 pub(crate) struct Step {
     /// Elapsed authored updates, not an impulse-strength multiplier.
     pub authored_dt: f32,
+    pub car_impact: CarImpact,
     pub experimental_scaling: bool,
     pub contact_history: bool,
     pub scheduled_roughness: bool,
@@ -53,6 +145,7 @@ pub(crate) struct Step {
 impl Step {
     pub const SOURCE: Self = Self {
         authored_dt: 1.0,
+        car_impact: CarImpact::Original,
         experimental_scaling: false,
         contact_history: false,
         scheduled_roughness: false,
@@ -68,6 +161,7 @@ impl Step {
     pub fn at(hz: u32) -> Self {
         Self {
             authored_dt: crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32,
+            car_impact: CarImpact::BUILD,
             ..Self::SOURCE
         }
     }
@@ -92,8 +186,19 @@ impl Step {
 /// Saved clocks and sample validity, separate from source dynamics.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Integration {
+    #[cfg(test)]
+    pub(crate) loads: std::collections::BTreeMap<usize, super::decay::Load>,
+    #[cfg(test)]
+    pub(crate) outgoing: std::collections::BTreeMap<usize, super::follow_up::Outgoing>,
+    #[cfg(test)]
+    pub(crate) prior_pair: Option<Box<super::collision_trace::Probes>>,
+    #[cfg(test)]
+    pub(crate) anchors: Option<Box<[Option<super::collision_trace::Anchor>; 16]>>,
+    pub(crate) car_contacts: CarContacts,
     /// Cumulative horizontal velocity exchange per opponent while caught.
     pub(crate) impact_load: std::collections::BTreeMap<usize, f32>,
+    /// Opponent slot to the relative speed squared at first probe overlap.
+    pub(crate) contact_speeds: std::collections::BTreeMap<usize, i32>,
     pub(crate) contact_history: Option<super::contact_history::ContactHistory>,
     /// Last movement pass's contact, retained for the next AI sensing phase.
     pub(crate) wall_contact: bool,

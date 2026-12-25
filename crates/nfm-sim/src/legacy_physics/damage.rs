@@ -49,18 +49,24 @@ impl Mad {
         rng: &mut PhysicsRandom,
         z_axis: bool,
     ) {
+        #[cfg(not(test))]
+        let threshold = 100.;
+        #[cfg(test)]
+        let threshold = super::follow_up::threshold();
         let DamageForce(mut force, weight) = input.into();
         force *= cd.dammult;
-        if force.abs() <= 100.0 {
+        if force.abs() <= threshold {
             return;
         }
-        if force > 100.0 {
-            force -= 100.0;
+        if force > threshold {
+            force -= threshold;
         }
-        if force < -100.0 {
-            force += 100.0;
+        if force < -threshold {
+            force += threshold;
         }
         let force = force * weight;
+        #[cfg(test)]
+        let force = super::follow_up::deforming_force(force);
         let count = body.polygons.len();
         for (index, polygon) in std::sync::Arc::make_mut(&mut body.polygons)
             .iter_mut()
@@ -100,13 +106,19 @@ impl Mad {
         cd: CarSpec,
         rng: &mut PhysicsRandom,
     ) {
+        #[cfg(not(test))]
+        let threshold = 100.;
+        #[cfg(test)]
+        let threshold = super::follow_up::threshold();
         let DamageForce(mut force, weight) = input.into();
         force *= cd.dammult;
-        if force <= 100.0 {
+        if force <= threshold {
             return;
         }
-        force -= 100.0;
+        force -= threshold;
         let force = force * weight;
+        #[cfg(test)]
+        let force = super::follow_up::deforming_force(force);
         let pitch = normalize(body.zy);
         let roll = normalize(body.xy);
         let n4 = orientation(pitch);

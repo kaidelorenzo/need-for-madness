@@ -7,6 +7,12 @@ mod collision;
 pub(crate) mod collision_trace;
 mod contact_history;
 mod damage;
+#[cfg(test)]
+pub(crate) mod decay;
+#[cfg(test)]
+pub(crate) mod follow_up;
+#[cfg(test)]
+pub(crate) mod fractional;
 mod impacts;
 
 mod movement;
@@ -17,7 +23,7 @@ mod stunts;
 mod trig;
 mod walls;
 pub use adaptation::Integration;
-pub(crate) use adaptation::{MotionStep, PhysicsOptions, Step};
+pub(crate) use adaptation::{CarContacts, CarImpact, MotionStep, PhysicsOptions, Step};
 #[cfg(test)]
 pub(crate) use collision::collide;
 pub(crate) use collision::collide_with_history;

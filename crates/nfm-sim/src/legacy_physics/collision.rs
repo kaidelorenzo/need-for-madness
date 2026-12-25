@@ -14,11 +14,69 @@
 )]
 
 use super::{
-    adaptation::{Integration, Step},
+    adaptation::{CarImpact, Integration, Step},
     chassis::rot,
     movement::{Body, CarSpec, Mad},
     random::PhysicsRandom,
 };
+
+fn transfer(
+    mode: CarImpact,
+    a: f32,
+    b: f32,
+    delta: f32,
+    cd: CarSpec,
+    target: CarSpec,
+) -> Option<(f32, f32, f32)> {
+    let dominant = (a * cd.moment).abs() > (b * target.moment).abs();
+    #[cfg(test)]
+    let dominant = dominant || matches!(mode, CarImpact::Centered(_) | CarImpact::ReadEntry { .. });
+    if !dominant {
+        return None;
+    }
+    let (forward, backward) = (cd.push as f32, cd.revpush as f32);
+    #[cfg(test)]
+    let (forward, backward) =
+        if let CarImpact::Deform(super::follow_up::Rule::Tune { push, reverse, .. }) = mode {
+            (
+                forward * f32::from(push) / 100.,
+                backward * f32::from(reverse) / 100.,
+            )
+        } else {
+            (forward, backward)
+        };
+    let push = (a * forward).clamp(-300., 300.);
+    let reverse = (b * backward).clamp(-300., 300.);
+    if matches!(mode, CarImpact::Outward | CarImpact::Relative) {
+        // b gains push and a loses reverse. Equal shifts leave their relative
+        // speed unchanged, even when both shifts hit the Java impulse limit.
+        // With aligned centers either nonzero direction can separate them.
+        let change = push + reverse;
+        if change == 0.0 || (mode == CarImpact::Outward && delta * change < 0.0) {
+            return None;
+        }
+    }
+    let lift = cd.revlift as f32;
+    #[cfg(test)]
+    if let CarImpact::Ramp { percent, .. } | CarImpact::Centered(percent) = mode {
+        // Scale after the Java caps. Otherwise a high-speed near tie can
+        // still transfer the full capped amount.
+        let ours = (a * cd.moment).abs();
+        let theirs = (b * target.moment).abs();
+        let largest = ours.max(theirs);
+        if largest == 0. {
+            return None;
+        }
+        let fraction = (ours - theirs) / (largest * (f32::from(percent) / 100.));
+        let weight = if matches!(mode, CarImpact::Centered(_)) {
+            (0.5 + 0.5 * fraction).clamp(0., 1.)
+        } else {
+            fraction.min(1.)
+        };
+        return (weight > 0.).then_some((reverse * weight, push * weight, lift * weight));
+    }
+    Some((reverse, push, lift))
+}
 
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
@@ -42,6 +100,7 @@ pub fn collide(
         rng,
         timing,
         &mut Integration::default(),
+        &mut false,
     )
 }
 
@@ -56,7 +115,16 @@ pub(crate) fn collide_with_history(
     rng: &mut PhysicsRandom,
     timing: Step,
     history: &mut Integration,
+    #[cfg(test)] transferred: &mut bool,
 ) -> bool {
+    let (clear_dominance, cap_radius, guard_opening) = match timing.car_impact {
+        CarImpact::Repeated {
+            clear_dominance,
+            cap_radius,
+            guard_opening,
+        } => (clear_dominance, cap_radius, guard_opening),
+        _ => (false, false, false),
+    };
     let [cd, target_spec] = specs;
     // Conditional momentum transfers keep their discrete source strength and
     // damage thresholds. In contrast, the unconditional lift below is
@@ -73,6 +141,16 @@ pub(crate) fn collide_with_history(
     let (ax, ay, az) = points(body, a, cd, a.capsized);
     // The source tests the attacking car's capsized flag for both cars.
     let (bx, by, bz) = points(other, b, target_spec, a.capsized);
+    #[cfg(test)]
+    let previous = if timing.car_impact == CarImpact::Study(super::collision_trace::Envelope::Sweep)
+    {
+        assert!(ids == [0, 1] || ids == [1, 0]);
+        history
+            .prior_pair
+            .replace(Box::new([[ax, ay, az], [bx, by, bz]]))
+    } else {
+        None
+    };
     let broadphase = f64::from(
         body.max_radius
             .wrapping_mul(body.max_radius)
@@ -92,45 +170,199 @@ pub(crate) fn collide_with_history(
             };
             a.caught[other_id] = true;
         }
-    } else if a.caught[other_id] {
+    } else {
         a.caught[other_id] = false;
+        if clear_dominance {
+            a.dominate[other_id] = false;
+        }
     }
     if !a.caught[other_id] || !timing.experimental_scaling {
         history.impact_load.remove(&other_id);
     }
+    #[cfg(test)]
+    if matches!(timing.car_impact, CarImpact::Decay(..)) && !a.caught[other_id] {
+        history.loads.remove(&other_id);
+    }
+    #[cfg(test)]
+    let mut changes = [None; 16];
+    #[cfg(test)]
+    let mut anchors = if let CarImpact::Progress(rule) = timing.car_impact {
+        assert!(ids == [0, 1] || ids == [1, 0]);
+        let half_track = |b: &Body| (b.geometry.keyx[1] - b.geometry.keyx[0]).abs() as f32 * 0.5;
+        Some((
+            rule,
+            history.anchors.take().unwrap_or_default(),
+            half_track(body).min(half_track(other)),
+        ))
+    } else {
+        None
+    };
+    #[cfg(test)]
+    let previous_hit = if matches!(
+        timing.car_impact,
+        CarImpact::Follow(_) | CarImpact::Deform(_)
+    ) {
+        history.outgoing.remove(&other_id)
+    } else {
+        None
+    };
+    #[cfg(test)]
+    let mut touched = 0_u16;
+    #[cfg(test)]
+    let mut spent = match timing.car_impact {
+        CarImpact::Follow(
+            super::follow_up::Rule::Consecutive
+            | super::follow_up::Rule::Fractional(_)
+            | super::follow_up::Rule::Residual,
+        ) => [0; 2],
+        _ => previous_hit.as_ref().map_or([0; 2], |old| old.spent),
+    };
+    #[cfg(test)]
+    let mut peaks = previous_hit.as_ref().map_or([[0.; 16]; 2], |old| old.peaks);
     if !a.dominate[other_id] {
+        if cap_radius {
+            history.contact_speeds.remove(&other_id);
+        }
         return false;
     }
-    // All wheels in a directed pass use the same weight. Entry is full
-    // strength, and the damage discount never changes the physical shove.
-    let wear = timing.experimental_scaling && a.caught[other_id];
+    // Freeze the weight through the entire directed pass, including fresh
+    // wheels on the first shove. Only actual velocity changes spend load.
+    let wear = timing.experimental_scaling
+        && timing.car_impact == CarImpact::ImpactWear
+        && a.caught[other_id];
     let mut exchanged = 0.;
-    let weight = history
-        .impact_load
-        .get(&other_id)
-        .map_or(1., |&load| libm::powf(0.95, load));
+    let weight = if wear {
+        history
+            .impact_load
+            .get(&other_id)
+            .map_or(1., |&load| libm::powf(0.95, load))
+    } else {
+        1.
+    };
+
     let damage_force = |force| super::damage::DamageForce(force, weight);
     let dz = relative(a.scz, b.scz);
     let dx = relative(a.scx, b.scx);
     let n3 = ((dz * dz + dx * dx) / 16.0) as i32;
-    // Multiplayer collision envelope and multiplier from the original engine.
-    let radius = n3.wrapping_add(28000) as f32 * (target_spec.comprad + cd.comprad);
     #[cfg(test)]
+    let n3 = super::collision_trace::entry_channels(ids).map_or(n3, |[first, second]| {
+        let x = relative(first[0], second[0]);
+        let z = relative(first[1], second[1]);
+        ((z * z + x * x) / 16.0) as i32
+    });
+    // Multiplayer collision envelope and multiplier from the original engine.
+    let envelope =
+        |speed: i32| speed.wrapping_add(28000) as f32 * (target_spec.comprad + cd.comprad);
+    let original = envelope(n3);
+    let radius = if cap_radius {
+        original.min(envelope(
+            *history.contact_speeds.get(&other_id).unwrap_or(&n3),
+        ))
+    } else {
+        original
+    };
     let center_separation =
         (other.x - body.x) * relative(b.scx, a.scx) + (other.z - body.z) * relative(b.scz, a.scz);
-    // Read-only approach observations for source/rate diagnostics. They do not
-    // change Java contact eligibility or transfer strength.
     #[cfg(test)]
+    let radius = if let CarImpact::Study(mode) = timing.car_impact {
+        let distance_sq = (other.x - body.x).powi(2) + (other.z - body.z).powi(2);
+        // relative() sums four wheels. Project the mean onto the center line.
+        let receding_sq = if center_separation > 0. && distance_sq > 0. {
+            (center_separation * 0.25).powi(2) / distance_sq
+        } else {
+            0.
+        };
+        mode.squared_radius(
+            (dz * dz + dx * dx) / 16.0,
+            target_spec.comprad + cd.comprad,
+            timing.authored_dt,
+            receding_sq,
+        )
+    } else {
+        radius
+    };
+    #[cfg(test)]
+    let shared = if let CarImpact::Share(reach) = timing.car_impact {
+        let half_track =
+            |body: &Body| (body.geometry.keyx[1] as f32 - body.geometry.keyx[0] as f32).abs() * 0.5;
+        reach.neighbors(
+            [[ax, ay, az], [bx, by, bz]],
+            [dx, dz],
+            center_separation,
+            radius,
+            (28000. * (target_spec.comprad + cd.comprad)).sqrt(),
+            half_track(body).min(half_track(other)),
+        )
+    } else {
+        [0.; 16]
+    };
+    let mut raw_overlap = false;
+    // Original absolute-momentum eligibility can pull already-separating cars
+    // back together and repeatedly damage them. CarContactEpisodeRunner's
+    // separating mode independently reproduces this in unmodified Java.
+    // Freeze incoming wheel channels for this directed call, preserving the
+    // source iteration within each closing impact. A rotating corner can still
+    // approach even when the centers separate; do not classify it by the mean.
+    // Physical contact attribution and sustained lift remain independent.
     let incoming = [a.scx, a.scz, b.scx, b.scz];
-    #[cfg(test)]
     let delta = [other.x - body.x, other.z - body.z];
     for j in 0..4 {
         for k in 0..4 {
-            if (distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) as f32) < radius {
-                contact = true;
-                #[cfg(test)]
+            let separation = distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) as f32;
+            #[cfg(test)]
+            let separation = previous.as_ref().map_or(separation, |old| {
+                let start = std::array::from_fn(|axis| old[0][axis][j] - old[1][axis][k]);
+                // Only fill crossings missed by both endpoints. A departure
+                // from a previously overlapping sample is not a second entry.
+                if start.iter().map(|x| x * x).sum::<f32>() < radius {
+                    return separation;
+                }
+                super::collision_trace::closest_squared(
+                    start,
+                    [ax[j] - bx[k], ay[j] - by[k], az[j] - bz[k]],
+                )
+            });
+            #[cfg(test)]
+            if separation >= radius
+                && let Some((rule, ref mut slots, _)) = anchors
+            {
+                rule.miss(&mut slots[j * 4 + k], separation);
+            }
+            raw_overlap |= separation < original;
+            let admitted = separation < radius;
+            #[cfg(test)]
+            let admitted = admitted
+                || (shared[j * 4 + k] > 0.
+                    && matches!(timing.car_impact,CarImpact::Share(rule) if !rule.shares_motion()));
+            // Two-car replay only. Preserve the original order up through a
+            // selected pass, or replay just that pair without other shoves.
+            #[cfg(test)]
+            if let CarImpact::PairWindow { first, last } = timing.car_impact {
+                let index = 16 * self_id + 4 * j + k;
+                if !(usize::from(first)..=usize::from(last)).contains(&index) {
+                    continue;
+                }
+            }
+            if admitted {
+                contact |= separation < radius;
                 let pair_separation = delta[0] * (incoming[2][k] - incoming[0][j])
                     + delta[1] * (incoming[3][k] - incoming[1][j]);
+                let suppress = timing.car_impact == CarImpact::Sustained
+                    || (pair_separation > 0.0
+                        && (timing.car_impact == CarImpact::ApproachGuard
+                            || (guard_opening && center_separation > 0.0)));
+                #[cfg(test)]
+                let anchor = super::collision_trace::Anchor {
+                    delta: [bx[k] - ax[j], by[k] - ay[j], bz[k] - az[j]],
+                    depth: radius.sqrt() - separation.sqrt(),
+                    entry_radius_sq: radius,
+                    interrupted: false,
+                };
+                #[cfg(test)]
+                let suppress = suppress
+                    || anchors.as_ref().is_some_and(|(rule, slots, width)| {
+                        slots[j * 4 + k].is_some_and(|old| !rule.allows(old, anchor, *width))
+                    });
                 let before = [
                     [a.scx[j], a.scy[j], a.scz[j]],
                     [b.scx[k], b.scy[k], b.scz[k]],
@@ -139,19 +371,103 @@ pub(crate) fn collide_with_history(
                 let damage = [a.hitmag, b.hitmag];
                 #[cfg(test)]
                 let mut transfers = 0;
-                if (a.scx[j] * cd.moment).abs() > (b.scx[k] * target_spec.moment).abs() {
+                #[cfg(test)]
+                let weights =
+                    if let CarImpact::Follow(rule) | CarImpact::Deform(rule) = timing.car_impact {
+                        touched |= 1 << (4 * j + k);
+                        previous_hit.as_ref().map_or([1.; 2], |old| {
+                            old.weights(
+                                rule,
+                                timing.authored_dt,
+                                [j, k],
+                                incoming,
+                                [bx[k] - ax[j], bz[k] - az[j]],
+                            )
+                        })
+                    } else if let CarImpact::Decay(curve, scope) = timing.car_impact {
+                        [history
+                            .loads
+                            .get(&other_id)
+                            .map_or(1., |load| load.weight(curve, scope, j * 4 + k));
+                            2]
+                    } else {
+                        [1.; 2]
+                    };
+                let impulse = |axis: usize, ours, theirs| {
+                    #[cfg(test)]
+                    let (ours, theirs) =
+                        if let CarImpact::ReadEntry { gate, impulse } = timing.car_impact {
+                            let entry = (incoming[axis][j], incoming[axis + 2][k]);
+                            let current = (ours, theirs);
+                            let (a, b) = if gate { entry } else { current };
+                            if (a * cd.moment).abs() <= (b * target_spec.moment).abs() {
+                                return None;
+                            }
+                            if impulse { entry } else { current }
+                        } else {
+                            (ours, theirs)
+                        };
+                    let hit = transfer(
+                        timing.car_impact,
+                        ours,
+                        theirs,
+                        delta[axis],
+                        cd,
+                        target_spec,
+                    );
+                    #[cfg(test)]
+                    let hit = match timing.car_impact {
+                        CarImpact::Decay(curve, _) => {
+                            let weight = weights[axis];
+                            if hit.is_some_and(|(reverse, push, _)| {
+                                super::decay::preserve(curve, delta[axis], reverse, push)
+                            }) {
+                                return hit;
+                            }
+                            if curve == super::decay::Curve::Gain {
+                                super::fractional::Method::Gain.apply(hit, ours, theirs, cd, weight)
+                            } else {
+                                super::follow_up::scaled(hit, weight)
+                            }
+                        }
+                        CarImpact::Fractional(method) => {
+                            method.apply(hit, ours, theirs, cd, timing.authored_dt)
+                        }
+                        CarImpact::Follow(super::follow_up::Rule::Fractional(method)) => {
+                            method.apply(hit, ours, theirs, cd, weights[axis])
+                        }
+                        CarImpact::Follow(_) => super::follow_up::scaled(hit, weights[axis]),
+                        _ => hit,
+                    };
+                    hit
+                };
+                if !suppress && let Some((reverse, push, lift)) = impulse(0, a.scx[j], b.scx[k]) {
                     #[cfg(test)]
                     {
                         transfers |= 1;
+                        spent[0] |= 1 << (4 * j + k);
                     }
-                    let n6 = (b.scx[k] * cd.revpush as f32).clamp(-300.0, 300.0);
-                    let n7 = (a.scx[j] * cd.push as f32).clamp(-300.0, 300.0);
-                    b.scx[k] += n7;
-                    a.scx[j] -= n6;
-                    a.scy[j] -= cd.revlift as f32;
+                    b.scx[k] += push;
+                    a.scx[j] -= reverse;
+                    a.scy[j] -= lift;
+                    #[cfg(test)]
+                    let (reverse, push, lift) = super::decay::damage_input(
+                        timing.car_impact,
+                        delta[0],
+                        weights[0],
+                        (reverse, push, lift),
+                    );
+                    #[cfg(test)]
+                    let _deformation = super::follow_up::deformation(
+                        timing.car_impact,
+                        weights[0],
+                        &mut peaks[0][4 * j + k],
+                        push,
+                        reverse,
+                    );
                     b.reg_horizontal(
                         k,
-                        damage_force(n7 * cd.moment * 1.27),
+                        damage_force(push * cd.moment * 1.27),
                         other,
                         target_spec,
                         rng,
@@ -159,34 +475,44 @@ pub(crate) fn collide_with_history(
                     );
                     a.reg_horizontal(
                         j,
-                        damage_force(-n6 * cd.moment * 1.27),
+                        damage_force(-reverse * cd.moment * 1.27),
                         body,
                         cd,
                         rng,
                         false,
                     );
-                    b.regy(
-                        k,
-                        damage_force((cd.revlift * 7) as f32),
-                        other,
-                        target_spec,
-                        rng,
-                    );
+                    b.regy(k, damage_force(lift * 7.), other, target_spec, rng);
                     let _spark = rng.random() > rng.random();
                 }
-                if (a.scz[j] * cd.moment).abs() > (b.scz[k] * target_spec.moment).abs() {
+                #[cfg(test)]
+                let x_damage = [a.hitmag - damage[0], b.hitmag - damage[1]];
+                if !suppress && let Some((reverse, push, lift)) = impulse(1, a.scz[j], b.scz[k]) {
                     #[cfg(test)]
                     {
                         transfers |= 2;
+                        spent[1] |= 1 << (4 * j + k);
                     }
-                    let n12 = (b.scz[k] * cd.revpush as f32).clamp(-300.0, 300.0);
-                    let n13 = (a.scz[j] * cd.push as f32).clamp(-300.0, 300.0);
-                    b.scz[k] += n13;
-                    a.scz[j] -= n12;
-                    a.scy[j] -= cd.revlift as f32;
+                    b.scz[k] += push;
+                    a.scz[j] -= reverse;
+                    a.scy[j] -= lift;
+                    #[cfg(test)]
+                    let (reverse, push, lift) = super::decay::damage_input(
+                        timing.car_impact,
+                        delta[1],
+                        weights[1],
+                        (reverse, push, lift),
+                    );
+                    #[cfg(test)]
+                    let _deformation = super::follow_up::deformation(
+                        timing.car_impact,
+                        weights[1],
+                        &mut peaks[1][4 * j + k],
+                        push,
+                        reverse,
+                    );
                     b.reg_horizontal(
                         k,
-                        damage_force(n13 * cd.moment * 1.27),
+                        damage_force(push * cd.moment * 1.27),
                         other,
                         target_spec,
                         rng,
@@ -194,28 +520,55 @@ pub(crate) fn collide_with_history(
                     );
                     a.reg_horizontal(
                         j,
-                        damage_force(-n12 * cd.moment * 1.27),
+                        damage_force(-reverse * cd.moment * 1.27),
                         body,
                         cd,
                         rng,
                         true,
                     );
-                    b.regy(
-                        k,
-                        damage_force((cd.revlift * 7) as f32),
-                        other,
-                        target_spec,
-                        rng,
-                    );
+                    b.regy(k, damage_force(lift * 7.), other, target_spec, rng);
                     let _spark = rng.random() > rng.random();
                 }
-                if wear {
-                    exchanged += (before[0][0] - a.scx[j]).abs()
+                #[cfg(test)]
+                if timing.car_impact == CarImpact::Follow(super::follow_up::Rule::Residual) {
+                    for (axis, (ours, theirs)) in [(a.scx[j], b.scx[k]), (a.scz[j], b.scz[k])]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        if (ours * cd.moment).abs() <= (theirs * target_spec.moment).abs() {
+                            spent[axis] &= !(1 << (4 * j + k));
+                        }
+                    }
+                }
+                let exchange = || {
+                    (before[0][0] - a.scx[j]).abs()
                         + (before[1][0] - b.scx[k]).abs()
                         + (before[0][2] - a.scz[j]).abs()
-                        + (before[1][2] - b.scz[k]).abs();
+                        + (before[1][2] - b.scz[k]).abs()
+                };
+                if wear {
+                    exchanged += exchange();
                 }
-                b.scy[k] -= contact_lift;
+                #[cfg(test)]
+                {
+                    *transferred |= transfers != 0;
+                    if transfers != 0 && matches!(timing.car_impact, CarImpact::Decay(..)) {
+                        changes[j * 4 + k] = Some(exchange());
+                    }
+                }
+                #[cfg(test)]
+                if transfers != 0
+                    && let Some((_, ref mut slots, _)) = anchors
+                {
+                    let slot = &mut slots[j * 4 + k];
+                    *slot = Some(super::collision_trace::Anchor {
+                        entry_radius_sq: slot.map_or(radius, |old| old.entry_radius_sq),
+                        ..anchor
+                    });
+                }
+                if separation < radius {
+                    b.scy[k] -= contact_lift;
+                }
                 #[cfg(test)]
                 super::collision_trace::record(super::collision_trace::Sample {
                     ids,
@@ -226,8 +579,16 @@ pub(crate) fn collide_with_history(
                         [b.scx[k], b.scy[k], b.scz[k]],
                     ],
                     damage: [a.hitmag - damage[0], b.hitmag - damage[1]],
+                    x_damage,
+                    probe_delta: [bx[k] - ax[j], by[k] - ay[j], bz[k] - az[j]],
+                    probe_distance: separation.sqrt(),
+                    envelope: radius.sqrt(),
                     transfers,
-                    lift: contact_lift,
+                    lift: if separation < radius {
+                        contact_lift
+                    } else {
+                        0.
+                    },
                     center_separation,
                     pair_separation,
                 });
@@ -237,6 +598,68 @@ pub(crate) fn collide_with_history(
     if exchanged > 0. {
         // One unit is the sum of the two horizontal impulse caps.
         *history.impact_load.entry(other_id).or_default() += exchanged / 600.;
+    }
+    #[cfg(test)]
+    if let CarImpact::Decay(curve, scope) = timing.car_impact
+        && a.caught[other_id]
+        && changes.iter().any(Option::is_some)
+    {
+        history
+            .loads
+            .entry(other_id)
+            .or_default()
+            .record(curve, scope, changes);
+    }
+    #[cfg(test)]
+    if touched != 0 {
+        history.outgoing.insert(
+            other_id,
+            super::follow_up::Outgoing {
+                touched,
+                spent,
+                peaks,
+                channels: [a.scx, a.scz, b.scx, b.scz],
+            },
+        );
+    }
+    #[cfg(test)]
+    if let CarImpact::Share(rule) = timing.car_impact
+        && rule.shares_motion()
+        && shared.iter().any(|&w| w > 0.)
+    {
+        let mut wa = [0_f32; 4];
+        let mut wb = [0_f32; 4];
+        for (idx, w) in shared.into_iter().enumerate() {
+            wa[idx / 4] = wa[idx / 4].max(w);
+            wb[idx % 4] = wb[idx % 4].max(w);
+        }
+        rule.carry(a, [incoming[0], incoming[1]], [-dx, -dz], wa);
+        rule.carry(b, [incoming[2], incoming[3]], [dx, dz], wb);
+    }
+    #[cfg(test)]
+    if let Some((_, slots, _)) = anchors {
+        history.anchors = Some(slots);
+    }
+    #[cfg(test)]
+    super::collision_trace::scan(self_id, || {
+        let dz = relative(a.scz, b.scz);
+        let dx = relative(a.scx, b.scx);
+        super::collision_trace::SquaredScan {
+            distances: std::array::from_fn(|pair| {
+                let (j, k) = (pair / 4, pair % 4);
+                distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) as f32
+            }),
+            radius: original,
+            radius_after: envelope(((dz * dz + dx * dx) / 16.0) as i32),
+        }
+    });
+    // Dropping a pair solely because of the cap must not rearm it.
+    if cap_radius {
+        if raw_overlap {
+            history.contact_speeds.entry(other_id).or_insert(n3);
+        } else {
+            history.contact_speeds.remove(&other_id);
+        }
     }
     contact
 }
@@ -717,7 +1140,7 @@ mod duration_tests {
             revlift: 15,
             ..TORNADO
         };
-        let run = |timing| {
+        let run = |timing: Step| {
             let (mut a, mut b) = pair();
             let (mut first, mut second) = (body(), body());
             a.scx = [100.0; 4];
@@ -735,17 +1158,131 @@ mod duration_tests {
             );
             (a, b, random)
         };
-        let (a, b, random) = run(Step::SOURCE);
-        for hz in [21, 60, 120, 240] {
-            let (other_a, other_b, other_random) =
-                run(Step::at(hz).with_experimental_scaling(true));
-            assert_eq!(
-                (other_a.scx, other_a.scy, other_a.scz),
-                (a.scx, a.scy, a.scz)
-            );
-            assert_eq!((other_b.scx, other_b.scz), (b.scx, b.scz));
-            assert_eq!(other_b.tire_impact_events, b.tire_impact_events);
-            assert_eq!(other_random, random);
+        for car_impact in [CarImpact::Original, CarImpact::Relative, CarImpact::Outward] {
+            let (a, b, random) = run(Step {
+                car_impact,
+                ..Step::SOURCE
+            });
+            assert!(b.scz.iter().any(|&v| v > 0.0));
+            for hz in [21, 60, 120, 240] {
+                let (other_a, other_b, other_random) = run(Step {
+                    car_impact,
+                    ..Step::at(hz).with_experimental_scaling(true)
+                });
+                assert_eq!(
+                    (other_a.scx, other_a.scy, other_a.scz),
+                    (a.scx, a.scy, a.scz)
+                );
+                assert_eq!((other_b.scx, other_b.scz), (b.scx, b.scz));
+                assert_eq!(other_b.tire_impact_events, b.tire_impact_events);
+                assert_eq!(other_random, random);
+            }
         }
     }
+}
+
+#[test]
+fn repeated_transfers_check_relative_change_after_clamping() {
+    let mut spec = crate::car::BUILTIN_SPECS[15];
+    spec.push = 2;
+    spec.revpush = 2;
+    for sign in [-1.0, 1.0] {
+        let exchange = |mode, speed| transfer(mode, speed * sign, -160.0 * sign, sign, spec, spec);
+        assert_eq!(
+            exchange(CarImpact::Original, 200.0),
+            Some((-300.0 * sign, 300.0 * sign, spec.revlift as f32))
+        );
+        assert_eq!(exchange(CarImpact::Relative, 200.0), None);
+        assert_eq!(
+            exchange(CarImpact::Relative, -200.0),
+            Some((-300.0 * sign, -300.0 * sign, spec.revlift as f32))
+        );
+        assert_eq!(exchange(CarImpact::Outward, 200.0), None);
+        assert_eq!(exchange(CarImpact::Outward, -200.0), None);
+        assert_eq!(exchange(CarImpact::Outward, 160.0), None);
+        assert_eq!(
+            transfer(
+                CarImpact::Outward,
+                100.0 * sign,
+                -50.0 * sign,
+                sign,
+                spec,
+                spec
+            ),
+            Some((-100.0 * sign, 200.0 * sign, spec.revlift as f32))
+        );
+    }
+}
+
+#[test]
+fn momentum_ramp_scales_clipped_push_reverse_and_lift_together() {
+    let mut car = crate::car::BUILTIN_SPECS[15];
+    car.push = 2;
+    car.revpush = 2;
+    car.revlift = 12;
+    car.moment = 2.;
+    let mut other = car;
+    other.moment = 1.;
+    let rule = CarImpact::Ramp {
+        percent: 20,
+        follow_only: false,
+    };
+    for sign in [-1., 1.] {
+        let hit = |v: f32| transfer(rule, sign * 200., -sign * v, 1., car, other);
+        assert_eq!(hit(401.), None);
+        assert_eq!(hit(400.), None);
+        assert_eq!(hit(360.), Some((-150. * sign, 150. * sign, 6.)));
+        assert_eq!(hit(320.), Some((-300. * sign, 300. * sign, 12.)));
+        assert_eq!(hit(0.), Some((0., 300. * sign, 12.)));
+        let (reverse, push, lift) = hit(399.999).unwrap();
+        assert!(reverse.abs() < 0.01 && push.abs() < 0.01 && lift < 0.001);
+    }
+}
+
+#[test]
+fn centered_transfer_splits_the_cutoff_and_ignores_stationary_pairs() {
+    let mut car = crate::car::BUILTIN_SPECS[15];
+    car.push = 2;
+    car.revpush = 2;
+    car.revlift = 12;
+    let hit = |a, b| transfer(CarImpact::Centered(20), a, b, 1., car, car);
+    assert_eq!(hit(0., 0.), None);
+    assert_eq!(hit(160., 200.), None);
+    assert_eq!(hit(200., 200.), Some((150., 150., 6.)));
+    assert_eq!(hit(200., 160.), Some((300., 300., 12.)));
+}
+
+#[test]
+fn original_transfer_amplifies_until_momentum_dominance_changes() {
+    let masheen = crate::car::BUILTIN_SPECS[13];
+    let doctor = crate::car::BUILTIN_SPECS[15];
+    let hit = |a, b| {
+        transfer(CarImpact::Original, a, b, 1., masheen, doctor)
+            .map(|(reverse, push, _)| (a - reverse, b + push))
+    };
+    // The first exchange multiplies the sum of squared speeds by five.
+    // The second reaches the push cap. The third fails the momentum test.
+    assert_eq!(hit(100., -50.), Some((200., 150.)));
+    assert_eq!(hit(200., 150.), Some((-100., 450.)));
+    assert_eq!(hit(-100., 450.), None);
+}
+
+#[test]
+fn fractional_eligibility_can_end_before_the_second_half_step() {
+    use super::fractional::Method;
+    let car = crate::car::BUILTIN_SPECS[13];
+    let other = crate::car::BUILTIN_SPECS[15];
+    let hit = |a, b| transfer(CarImpact::Original, a, b, 1., car, other);
+    for method in [Method::Post, Method::Local, Method::Linear, Method::Gain] {
+        for (a, b) in [(100., 50.), (400., -180.), (-80., 35.)] {
+            assert_eq!(method.apply(hit(a, b), a, b, car, 1.), hit(a, b));
+        }
+    }
+    let (reverse, push, _) = Method::Post
+        .apply(hit(100., 50.), 100., 50., car, 0.5)
+        .unwrap();
+    let (a, b) = (100. - reverse, 50. + push);
+    assert!((a - 87.9).abs() < 0.1 && (b - 142.2).abs() < 0.1);
+    assert_eq!(hit(a, b), None);
+    assert_eq!(hit(100., 50.), Some((100., 200., 0.)));
 }

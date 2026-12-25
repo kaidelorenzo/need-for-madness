@@ -885,6 +885,7 @@ fn partial_impact_free_rotation_follows_observed_compression_and_replays() {
         let mut simulation = slanted_simulation(120);
         simulation.restore(&post);
         let step = Step {
+            car_impact: Step::SOURCE.car_impact,
             authored_dt: 1.0 / f32::from(divisions),
             experimental_scaling: true,
             contact_history: false,
@@ -946,6 +947,7 @@ fn report_post_impact_free_rotation_subdivision() {
         let mut simulation = slanted_simulation(120);
         simulation.restore(&post);
         let step = Step {
+            car_impact: Step::SOURCE.car_impact,
             authored_dt: 1.0 / f32::from(divisions),
             experimental_scaling: true,
             contact_history: false,
