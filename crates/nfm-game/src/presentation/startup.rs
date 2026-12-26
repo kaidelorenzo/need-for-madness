@@ -115,7 +115,8 @@ fn choose_covered_preview_draw(
     // The menu covers the preview while it awaits the render acknowledgement.
     // Keep the view prepared for pipeline specialization, but skip drawing it
     // until the first frame that can render the whole scene under that cover.
-    let skip = preparation.is_some_and(|prep| prep.preview && prep.pending.result.get().is_none())
+    let skip = !cfg!(target_os = "windows")
+        && preparation.is_some_and(|prep| prep.preview && prep.pending.result.get().is_none())
         && cache.waiting_pipelines().next().is_some();
     if skip {
         draw.skipped_frames += 1;
@@ -180,10 +181,16 @@ fn finish_preparation(
     covered_draw: Option<Res<CoveredPreviewDraw>>,
     mut commands: Commands,
 ) {
-    if preparation.preview && !views.iter().any(|view| view.out_texture().is_some()) {
-        return;
+    if preparation.preview {
+        let has_output = views.iter().any(|view| view.out_texture().is_some());
+        preparation.pending.render_started.get_or_init(|| {
+            debug!(has_output, "Track preview reached the renderer");
+            Instant::now()
+        });
+        if !has_output {
+            return;
+        }
     }
-    preparation.pending.render_started.get_or_init(Instant::now);
     if preparation.pending.result.get().is_some()
         || cache.waiting_pipelines().next().is_some()
         || (preparation.preview && covered_draw.as_ref().is_some_and(|draw| draw.skip_scene))
@@ -294,11 +301,8 @@ pub(super) fn install(app: &mut App) {
                     }),
             );
         }
-        app.insert_resource(WaitForRenderer);
-        // Let Windows draw the preview as its pipelines become available.
-        if !cfg!(target_os = "windows") {
-            app.insert_resource(WaitForPreviewRenderer);
-        }
+        app.insert_resource(WaitForRenderer)
+            .insert_resource(WaitForPreviewRenderer);
     }
     app.add_systems(Startup, spawn).add_systems(
         Update,

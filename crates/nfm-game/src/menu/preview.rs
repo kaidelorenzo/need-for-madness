@@ -496,6 +496,7 @@ pub(super) fn finish_graphics(
         return;
     }
     if let Some(error) = graphics.error() {
+        warn!(%error, "Track preview graphics failed");
         *status = PreviewStatus::Failed(error);
         commands.entity(scene.root).despawn();
         commands.remove_resource::<Scene>();

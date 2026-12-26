@@ -578,6 +578,8 @@ fn preview_stays_covered_until_its_render_acknowledgement() {
         app.world().get::<BackgroundColor>(overlay),
         Some(&BackgroundColor(Color::srgb(0.025, 0.035, 0.05)))
     );
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
     app.world()
         .resource::<PreviewGraphics>()
         .0
@@ -589,6 +591,8 @@ fn preview_stays_covered_until_its_render_acknowledgement() {
         Some(&BackgroundColor(Color::NONE))
     );
     assert_eq!(app.world().resource::<preview::Scene>().root, stage);
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
 }
 
 #[test]
