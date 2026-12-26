@@ -270,6 +270,13 @@ even within one rendered frame. Track titles update immediately, while the old
 track disappears against the sky color until the new preview is ready. Asset
 parsing and expensive preview geometry preparation run in background tasks; only
 the latest requested preview is installed, with at most one geometry task running.
+Track previews and race startup allow 30 seconds without graphics preparation
+progress. During startup the menu preview prepares graphics pipelines for the
+selected settings, including car shadows, the navigation arrow and dust.
+Changing graphics settings or encountering new materials can trigger more work.
+Loading hints show how many pipelines are still pending. More can enter the
+queue as the scene loads. Each increase in the number of completed pipelines
+restarts that timer, so a first launch with uncached shaders can take longer.
 
 Choose a track, then continue to car selection. The camera circles a fixed point
 so switching cars keeps the view steady. Start the race from the car screen;
@@ -530,19 +537,43 @@ wgpu's native backends (Direct3D 12, Vulkan, and Metal). Linux windowing uses
 native Wayland; an X11-only session is not supported. Web/mobile targets are not
 currently configured.
 
-Windows defaults to Direct3D 12. For graphics troubleshooting, set
-`WGPU_BACKEND` in the shell before starting the game. For example, this
-PowerShell command selects Direct3D 12 explicitly, including on older builds
-that may select Vulkan and exit with `STATUS_ACCESS_VIOLATION` at startup.
+Windows defaults to Direct3D 12. Cargo temporarily pins wgpu to the
+[official v30 fix](https://github.com/gfx-rs/wgpu/pull/10985) for a Vulkan startup crash on
+Intel graphics. To test Vulkan, set `$env:WGPU_BACKEND = "vulkan"` in PowerShell
+before launching the game. To select Direct3D 12 explicitly on older builds
+that crash during Vulkan startup, use the following commands.
 
 ```powershell
 $env:WGPU_BACKEND = "dx12"
 cargo run --release --locked -p nfm-game
 ```
 
-The x64 MSVC build links the DXC shader compiler into the executable. Cargo
-downloads its prebuilt library during the build. Set `WGPU_DX12_COMPILER=fxc`
-to compare shader compilation with the system compiler.
+The x64 MSVC build uses the Bevy `statically-linked-dxc` feature. Players need
+no separate shader compiler installation. Developers building from source need
+the C++ ATL component for your x64/x86 MSVC toolset in Visual Studio Installer
+for `atls.lib`. Cargo downloads the prebuilt static DXC library during
+the build. The [Windows SDK](https://github.com/microsoft/DirectXShaderCompiler/wiki/Releases)
+also ships `dxc.exe` and `dxcompiler.dll`. These are separate from the static
+library. Choosing a different compiler at runtime still requires ATL to link
+this build.
+
+For DX12 performance comparisons in a development build, set
+`$env:WGPU_DEBUG = "0"` to allow shader optimization while retaining validation.
+Use `WGPU_DX12_COMPILER=StaticDxc` for the bundled compiler, `Dxc` for a
+discoverable `dxcompiler.dll`, or `Fxc` for the legacy compiler. Keep the
+compiler and debug settings constant when comparing scene changes.
+
+The experimental ground shader is opt-in. Run the same stage and graphics
+settings with and without the feature to compare. It keeps diffuse sunlight,
+sky fill, car shadows and fog while omitting specular highlights on ground
+and road surfaces.
+
+```sh
+cargo run --locked -p nfm-game --features lightweight-ground
+```
+
+See the [Intel UHD 620 measurements](docs/measurements/windows-dx12-uhd620.md)
+for frame timings and the Vulkan descriptor pool crash investigation.
 
 On Debian/Ubuntu, building needs `libasound2-dev libwayland-dev libxkbcommon-dev libudev-dev`
 and a suitable graphics driver. Windows/macOS use their native platform libraries.
