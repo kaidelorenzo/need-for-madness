@@ -38,9 +38,9 @@ pub(super) fn render_plugin() -> RenderPlugin {
 
 pub(super) fn window_mode(fullscreen: bool, monitor: MonitorSelection) -> WindowMode {
     if fullscreen {
-        // Linux builds support Wayland only. Its compositor owns the display
-        // mode; requesting exclusive fullscreen is ignored by winit.
-        if cfg!(target_os = "linux") {
+        // On Wayland the compositor owns the display mode. On Windows,
+        // changing the display mode can disrupt DX12 swap chain creation.
+        if cfg!(any(target_os = "linux", target_os = "windows")) {
             WindowMode::BorderlessFullscreen(monitor)
         } else {
             WindowMode::Fullscreen(monitor, VideoModeSelection::Current)
@@ -386,7 +386,7 @@ mod tests {
             .spawn((Window::default(), PrimaryWindow, OnMonitor(monitor)))
             .id();
         app.update();
-        let expected = if cfg!(target_os = "linux") {
+        let expected = if cfg!(any(target_os = "linux", target_os = "windows")) {
             WindowMode::BorderlessFullscreen(MonitorSelection::Current)
         } else {
             WindowMode::Fullscreen(
