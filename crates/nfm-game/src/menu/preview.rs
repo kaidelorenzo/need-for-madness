@@ -13,7 +13,7 @@ use crate::{
     race::startup::{GridPreparation, OfflinePreload},
 };
 use bevy::{
-    asset::LoadState,
+    asset::{DependencyLoadState, LoadState, RecursiveDependencyLoadState},
     ecs::system::SystemParam,
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
@@ -431,14 +431,25 @@ fn start_build(
     status: &mut PreviewStatus,
 ) {
     for id in [pending.stage.id().untyped(), pending.car.id().untyped()] {
-        if let Some(LoadState::Failed(error)) = server.get_load_state(id) {
-            *status = PreviewStatus::Failed(error.to_string());
-            commands.remove_resource::<Pending>();
+        let Some(states) = server.get_load_states(id) else {
             return;
-        }
-        if !server.is_loaded_with_dependencies(id) {
-            return;
-        }
+        };
+        let error = match states {
+            (LoadState::Failed(error), _, _)
+            | (_, DependencyLoadState::Failed(error), _)
+            | (_, _, RecursiveDependencyLoadState::Failed(error)) => error,
+            (
+                LoadState::Loaded,
+                DependencyLoadState::Loaded,
+                RecursiveDependencyLoadState::Loaded,
+            ) => {
+                continue;
+            }
+            _ => return,
+        };
+        *status = PreviewStatus::Failed(error.to_string());
+        commands.remove_resource::<Pending>();
+        return;
     }
     let Some((stage, car)) = assets else {
         return;

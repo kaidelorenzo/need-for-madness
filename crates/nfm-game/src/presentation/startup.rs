@@ -294,8 +294,11 @@ pub(super) fn install(app: &mut App) {
                     }),
             );
         }
-        app.insert_resource(WaitForRenderer)
-            .insert_resource(WaitForPreviewRenderer);
+        app.insert_resource(WaitForRenderer);
+        // Let Windows draw the preview as its pipelines become available.
+        if !cfg!(target_os = "windows") {
+            app.insert_resource(WaitForPreviewRenderer);
+        }
     }
     app.add_systems(Startup, spawn).add_systems(
         Update,

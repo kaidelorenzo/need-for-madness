@@ -412,6 +412,7 @@ impl Control<'_> {
         page: &mut Page,
         selection: &mut Selection,
         preview_ready: bool,
+        preview_status: &PreviewStatus,
         commands: &mut Commands,
     ) -> Result<()> {
         if self.campaigns.reset.is_some() {
@@ -465,7 +466,8 @@ impl Control<'_> {
             Page::RoomKey => self.room(Action::FindRoomKey, page, *selection)?,
             Page::Rooms if self.network.directory.is_none() => self.network.browse_server()?,
             Page::Tracks
-                if preview_ready
+                if !matches!(preview_status, PreviewStatus::Failed(_))
+                    && self.selectable(*page)
                     && self
                         .campaigns
                         .lock_reason(self.network.choice, *selection, &self.library)
@@ -826,7 +828,13 @@ pub(super) fn apply(
                     }
                 }
                 Action::Confirm => {
-                    control.confirm(&mut page, &mut selection, preview_ready, &mut commands)?;
+                    control.confirm(
+                        &mut page,
+                        &mut selection,
+                        preview_ready,
+                        &status,
+                        &mut commands,
+                    )?;
                 }
                 action if action.is_nearby_action() => {
                     control.nearby_action(action, &mut page, &selection)?;
@@ -835,7 +843,13 @@ pub(super) fn apply(
                     if matches!(*page, Page::Address | Page::NearbyConnecting)
                         && control.network.connected_address().is_some() =>
                 {
-                    control.confirm(&mut page, &mut selection, preview_ready, &mut commands)?;
+                    control.confirm(
+                        &mut page,
+                        &mut selection,
+                        preview_ready,
+                        &status,
+                        &mut commands,
+                    )?;
                 }
                 action if action.is_pool_action() => control.pool_action(action, &mut page),
                 Action::Controls => {
