@@ -8,8 +8,9 @@ use bevy::{
     camera::visibility::RenderLayers,
     prelude::*,
     render::{
-        RenderPlugin,
+        Render, RenderApp, RenderPlugin,
         settings::{Backends, WgpuSettings},
+        view::ExtractedWindow,
     },
     window::{
         Monitor, MonitorSelection, OnMonitor, PrimaryWindow, VideoMode, VideoModeSelection,
@@ -18,7 +19,13 @@ use bevy::{
     winit::{UpdateMode, WinitSettings},
 };
 pub(crate) use performance::LowFps;
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 const MIN_WIDTH: f32 = 960.0;
 const MIN_HEIGHT: f32 = 540.0;
 pub(crate) const STATUS_HUD_CLEARANCE: f32 = 96.0;
@@ -36,11 +43,17 @@ pub(super) fn render_plugin() -> RenderPlugin {
     }
 }
 
-pub(super) fn window_mode(fullscreen: bool, monitor: MonitorSelection) -> WindowMode {
+pub(super) fn initial_window_mode(fullscreen: bool) -> WindowMode {
+    window_mode(
+        fullscreen && !cfg!(target_os = "windows"),
+        MonitorSelection::Primary,
+    )
+}
+
+fn window_mode(fullscreen: bool, monitor: MonitorSelection) -> WindowMode {
     if fullscreen {
-        // On Wayland the compositor owns the display mode. On Windows,
-        // changing the display mode can disrupt DX12 swap chain creation.
-        if cfg!(any(target_os = "linux", target_os = "windows")) {
+        // On Wayland the compositor owns the display mode.
+        if cfg!(target_os = "linux") {
             WindowMode::BorderlessFullscreen(monitor)
         } else {
             WindowMode::Fullscreen(monitor, VideoModeSelection::Current)
@@ -249,7 +262,31 @@ fn prefer_high_refresh_fullscreen(
     }
 }
 
+#[derive(Clone, Default, Resource)]
+struct FirstWindowPresent(Arc<AtomicBool>);
+
+fn confirm_window_present(first: Res<FirstWindowPresent>, windows: Query<&ExtractedWindow>) {
+    if windows
+        .iter()
+        .any(|window| !window.needs_initial_present && window.swap_chain_texture_format.is_some())
+    {
+        first.0.store(true, Ordering::Relaxed);
+    }
+}
+
 pub(crate) fn install_fullscreen(app: &mut App) {
+    // Let DX12 create its swap chain before winit changes the display mode.
+    // The render app can run asynchronously, so wait for its first present.
+    if cfg!(target_os = "windows")
+        && let Some(render) = app.get_sub_app_mut(RenderApp)
+    {
+        let first = FirstWindowPresent::default();
+        render.insert_resource(first.clone()).add_systems(
+            Render,
+            confirm_window_present.after(bevy::render::renderer::render_system),
+        );
+        app.insert_resource(first);
+    }
     // Resolve the monitor's video mode in the same schedule as the preference
     // change, so winit receives one final request rather than two transitions.
     app.add_systems(
@@ -262,8 +299,12 @@ pub(crate) fn install_fullscreen(app: &mut App) {
 
 fn apply_fullscreen(
     preferences: Res<crate::menu::settings::Values>,
+    first: Option<Res<FirstWindowPresent>>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
 ) {
+    if first.is_some_and(|first| !first.0.load(Ordering::Relaxed)) {
+        return;
+    }
     for mut window in &mut windows {
         let fullscreen = !matches!(window.mode, WindowMode::Windowed);
         if fullscreen == preferences.display.fullscreen {
@@ -385,8 +426,17 @@ mod tests {
             .world_mut()
             .spawn((Window::default(), PrimaryWindow, OnMonitor(monitor)))
             .id();
+        let first = FirstWindowPresent::default();
+        app.insert_resource(first.clone());
         app.update();
-        let expected = if cfg!(any(target_os = "linux", target_os = "windows")) {
+        assert_eq!(
+            app.world().get::<Window>(window).unwrap().mode,
+            WindowMode::Windowed,
+            "fullscreen must wait for the initial present when the gate is installed"
+        );
+        first.0.store(true, Ordering::Relaxed);
+        app.update();
+        let expected = if cfg!(target_os = "linux") {
             WindowMode::BorderlessFullscreen(MonitorSelection::Current)
         } else {
             WindowMode::Fullscreen(

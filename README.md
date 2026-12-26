@@ -608,11 +608,12 @@ reservation for that session.
 The first presentation waits for the initial preview meshes to upload.
 The Settings page controls fullscreen on the current monitor and saves the
 preference in `menu.toml`.
-On Windows and Wayland, fullscreen is borderless and uses the desktop's
+On Wayland, fullscreen is borderless and the compositor chooses the output,
 resolution and refresh rate. On other supported platforms, the game requests
 exclusive fullscreen at the monitor's native resolution and highest advertised
-refresh rate. Initial fullscreen requests the primary monitor. On Wayland, the
-compositor chooses the output.
+refresh rate. Initial fullscreen requests the primary monitor. With fullscreen
+enabled on Windows, the game opens a window and enters exclusive fullscreen
+after submitting the first frame.
 Display preferences go in `menu.toml`, not in a race launch config:
 
 ```toml
