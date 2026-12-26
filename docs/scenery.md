@@ -92,6 +92,13 @@ cargo test -p nfm-game --bin nfm-game backdrop_shader_matches -- --ignored --noc
 Stage boundary metadata is part of content agreement. Content fingerprint v57 /
 protocol 104 require matching multiplayer builds.
 
+## Ground placement
+
+The texture bake follows the original stage coordinates, with rows increasing
+along legacy +Z. The field uses the same world conversion as the road meshes.
+Its first row lies at the maximum world Z and its last row at the minimum.
+Both the preview and the race use this mapping.
+
 ## Distant ground in the menu
 
 The preview keeps the textured field and fades the surrounding ground into the

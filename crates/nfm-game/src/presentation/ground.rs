@@ -131,13 +131,10 @@ pub(super) fn scenery_ground(track: &Track, preview: bool) -> Ground {
     // Java drew these polygons without antialiasing. Nearest sampling retains
     // the crisp shape and avoids inventing blended colors at patch boundaries.
     image.sampler = ImageSampler::nearest();
-    let metres = |[x, z]: [i32; 2]| {
-        Vec2::new(
-            (f64::from(x) / CENTIMETRES_PER_METRE) as f32,
-            (f64::from(z) / CENTIMETRES_PER_METRE) as f32,
-        )
-    };
-    let (min, max) = (metres(min), metres(max));
+    // The bake follows legacy +Z. In world space its first row is at maximum Z.
+    let first = super::world_position([min[0], 250, min[1]]).xz();
+    let last = super::world_position([max[0], 250, max[1]]).xz();
+    let (min, max) = (first.min(last), first.max(last));
     Ground {
         mesh: ground_mesh(min, max, true),
         image,
@@ -219,7 +216,7 @@ fn contains(polygon: &[[f64; 2]; 8], point: [f64; 2]) -> bool {
 fn ground_mesh(min: Vec2, max: Vec2, include_distant_ground: bool) -> Mesh {
     let mut positions = Vec::new();
     let mut uvs = Vec::new();
-    quad(&mut positions, &mut uvs, min, max, [[0.0, 0.0], [1.0, 1.0]]);
+    quad(&mut positions, &mut uvs, min, max, [[0.0, 1.0], [1.0, 0.0]]);
     if include_distant_ground {
         // Keep the textured field and its four distant quads in one race draw.
         let far_min = min - Vec2::splat(20_000.0);
@@ -313,6 +310,37 @@ mod tests {
         assert_eq!(preview.field.count_vertices(), 6);
         assert_eq!(preview.fade.count_vertices(), 24);
         assert_eq!(first.image.data, second.image.data);
+    }
+
+    #[test]
+    fn stage_one_ground_texels_follow_the_track_in_preview_and_race() {
+        use bevy::mesh::VertexAttributeValues;
+        let track = nfm_content::Catalog::embedded().stage("1").unwrap();
+        let ground = scenery_ground(&track, true);
+        // Stage 1 extends from -84 to +396 m along legacy Z. Include the
+        // generator border, extra grid cell and texture margin on each axis.
+        let first = super::super::world_position([-24_000, 250, -17_200]).xz();
+        let last = super::super::world_position([14_000, 250, 49_600]).xz();
+        for mesh in [&ground.mesh, &ground.preview.as_ref().unwrap().field] {
+            let Some(VertexAttributeValues::Float32x3(positions)) =
+                mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+            else {
+                panic!("ground needs positions");
+            };
+            let Some(VertexAttributeValues::Float32x2(uvs)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0)
+            else {
+                panic!("ground needs UVs");
+            };
+            for (&position, &uv) in positions.iter().zip(uvs).take(6) {
+                let expected = first + (last - first) * Vec2::from_array(uv);
+                assert!(
+                    Vec3::from_array(position)
+                        .xz()
+                        .abs_diff_eq(expected, 0.0001),
+                    "UV {uv:?} at {position:?} should map to {expected:?}"
+                );
+            }
+        }
     }
 
     #[test]
