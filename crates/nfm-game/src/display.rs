@@ -299,14 +299,23 @@ pub(crate) fn install_fullscreen(app: &mut App) {
 }
 
 fn apply_fullscreen(
+    mut commands: Commands,
     preferences: Res<crate::menu::settings::Values>,
     first: Option<Res<FirstWindowPresent>>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
 ) {
-    if first.is_some_and(|first| !first.0.load(Ordering::Relaxed)) {
+    if first
+        .as_ref()
+        .is_some_and(|first| !first.0.load(Ordering::Relaxed))
+    {
         return;
     }
+    let first_present = first.is_some();
     for mut window in &mut windows {
+        // Bevy applies the final window mode before showing the native window.
+        if first_present && !window.visible {
+            window.visible = true;
+        }
         let desired = window_mode(preferences.display.fullscreen, MonitorSelection::Current);
         if std::mem::discriminant(&window.mode) == std::mem::discriminant(&desired) {
             continue;
@@ -317,6 +326,9 @@ fn apply_fullscreen(
             physical_size = ?window.physical_size(),
             "Requested window mode change; waiting for the native resize"
         );
+    }
+    if first_present {
+        commands.remove_resource::<FirstWindowPresent>();
     }
 }
 
@@ -433,6 +445,7 @@ mod tests {
             .spawn((
                 Window {
                     mode: initial,
+                    visible: false,
                     ..default()
                 },
                 PrimaryWindow,
@@ -442,6 +455,7 @@ mod tests {
         let first = FirstWindowPresent::default();
         app.insert_resource(first.clone());
         app.update();
+        assert!(!app.world().get::<Window>(window).unwrap().visible);
         assert_eq!(
             app.world().get::<Window>(window).unwrap().mode,
             initial,
@@ -458,6 +472,7 @@ mod tests {
             )
         };
         assert_eq!(app.world().get::<Window>(window).unwrap().mode, expected);
+        assert!(app.world().get::<Window>(window).unwrap().visible);
         app.world_mut()
             .resource_mut::<crate::menu::settings::Values>()
             .display

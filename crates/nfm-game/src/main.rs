@@ -63,6 +63,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
             title: "Need for Madness".into(),
             resolution: (display.width, display.height).into(),
             mode: display::initial_window_mode(display.fullscreen),
+            visible: !(cfg!(target_os = "windows") && display.fullscreen),
             present_mode: bevy::window::PresentMode::Fifo,
             // Keep Bevy/wgpu's default frame latency of two so CPU and GPU
             // work can overlap. A limit of one can serialize them.

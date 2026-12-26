@@ -612,8 +612,8 @@ On Wayland, fullscreen is borderless and the compositor chooses the output,
 resolution and refresh rate. On other supported platforms, the game requests
 exclusive fullscreen at the monitor's native resolution and highest advertised
 refresh rate. Initial fullscreen requests the primary monitor. With fullscreen
-enabled on Windows, the game opens at full-screen size and enters exclusive
-fullscreen after submitting the first frame.
+enabled on Windows, the game submits the first frame while hidden, then sets
+exclusive fullscreen before showing the window.
 Display preferences go in `menu.toml`, not in a race launch config:
 
 ```toml
