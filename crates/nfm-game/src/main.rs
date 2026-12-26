@@ -51,7 +51,9 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     } = settings;
     let soundtrack = audio::MusicPlugin::new(music);
     let sources = content::ContentSourcesPlugin::for_launch(&launch, assets.clone())?;
-    let plugins = DefaultPlugins.set(display::render_plugin());
+    let plugins = DefaultPlugins
+        .set(display::render_plugin())
+        .disable::<bevy::audio::AudioPlugin>();
     let mut app = App::new();
     app.add_plugins((
         sources,
@@ -92,6 +94,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         MaterialPlugin::<presentation::StageMaterial>::default(),
         presentation::PresentationPlugin,
         display::DisplayPlugin,
+        audio::OutputPlugin,
         soundtrack,
         audio::EffectsPlugin(effects),
     ));

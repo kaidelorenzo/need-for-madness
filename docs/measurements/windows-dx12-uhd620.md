@@ -91,11 +91,11 @@ establish a DX12 driver crash.
 
 ## Lightweight shader trial
 
-The `lightweight-ground` feature uses diffuse sunlight, directional shadow
-sampling and ambient light on the early ground batches. It keeps the standard
+The retired `lightweight-ground` feature used diffuse sunlight, directional shadow
+sampling and ambient light on the early ground batches. It kept the standard
 material input, unlit paint, fog, display transform, texture, mesh, and depth
-order. It omits specular reflections and the general clustered lighting loop.
-The blended preview fade and other scene materials keep their original shaders.
+order. It omitted specular reflections and the general clustered lighting loop.
+The blended preview fade and other scene materials kept their original shaders.
 
 Four alternating Stage 1 runs used the same DX12 settings and temporary
 measurement harness described above. All driving samples had focus.
@@ -108,8 +108,8 @@ measurement harness described above. All driving samples had focus.
 | Standard 2 | 39.6 | 38.3 ms | 23.22 ms | 10.12 ms |
 
 The trial saved about 3.6 ms of median GPU time on average. Slow frames
-remain well over the 60 Hz budget. Review highlights, shadows and distant
-ground on more stages before making the shader the default.
+remained well over the 60 Hz budget. Following reports of visual artifacts,
+the experiment was removed to keep ground lighting consistent with other materials.
 
 Before explicit race warmup, the preview exercised most of the first race's render pipelines.
 On the first lightweight run, 55 pipelines had finished before leaving the

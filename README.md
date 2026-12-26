@@ -563,14 +563,7 @@ Use `WGPU_DX12_COMPILER=StaticDxc` for the bundled compiler, `Dxc` for a
 discoverable `dxcompiler.dll`, or `Fxc` for the legacy compiler. Keep the
 compiler and debug settings constant when comparing scene changes.
 
-The experimental ground shader is opt-in. Run the same stage and graphics
-settings with and without the feature to compare. It keeps diffuse sunlight,
-sky fill, car shadows and fog while omitting specular highlights on ground
-and road surfaces.
-
-```sh
-cargo run --locked -p nfm-game --features lightweight-ground
-```
+Ground and roads use the standard material shader, including during race previews.
 
 See the [Intel UHD 620 measurements](docs/measurements/windows-dx12-uhd620.md)
 for frame timings and the Vulkan descriptor pool crash investigation.
@@ -829,11 +822,17 @@ Each screen accepts any of `nfm2_menu`, `nfm2_stages`, `nfm2_cars`,
 Omitted selections use the defaults above. These are local preferences, independent of the
 host's multiplayer settings. Launch without a config to open the main menu.
 
-Music is decoded by `xmrs`/`xmrsplayer` and played through Bevy audio. It uses
+Music is decoded by `xmrs`/`xmrsplayer` and played through Rodio. It uses
 native tracker timing and stereo mixing rather than reproducing Java's custom
 mono mixer and per-stage pitch/tempo/gain tuning. Decoding runs in the background;
 a music load failure or unavailable audio device does not prevent racing.
-Original WAV effects play through Bevy audio: the local car has engine/rev banks,
+
+On Windows, the game follows the default audio output. If the device disappears,
+the game retries once a second until an output is available. Music resumes near
+the previous playback position, and engine loops follow the current race state.
+Missed impacts and countdown cues are skipped. Mute and pause settings persist.
+
+The local car uses the original WAV effects for engine/rev banks,
 air and skid loops, plus impact, checkpoint, repair, power-up, and destruction
 sounds. Engine banks follow the original built-in car mapping; custom cars use
 bank 0. This is a new presentation controller, not a port of Java's audio logic.

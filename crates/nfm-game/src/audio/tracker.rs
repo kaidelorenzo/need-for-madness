@@ -163,6 +163,17 @@ impl Decodable for TrackerAudio {
         }
     }
 }
+impl LoopingPcm {
+    /// Resume at a complete frame without replaying or scanning the decoded song.
+    pub(super) fn resume(mut self, elapsed: Duration) -> Self {
+        let frames = elapsed.as_nanos() * u128::from(self.sample_rate.get()) / 1_000_000_000;
+        let channels = usize::from(self.channels.get());
+        let length = self.samples.len() / channels;
+        self.cursor =
+            usize::try_from(frames % length as u128).expect("bounded by PCM length") * channels;
+        self
+    }
+}
 /// Playback reuses the shared PCM buffer across loops.
 pub(super) struct LoopingPcm {
     samples: Arc<PcmSamples>,
@@ -195,6 +206,17 @@ impl Source for LoopingPcm {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn resuming_wraps_on_a_complete_stereo_frame() {
+        let pcm = LoopingPcm {
+            samples: Arc::new(PcmSamples(vec![1, 2, 3, 4, 5, 6].into_boxed_slice())),
+            cursor: 0,
+            channels: 2.try_into().unwrap(),
+            sample_rate: 1000.try_into().unwrap(),
+        };
+        assert_eq!(pcm.resume(Duration::from_micros(7_500)).cursor, 2);
+    }
+
     #[test]
     fn custom_recordings_decode_at_native_rate_and_loop() {
         // The Ogg/MP3 fixtures are 0.1 seconds of mono 440 Hz at 22,050 Hz.

@@ -9,7 +9,9 @@ mod effect_asset;
 mod gain_tests;
 mod metadata;
 mod now_playing;
+mod output;
 pub(crate) use now_playing::spawn as spawn_now_playing;
+pub(super) use output::OutputPlugin;
 mod tracker;
 use crate::race::{Race, RacePhase, RaceSettings};
 use bevy::{
@@ -20,7 +22,7 @@ use bevy::{
             memory::{Dir, MemoryAssetReader},
         },
     },
-    audio::{AddAudioSource, AudioSinkPlayback, Volume},
+    audio::{AudioSinkPlayback, Volume},
     prelude::*,
 };
 use nfm_config::{MenuTrack, Music};
@@ -122,7 +124,7 @@ struct MusicPlayer {
 impl Plugin for MusicPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<crate::input::ControllerInput>()
-            .add_audio_source::<TrackerAudio>()
+            .init_asset::<TrackerAudio>()
             .init_asset_loader::<TrackerLoader>();
         app.insert_resource(Soundtrack {
             track: None,
@@ -379,7 +381,7 @@ fn mute(
     {
         music.muted = !music.muted;
         for (sink, mut settings) in &mut players {
-            // Also cover the frame before Bevy attaches an AudioSink.
+            // Also cover the frame before the output system attaches an AudioSink.
             settings.muted = music.muted;
             if let Some(mut sink) = sink {
                 if music.muted {
@@ -391,7 +393,7 @@ fn mute(
         }
     }
 }
-// Cover both an attached sink and Bevy's deferred creation of that sink.
+// Cover both an attached sink and deferred creation of that sink.
 fn pause(
     ui: Option<Res<crate::race::RaceUi>>,
     mut players: Query<(Option<&mut AudioSink>, &mut PlaybackSettings), With<MusicPlayer>>,

@@ -15,7 +15,6 @@ use crate::{
     presentation::CameraSettings,
     race::{Mode, Race, RaceSettings, RaceSystems},
 };
-use bevy::audio::AddAudioSource;
 use bevy::{
     asset::io::{
         AssetSourceBuilder,
@@ -46,7 +45,7 @@ impl Plugin for EffectsSourcesPlugin {
 pub(crate) struct EffectsPlugin(pub Effects);
 impl Plugin for EffectsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_audio_source::<EffectAudio>()
+        app.init_asset::<EffectAudio>()
             .init_asset_loader::<EffectLoader>();
         let server = app.world().resource::<AssetServer>();
         let handles = SAMPLES
@@ -124,6 +123,7 @@ type ContinuousVoices<'w, 's> = Query<
     (
         Entity,
         &'static mut ContinuousVoice,
+        &'static mut PlaybackSettings,
         &'static mut Transform,
         Option<&'static mut AudioSink>,
         Option<&'static mut SpatialAudioSink>,
@@ -170,7 +170,7 @@ fn continuous(
     // Crossfade original rev recordings instead of repeatedly cutting a loop at
     // speed-band boundaries. A returning sample reuses its still-fading voice.
     let fade = (time.delta_secs() / 0.08).min(1.0);
-    for (entity, mut voice, mut transform, regular, spatial) in &mut voices {
+    for (entity, mut voice, mut playback, mut transform, regular, spatial) in &mut voices {
         let wanted = desired.iter_mut().find(|slot| {
             slot.as_ref().is_some_and(|wanted| {
                 wanted.player == voice.player
@@ -192,6 +192,7 @@ fn continuous(
         }
         let volume =
             Volume::Linear(sounds.volume * voice.gain * if voice.spatial { 0.25 } else { 1.0 });
+        playback.volume = volume;
         if let Some(mut sink) = regular {
             sink.set_volume(volume);
         }
