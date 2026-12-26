@@ -41,6 +41,8 @@ impl Preparing {
         (Self(task), sender)
     }
     pub(super) fn start(request: Request) -> Self {
+        let started = std::time::Instant::now();
+        debug!("Preparing offline race lineup");
         Self(AsyncComputeTaskPool::get().spawn(async move {
             let Request {
                 choice,
@@ -62,6 +64,11 @@ impl Preparing {
             let options = options
                 .with_players(&[library.player(selection, &player)])
                 .map_err(|error| error.to_string())?;
+            debug!(
+                stage = %options.stage,
+                elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
+                "Offline race lineup ready"
+            );
             Ok(LaunchPlan(
                 options,
                 PlayerCount::new(1).map_err(|error| error.to_string())?,

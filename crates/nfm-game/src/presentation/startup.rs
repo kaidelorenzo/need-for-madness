@@ -1,7 +1,7 @@
 //! Local connection and loading feedback before a race exists.
 pub(super) mod glyphs;
 
-use super::{AuxiliaryHud, GridHandoff};
+use super::{AuxiliaryHud, GridHandoff, PreviewGround};
 use crate::{
     input::Prompts,
     race::{Race, RacePhase, RacePlugin, StartupStatus},
@@ -11,16 +11,21 @@ use bevy::{
     core_pipeline::{
         Core3d, Core3dSystems,
         blit::{BlitPipeline, BlitPipelineKey},
+        core_3d::Transparent3d,
     },
     ecs::entity::ContainsEntity,
     prelude::*,
     render::{
         Extract, ExtractSchedule, Render, RenderApp, RenderSystems,
         camera::ExtractedCamera,
+        render_phase::ViewSortedRenderPhases,
         render_resource::{CachedPipelineState, PipelineCache, SpecializedRenderPipelines},
         renderer::{RenderGraph, RenderGraphSystems},
         sync_world::MainEntity,
-        view::{ExtractedWindow, ResolvedCompositingSpace, prepare_view_targets, prepare_windows},
+        view::{
+            ExtractedView, ExtractedWindow, ResolvedCompositingSpace, ViewTarget,
+            prepare_view_targets, prepare_windows,
+        },
     },
     ui_widgets::{Activate, Button},
 };
@@ -99,6 +104,7 @@ struct RenderPreparation {
     pending: PendingPresentation,
     first_pipeline: usize,
     preview: bool,
+    preview_ground: Option<Entity>,
 }
 
 #[derive(Resource, Default)]
@@ -140,15 +146,15 @@ fn extract_preparation(
     mut commands: Commands,
     pending: Extract<Option<Res<PendingPresentation>>>,
     preview: Extract<Option<Res<PreviewGraphics>>>,
-    visibility: Extract<Query<&Visibility>>,
+    grounds: Extract<Query<(&Visibility, Option<&PreviewGround>)>>,
     cameras: Extract<PreviewCameras>,
     previous: Option<Res<RenderPreparation>>,
     cache: Option<Res<PipelineCache>>,
 ) {
     let preview = preview.as_ref().filter(|preview| {
-        visibility
+        grounds
             .get(preview.1)
-            .is_ok_and(|visibility| *visibility != Visibility::Hidden)
+            .is_ok_and(|(visibility, _)| *visibility != Visibility::Hidden)
             && cameras.iter().any(|(camera, layers)| {
                 camera.is_active && layers.is_none_or(|layers| *layers != RenderLayers::none())
             })
@@ -167,6 +173,12 @@ fn extract_preparation(
                 pending: pending.clone(),
                 first_pipeline: cache.as_ref().map_or(0, |cache| cache.pipelines().count()),
                 preview: is_preview,
+                preview_ground: preview.and_then(|preview| {
+                    grounds
+                        .get(preview.1)
+                        .ok()
+                        .and_then(|(_, ground)| ground.map(|ground| ground.field))
+                }),
             });
         }
         None if previous.is_some() => commands.remove_resource::<RenderPreparation>(),
@@ -177,12 +189,15 @@ fn extract_preparation(
 fn finish_preparation(
     cache: Res<PipelineCache>,
     preparation: Res<RenderPreparation>,
-    views: Query<&bevy::render::view::ViewTarget>,
+    views: Query<(&ExtractedView, &ViewTarget)>,
+    transparent: Res<ViewSortedRenderPhases<Transparent3d>>,
     covered_draw: Option<Res<CoveredPreviewDraw>>,
     mut commands: Commands,
 ) {
     if preparation.preview {
-        let has_output = views.iter().any(|view| view.out_texture().is_some());
+        let has_output = views
+            .iter()
+            .any(|(_, target)| target.out_texture().is_some());
         preparation.pending.render_started.get_or_init(|| {
             debug!(has_output, "Track preview reached the renderer");
             Instant::now()
@@ -207,6 +222,23 @@ fn finish_preparation(
             _ => None,
         });
     if failure.is_none() {
+        // The 3D view can submit a sky and UI frame before the track is queued.
+        if preparation.preview
+            && !views.iter().any(|(view, target)| {
+                target.needs_present()
+                    && transparent
+                        .get(&view.retained_view_entity)
+                        .is_some_and(|phase| {
+                            phase.items.values().any(|item| {
+                                Some(item.entity.1.id()) == preparation.preview_ground
+                                    && !item.batch_range.is_empty()
+                                    && cache.get_render_pipeline(item.pipeline).is_some()
+                            })
+                        })
+            })
+        {
+            return;
+        }
         debug!(
             preview = preparation.preview,
             load_ms = preparation.pending.since.elapsed().as_secs_f64() * 1000.0,
