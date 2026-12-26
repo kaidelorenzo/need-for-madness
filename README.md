@@ -15,6 +15,10 @@ cargo run --locked -p nfm-game -- examples/races/solo.toml # Offline, by yoursel
 cargo run --locked -p nfm-game -- examples/races/offline.toml # Offline, four different bots
 ```
 
+On Windows, double-clicking a release build of `nfm-game.exe` opens the game
+without a console window. Use a debug build for terminal diagnostics or
+redirect release output to a file with `.\nfm-game.exe > game.log 2>&1`.
+
 The game and server accept only an optional TOML config path, plus clap's
 `--help` and `--version`. With no path, they use built-in defaults and read no
 configuration files. The game opens its main menu; the server starts

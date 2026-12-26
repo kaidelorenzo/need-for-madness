@@ -1,4 +1,9 @@
 //! Presentation and hardware input only; deterministic physics lives in nfm-sim.
+#![cfg_attr(
+    all(windows, not(debug_assertions), not(test)),
+    windows_subsystem = "windows"
+)]
+
 use bevy::light::cluster::GlobalClusterSettings;
 use bevy::prelude::*;
 use clap::Parser;
