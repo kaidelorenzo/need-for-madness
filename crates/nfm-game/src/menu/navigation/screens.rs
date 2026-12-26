@@ -472,54 +472,36 @@ impl Context<'_> {
 }
 
 pub(super) fn settings_specs(values: &settings::Values, size: UVec2) -> Vec<Spec> {
-    use settings::Row;
-    let mut specs = vec![Spec::new("Edit nickname", Intent::Menu(Action::Nickname))];
+    use settings::{Preference, Row};
+    let defaults = settings::Values::new(nfm_config::Settings::default());
+    let label = |preference: Preference| {
+        let mut label = preference.label(values, size);
+        if preference.modified(values, &defaults) {
+            label.push_str(" · Modified");
+        }
+        label
+    };
+    let mut specs = vec![Spec::new(
+        label(Preference::Nickname),
+        Intent::Menu(Action::Nickname),
+    )];
     for timing in [settings::Timing::Physics, settings::Timing::Planning] {
         specs.push(Spec::new(
-            timing.label(values),
+            label(Preference::Timing(timing)),
             Intent::Menu(Action::EditTiming(timing)),
         ));
     }
     for row in Row::ALL {
-        let label = match row {
-            Row::Fullscreen => format!(
-                "Fullscreen: {}",
-                if values.display.fullscreen {
-                    "On"
-                } else {
-                    "Off"
-                }
-            ),
-            Row::Resolution => {
-                crate::display::resolution::label(size, values.display.render_divisor)
-            }
-            Row::Hdr => format!("HDR: {}", if values.display.hdr { "On" } else { "Off" }),
-            Row::Msaa => format!(
-                "MSAA: {}",
-                match values.display.msaa {
-                    nfm_config::MsaaSamples::Off => "Off",
-                    nfm_config::MsaaSamples::Two => "2x",
-                    nfm_config::MsaaSamples::Four => "4x",
-                }
-            ),
-            Row::Fps => format!(
-                "FPS counter: {}",
-                if values.display.show_fps { "On" } else { "Off" }
-            ),
-            Row::Music => format!("Music volume: {:.0}%", values.music_volume() * 100.0),
-            Row::Effects => {
-                format!("Effects volume: {:.0}%", values.effects_volume() * 100.0)
-            }
-        };
+        let caption = label(Preference::Row(row));
         if matches!(
             row,
-            Row::Fullscreen | Row::Resolution | Row::Hdr | Row::Msaa | Row::Fps
+            Row::Fullscreen | Row::Resolution | Row::Hdr | Row::Msaa | Row::Fps | Row::Theme
         ) {
-            specs.push(Spec::new(label, Intent::Setting(row, true)));
+            specs.push(Spec::new(caption, Intent::Setting(row, true)));
         } else {
             for (suffix, next) in [("-", false), ("+", true)] {
                 specs.push(Spec::new(
-                    format!("{label} {suffix}"),
+                    format!("{caption} {suffix}"),
                     Intent::Setting(row, next),
                 ));
             }

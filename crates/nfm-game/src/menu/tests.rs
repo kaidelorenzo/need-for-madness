@@ -2825,15 +2825,20 @@ fn settings_key(app: &mut App, key_code: KeyCode) {
 }
 #[test]
 fn theme_changes_restyle_existing_menu_controls_and_settings_text() {
-    use super::theme::Theme;
+    use super::theme::{SystemTheme, Theme};
+    use nfm_config::ThemePreference;
     let mut app = home_app();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("menu.toml");
+    let (store, _) = settings::Store::open(path.clone());
+    app.insert_resource(store);
     let settings_button = button(&mut app, navigation::Intent::Settings);
     let dark_button = app
         .world()
         .get::<BackgroundColor>(settings_button)
         .unwrap()
         .0;
-    app.insert_resource(Theme::Light);
+    app.insert_resource(SystemTheme(Theme::Light));
     app.update();
     assert_eq!(
         button(&mut app, navigation::Intent::Settings),
@@ -2858,11 +2863,61 @@ fn theme_changes_restyle_existing_menu_controls_and_settings_text() {
         app.world().get::<TextColor>(title).unwrap().0,
         Theme::Light.palette().text
     );
-    app.insert_resource(Theme::Dark);
+    let theme_control = navigation::Intent::Setting(settings::Row::Theme, true);
+    focus(&mut app, theme_control);
+    app.update();
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| { text.0 == "At default · Default value\nTheme: System" })
+    );
+
+    activate(&mut app, theme_control);
+    let entity = button(&mut app, theme_control);
+    assert!(caption(&app, entity).contains("Theme: Light · Modified"));
+    app.insert_resource(SystemTheme(Theme::Dark));
+    app.update();
+    assert_eq!(
+        app.world().get::<TextColor>(title).unwrap().0,
+        Theme::Light.palette().text
+    );
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| { text.0 == "Modified · Default value\nTheme: System" })
+    );
+
+    activate(&mut app, theme_control);
+    app.insert_resource(SystemTheme(Theme::Light));
     app.update();
     assert_eq!(
         app.world().get::<TextColor>(title).unwrap().0,
         Theme::Dark.palette().text
+    );
+    preferences_saved(&mut app);
+    let (_, saved) = settings::Store::open(path);
+    assert_eq!(saved.display.theme, ThemePreference::Dark);
+
+    activate(&mut app, theme_control);
+    let entity = button(&mut app, theme_control);
+    assert!(!caption(&app, entity).contains("Modified"));
+    assert_eq!(
+        app.world().get::<TextColor>(title).unwrap().0,
+        Theme::Light.palette().text
+    );
+
+    let fps_control = navigation::Intent::Setting(settings::Row::Fps, true);
+    focus(&mut app, fps_control);
+    activate(&mut app, fps_control);
+    let entity = button(&mut app, fps_control);
+    assert!(caption(&app, entity).contains("FPS counter: Off · Modified"));
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| { text.0 == "Modified · Default value\nFPS counter: On" })
     );
 }
 

@@ -1,9 +1,12 @@
 use super::{
-    Panel, Store, Values,
+    Panel, Preference, Store, Values,
     hdr::{Request, Transition},
 };
-use crate::menu::theme::Theme;
-use bevy::{camera::Hdr, prelude::*, window::PrimaryWindow};
+use crate::menu::{navigation::Control, theme::Theme};
+use bevy::{
+    camera::Hdr, input_focus::InputFocus, picking::hover::Hovered, prelude::*,
+    window::PrimaryWindow,
+};
 #[derive(Component)]
 pub(super) struct Root;
 #[derive(Component)]
@@ -14,6 +17,8 @@ pub(super) struct Applying;
 pub(super) struct Spinner;
 #[derive(Component)]
 pub(super) struct SettingsText;
+#[derive(Component)]
+pub(super) struct DefaultDetails;
 fn text(value: &str, size: f32) -> impl Bundle {
     (
         SettingsText,
@@ -101,12 +106,45 @@ pub(super) fn spawn(mut commands: Commands) {
             .with_children(|panel| {
                 panel.spawn(text("SETTINGS", 30.0));
                 panel.spawn((Status, text("", 16.0)));
+                panel.spawn((DefaultDetails, text("", 18.0)));
                 panel.spawn(text(
                     "Render resolution, HDR and MSAA apply when you close Settings. Simulation settings are defaults for new races.",
                     16.0,
                 ));
             });
         });
+}
+
+pub(super) fn details(
+    panel: Res<Panel>,
+    values: Res<Values>,
+    focus: Res<InputFocus>,
+    controls: Query<(&Control, &Hovered)>,
+    mut details: Query<&mut Text, With<DefaultDetails>>,
+) {
+    if !panel.open {
+        return;
+    }
+    let control = controls
+        .iter()
+        .find(|(_, hovered)| hovered.get())
+        .or_else(|| focus.get().and_then(|entity| controls.get(entity).ok()));
+    let preference = control.and_then(|(control, _)| Preference::from_intent(control.intent));
+    let message = preference.map_or_else(String::new, |preference| {
+        let defaults = Values::new(nfm_config::Settings::default());
+        let status = if preference.modified(&values, &defaults) {
+            "Modified"
+        } else {
+            "At default"
+        };
+        format!(
+            "{status} · Default value\n{}",
+            preference.default_label(&defaults)
+        )
+    });
+    for mut details in &mut details {
+        details.set_if_neq(Text::new(message.clone()));
+    }
 }
 pub(super) fn update(
     panel: Res<Panel>,

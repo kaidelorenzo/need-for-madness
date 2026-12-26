@@ -2,6 +2,7 @@
 mod settings;
 pub use settings::{
     CameraView, Display, Effects, MenuTrack, MsaaSamples, Music, Navigation, Settings,
+    ThemePreference,
 };
 
 use nfm_content::RaceOptions;

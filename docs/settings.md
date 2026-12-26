@@ -32,6 +32,7 @@ fullscreen = true
 render_divisor = 1 # 1 (native), 2, 3, or 4
 hdr = true
 msaa = "2x" # "off", "2x" (default), or "4x".
+theme = "system" # "system", "light", or "dark".
 camera_view = "chase" # "chase", "orbit", or "trackside".
 
 [music]
@@ -47,13 +48,17 @@ enabled = true
 volume = 1.0
 ```
 
-Settings includes nickname, fullscreen, render resolution, HDR, MSAA and
+Settings includes nickname, fullscreen, render resolution, HDR, MSAA, theme and
 music/effects volume. Changes save atomically, including when the program was
 launched with a race config. Resolution, HDR and MSAA apply when Settings closes. Fullscreen is
 controlled through Settings. Initial window size, camera/navigation defaults and menu
 music choices can be edited in the file while the game is closed; the file is
 loaded at startup. Runtime camera/navigation switches and mute hotkeys remain
 session controls.
+
+Theme applies immediately. System follows the desktop preference and falls back
+to Dark when the desktop reports none. Modified settings are marked in the
+list. Focus or hover over a setting to see its default value.
 
 **Resolution** divides the physical width and height of the 3D scene by
 the selected integer. At 3840×2160, the choices are Native, 1920×1080,

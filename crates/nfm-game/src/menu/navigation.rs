@@ -84,7 +84,7 @@ pub(super) fn install(app: &mut App) {
         )
         .add_systems(
             Update,
-            (sync, style, entry_style, captions)
+            (super::theme::apply, sync, style, entry_style, captions)
                 .chain()
                 .after(super::actions::apply)
                 .after(settings::input)

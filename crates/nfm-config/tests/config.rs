@@ -414,6 +414,30 @@ fn display_msaa_defaults_to_two_samples_and_accepts_four_or_off() {
 }
 
 #[test]
+fn display_theme_defaults_to_system_and_round_trips_explicit_choices() {
+    use nfm_config::ThemePreference;
+    assert_eq!(
+        Settings::parse("[display]\nhdr = false")
+            .unwrap()
+            .display
+            .theme,
+        ThemePreference::System
+    );
+    for (name, expected) in [
+        ("system", ThemePreference::System),
+        ("light", ThemePreference::Light),
+        ("dark", ThemePreference::Dark),
+    ] {
+        let settings = Settings::parse(&format!("[display]\ntheme = '{name}'")).unwrap();
+        assert_eq!(settings.display.theme, expected);
+        assert_eq!(
+            Settings::parse(&toml::to_string(&settings).unwrap()).unwrap(),
+            settings
+        );
+    }
+}
+
+#[test]
 fn connected_clients_keep_content_paths_but_ignore_local_race_choices() {
     let source = r#"
 [race]

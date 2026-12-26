@@ -2,6 +2,8 @@
 //! New races use local timing preferences; connected rooms retain their agreed rules.
 #![allow(clippy::needless_pass_by_value)]
 mod hdr;
+mod preference;
+pub(super) use preference::Preference;
 mod storage;
 mod timing;
 pub(crate) use timing::Timing;
@@ -42,6 +44,14 @@ impl Values {
             }
             Row::Hdr => self.display.hdr = !self.display.hdr,
             Row::Fps => self.display.show_fps = !self.display.show_fps,
+            Row::Theme => {
+                use nfm_config::ThemePreference::{Dark, Light, System};
+                self.display.theme = match (self.display.theme, next) {
+                    (System, true) | (Dark, false) => Light,
+                    (Light, true) | (System, false) => Dark,
+                    (Dark, true) | (Light, false) => System,
+                };
+            }
             Row::Msaa => {
                 use nfm_config::MsaaSamples::{Four, Off, Two};
                 self.display.msaa = match (self.display.msaa, next) {
@@ -71,16 +81,18 @@ pub(super) enum Row {
     Hdr,
     Msaa,
     Fps,
+    Theme,
     Music,
     Effects,
 }
 impl Row {
-    pub(super) const ALL: [Self; 7] = [
+    pub(super) const ALL: [Self; 8] = [
         Self::Fullscreen,
         Self::Resolution,
         Self::Hdr,
         Self::Msaa,
         Self::Fps,
+        Self::Theme,
         Self::Music,
         Self::Effects,
     ];
@@ -123,6 +135,7 @@ pub(super) fn install(app: &mut App) {
             PostUpdate,
             (
                 view::apply,
+                view::details,
                 view::style.run_if(resource_changed::<super::theme::Theme>),
             ),
         )

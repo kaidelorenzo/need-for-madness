@@ -8,6 +8,9 @@ pub(super) enum Theme {
     Light,
 }
 
+#[derive(Default, PartialEq, Eq, Resource)]
+pub(super) struct SystemTheme(pub(super) Theme);
+
 pub(super) struct Palette {
     pub panel: Color,
     pub text: Color,
@@ -54,7 +57,7 @@ impl Theme {
 }
 
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<Theme>();
+    app.init_resource::<Theme>().init_resource::<SystemTheme>();
     #[cfg(target_os = "linux")]
     portal::install(app);
     #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -62,12 +65,25 @@ pub(super) fn install(app: &mut App) {
         .add_systems(PreUpdate, window_theme);
 }
 
+pub(super) fn apply(
+    values: Res<super::settings::Values>,
+    system: Res<SystemTheme>,
+    mut theme: ResMut<Theme>,
+) {
+    use nfm_config::ThemePreference;
+    theme.set_if_neq(match values.display.theme {
+        ThemePreference::System => system.0,
+        ThemePreference::Light => Theme::Light,
+        ThemePreference::Dark => Theme::Dark,
+    });
+}
+
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 fn window_theme(
     windows: Query<(Entity, &Window), With<bevy::window::PrimaryWindow>>,
     mut events: MessageReader<bevy::window::WindowThemeChanged>,
     mut initialized: Local<bool>,
-    mut theme: ResMut<Theme>,
+    mut system: ResMut<SystemTheme>,
 ) {
     let Ok((entity, window)) = windows.single() else {
         return;
@@ -84,16 +100,16 @@ fn window_theme(
     };
     if let Some(value) = latest.or(initial) {
         *initialized = true;
-        theme.set_if_neq(match value {
+        system.set_if_neq(SystemTheme(match value {
             bevy::window::WindowTheme::Dark => Theme::Dark,
             bevy::window::WindowTheme::Light => Theme::Light,
-        });
+        }));
     }
 }
 
 #[cfg(target_os = "linux")]
 mod portal {
-    use super::Theme;
+    use super::{SystemTheme, Theme};
     use bevy::prelude::*;
     use futures::StreamExt;
     use zbus::{OwnedVariant, Variant};
@@ -131,10 +147,10 @@ mod portal {
         }
     }
 
-    fn poll(watch: Option<Res<Watch>>, mut theme: ResMut<Theme>) {
+    fn poll(watch: Option<Res<Watch>>, mut system: ResMut<SystemTheme>) {
         if let Some(watch) = watch {
             while let Ok(value) = watch.updates.try_recv() {
-                theme.set_if_neq(value);
+                system.set_if_neq(SystemTheme(value));
             }
         }
     }

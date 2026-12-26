@@ -105,6 +105,16 @@ pub enum MsaaSamples {
     Four,
 }
 
+/// Local menu color preference.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemePreference {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 /// Initial window size in logical pixels; scaling follows the operating system.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -117,6 +127,7 @@ pub struct Display {
     /// Use a floating-point scene target with a display tonemapping pass.
     pub hdr: bool,
     pub msaa: MsaaSamples,
+    pub theme: ThemePreference,
     pub show_fps: bool,
     pub camera_view: CameraView,
 }
@@ -129,6 +140,7 @@ impl Default for Display {
             render_divisor: 1,
             hdr: true,
             msaa: MsaaSamples::default(),
+            theme: ThemePreference::default(),
             show_fps: true,
             camera_view: CameraView::default(),
         }
