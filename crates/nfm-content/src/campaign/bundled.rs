@@ -1,6 +1,6 @@
 //! Embedded campaign definitions use the same TOML loader as user campaigns.
 use super::Campaign;
-use std::sync::LazyLock;
+use std::{path::Path, sync::LazyLock};
 const SOURCES: &[(&str, &str)] = &[
     (
         "nfm1/campaign.toml",
@@ -128,7 +128,7 @@ pub(super) static CAMPAIGNS: LazyLock<[Campaign; 2]> = LazyLock::new(|| {
         Campaign::read(&format!("{id}/campaign.toml"), |key| {
             SOURCES
                 .iter()
-                .find(|(k, _)| *k == key)
+                .find(|(k, _)| Path::new(k) == Path::new(key))
                 .map(|(_, text)| (*text).to_owned())
                 .ok_or_else(|| format!("missing campaign file {key}"))
         })
