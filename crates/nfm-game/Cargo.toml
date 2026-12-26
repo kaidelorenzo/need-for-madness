@@ -7,6 +7,7 @@ license.workspace = true
 
 [features]
 performance-replay = []
+lightweight-ground = []
 
 [dependencies]
 nfm-nearby.workspace = true

@@ -11,7 +11,7 @@ use bevy::{
 pub(crate) type StageMaterial = ExtendedMaterial<StandardMaterial, RoadDepth>;
 
 // The base material's depth-bias key already distinguishes the authored layers.
-// The extension needs no shader, GPU uniform or extra bind-group entries.
+// Early ground shares the standard material bindings even in the shader trial.
 #[derive(Asset, AsBindGroup, TypePath, Clone, Default, Debug)]
 #[bind_group_data(RoadKey)]
 pub(crate) struct RoadDepth {
@@ -36,12 +36,32 @@ impl MaterialExtension for RoadDepth {
     ) -> Result<(), SpecializedMeshPipelineError> {
         if key.bind_group_data.early {
             super::ground_relief::opaque_pipeline(descriptor);
+            #[cfg(feature = "lightweight-ground")]
+            if let Some(fragment) = &mut descriptor.fragment {
+                fragment.shader = GROUND_SHADER;
+            }
         }
         if let Some(depth) = descriptor.depth_stencil.as_mut() {
             polygon_offset(&mut depth.bias);
         }
         Ok(())
     }
+}
+
+#[cfg(feature = "lightweight-ground")]
+const GROUND_SHADER: Handle<Shader> =
+    bevy::asset::uuid_handle!("f731f8a0-fa94-4527-8ef7-fc54cc840ba2");
+
+#[cfg(feature = "lightweight-ground")]
+pub(super) fn install(app: &mut App) {
+    let shader = Shader::from_wesl(
+        include_str!("ground.wesl"),
+        "embedded://nfm_game/presentation/ground.wesl",
+    );
+    app.world_mut()
+        .resource_mut::<Assets<Shader>>()
+        .insert(GROUND_SHADER.id(), shader)
+        .expect("fixed ground shader asset ID");
 }
 
 pub(super) fn layer_depth_bias(layer: u16) -> f32 {
