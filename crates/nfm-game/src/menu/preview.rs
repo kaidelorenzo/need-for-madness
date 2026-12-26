@@ -255,10 +255,12 @@ pub(super) fn request(
     {
         retained.discard(&mut commands);
     }
+    let car = server.load(library.car_path(selection.car));
+    debug!(stage = ?stage.path(), car = ?car.path(), "Track preview requested");
     commands.insert_resource(Pending {
         selection: *selection,
         stage,
-        car: server.load(library.car_path(selection.car)),
+        car,
     });
     *status = PreviewStatus::Loading;
 }
@@ -454,6 +456,7 @@ fn start_build(
     let Some((stage, car)) = assets else {
         return;
     };
+    debug!(stage = ?pending.stage.path(), "Track preview assets loaded, preparing geometry");
     let selection = pending.selection;
     let track = stage.track.clone();
     let revision = stage.revision.clone();
@@ -466,6 +469,7 @@ fn start_build(
 }
 
 fn finish_install(commands: &mut Commands, status: &mut PreviewStatus, wait: bool, root: Entity) {
+    debug!(wait_for_renderer = wait, "Track preview scene installed");
     if wait {
         commands.insert_resource(presentation::PreviewGraphics(
             presentation::PendingPresentation::default(),
@@ -496,6 +500,7 @@ pub(super) fn finish_graphics(
         commands.entity(scene.root).despawn();
         commands.remove_resource::<Scene>();
     } else if graphics.0.ready() {
+        debug!("Track preview graphics ready");
         *status = PreviewStatus::Ready;
     } else {
         return;

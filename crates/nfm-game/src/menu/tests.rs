@@ -134,13 +134,13 @@ fn finished_track_waits_for_the_first_loading_frame_before_installing() {
     assert!(!ready(app.world()));
     assert_eq!(app.world().resource::<preview::Scene>().root, original);
     action(&mut app, Action::Confirm);
-    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
-    action(&mut app, Action::Confirm);
-    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
+    assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
 
     first.submit_for_test();
     wait(&mut app, ready);
     assert_ne!(app.world().resource::<preview::Scene>().root, original);
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
 }
 
 #[test]
