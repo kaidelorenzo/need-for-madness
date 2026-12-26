@@ -470,6 +470,12 @@ fn a_crashed_peer_does_not_stop_the_remaining_rollback_simulations() {
     // Dropping the original host's UDP session must not rebuild the race or
     // renumber cars. GGRS reconciles the final disconnected-input boundary.
     drop(peers.remove(0));
+    // Close the advertised port too. Until the room agrees on the departure,
+    // the next hello can trigger a Windows UDP reset on either survivor.
+    mesh.endpoints[0] = socket();
+    mesh.queued.retain(|&(from, to, _)| from != 0 && to != 0);
+    now += Duration::from_millis(100);
+    pump(&mut mesh, &mut peers, now);
     for peer in &mut peers {
         peer.disconnect(0).unwrap();
     }

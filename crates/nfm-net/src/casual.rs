@@ -146,6 +146,16 @@ impl Peer {
             let (length, address) = match self.socket.recv_from(&mut buffer) {
                 Ok(packet) => packet,
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                // Winsock reports a previous UDP send to a closed port on
+                // receive. The shared socket still serves the other peers.
+                // Let room membership and GGRS decide who disconnected.
+                #[cfg(windows)]
+                Err(error)
+                    if matches!(self.config.bind, Route::Ip(_))
+                        && error.kind() == io::ErrorKind::ConnectionReset =>
+                {
+                    continue;
+                }
                 Err(error) => return Err(error.into()),
             };
             let Some(slot) = self
@@ -186,7 +196,8 @@ impl Peer {
                 ready: self.agreed(),
             };
             for slot in 0..self.config.peers.len() {
-                if slot != usize::from(self.player()) {
+                let player = u8::try_from(slot).expect("validated roster");
+                if player != self.player() && !self.disconnected.contains(&player) {
                     self.send(slot, &hello)?;
                 }
             }
