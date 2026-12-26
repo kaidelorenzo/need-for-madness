@@ -605,15 +605,15 @@ sample count's attachments at startup, up to the measured 2880×1920 pixel
 budget. At that resolution, starting at 2× uses about 256 MiB more graphics
 memory. Changing HDR, leaving the 2×/4× pair, or resizing releases the
 reservation for that session.
-The first presentation waits for the initial preview meshes to upload.
+On Linux, the first presentation waits for the initial preview meshes to upload.
 The Settings page controls fullscreen on the current monitor and saves the
 preference in `menu.toml`.
 On Wayland, fullscreen is borderless and the compositor chooses the output,
 resolution and refresh rate. On other supported platforms, the game requests
 exclusive fullscreen at the monitor's native resolution and highest advertised
 refresh rate. Initial fullscreen requests the primary monitor. With fullscreen
-enabled on Windows, the game opens a window and enters exclusive fullscreen
-after submitting the first frame.
+enabled on Windows, the game opens at full-screen size and enters exclusive
+fullscreen after submitting the first frame.
 Display preferences go in `menu.toml`, not in a race launch config:
 
 ```toml

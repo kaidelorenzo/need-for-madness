@@ -44,10 +44,11 @@ pub(super) fn render_plugin() -> RenderPlugin {
 }
 
 pub(super) fn initial_window_mode(fullscreen: bool) -> WindowMode {
-    window_mode(
-        fullscreen && !cfg!(target_os = "windows"),
-        MonitorSelection::Primary,
-    )
+    if cfg!(target_os = "windows") && fullscreen {
+        WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
+    } else {
+        window_mode(fullscreen, MonitorSelection::Primary)
+    }
 }
 
 fn window_mode(fullscreen: bool, monitor: MonitorSelection) -> WindowMode {
@@ -306,11 +307,11 @@ fn apply_fullscreen(
         return;
     }
     for mut window in &mut windows {
-        let fullscreen = !matches!(window.mode, WindowMode::Windowed);
-        if fullscreen == preferences.display.fullscreen {
+        let desired = window_mode(preferences.display.fullscreen, MonitorSelection::Current);
+        if std::mem::discriminant(&window.mode) == std::mem::discriminant(&desired) {
             continue;
         }
-        window.mode = window_mode(preferences.display.fullscreen, MonitorSelection::Current);
+        window.mode = desired;
         debug!(
             mode = ?window.mode,
             physical_size = ?window.physical_size(),
@@ -422,16 +423,28 @@ mod tests {
             .init_resource::<crate::menu::settings::Store>();
         install_fullscreen(&mut app);
         let monitor = app.world_mut().spawn(monitor_with_modes(vec![mode])).id();
+        let initial = if cfg!(target_os = "windows") {
+            initial_window_mode(true)
+        } else {
+            WindowMode::Windowed
+        };
         let window = app
             .world_mut()
-            .spawn((Window::default(), PrimaryWindow, OnMonitor(monitor)))
+            .spawn((
+                Window {
+                    mode: initial,
+                    ..default()
+                },
+                PrimaryWindow,
+                OnMonitor(monitor),
+            ))
             .id();
         let first = FirstWindowPresent::default();
         app.insert_resource(first.clone());
         app.update();
         assert_eq!(
             app.world().get::<Window>(window).unwrap().mode,
-            WindowMode::Windowed,
+            initial,
             "fullscreen must wait for the initial present when the gate is installed"
         );
         first.0.store(true, Ordering::Relaxed);

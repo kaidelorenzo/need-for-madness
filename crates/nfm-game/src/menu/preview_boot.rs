@@ -56,6 +56,12 @@ pub(super) fn install(app: &mut App) {
     if windows.iter(app.world()).next().is_none() {
         return;
     }
+    if cfg!(target_os = "windows") && app.get_sub_app(RenderApp).is_some() {
+        // Publishing the preview must be independent of the loading panel's
+        // render target during the initial fullscreen transition.
+        app.insert_resource(ClearColor(super::ui::PREVIEW_BACKGROUND));
+        return;
+    }
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         render
             .add_systems(ExtractSchedule, extract_panel)
