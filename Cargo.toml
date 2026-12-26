@@ -3,6 +3,12 @@ members = ["crates/nfm-sim", "crates/nfm-net", "crates/nfm-game", "crates/nfm-to
 default-members = ["crates/nfm-sim", "crates/nfm-net"]
 resolver = "3"
 
+[patch.crates-io]
+# Remove both pins once Bevy resolves a release with gfx-rs/wgpu#10985.
+# Bevy imports wgpu-types directly, so it must share wgpu's source.
+wgpu = { git = "https://github.com/gfx-rs/wgpu", rev = "b658cd09d1bbf66c65bd7cdcbd74647982ed9930" }
+wgpu-types = { git = "https://github.com/gfx-rs/wgpu", rev = "b658cd09d1bbf66c65bd7cdcbd74647982ed9930" }
+
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
