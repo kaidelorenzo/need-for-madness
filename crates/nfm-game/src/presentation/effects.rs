@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use nfm_sim::race::{CarSnapshot, Track};
 pub(super) use particles::{EffectAssets, RaceParticle, animate, prepare};
 use particles::{Emitter, Kind};
+pub(super) use particles::{puff_mesh, translucent};
 
 #[derive(Resource, Default)]
 pub(super) struct EffectObserver {

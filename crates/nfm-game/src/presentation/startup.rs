@@ -1,5 +1,6 @@
 //! Local connection and loading feedback before a race exists.
 pub(super) mod glyphs;
+mod warmup;
 
 use super::{AuxiliaryHud, GridHandoff, PreviewGround};
 use crate::{
@@ -30,7 +31,7 @@ use bevy::{
     ui_widgets::{Activate, Button},
 };
 use std::{
-    sync::{Arc, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -48,7 +49,35 @@ pub(crate) struct PreviewGraphics(pub PendingPresentation, pub Entity);
 pub(crate) struct PendingPresentation {
     result: Arc<OnceLock<Result<(), String>>>,
     since: Instant,
-    render_started: Arc<OnceLock<Instant>>,
+    progress: Arc<Mutex<PipelineProgress>>,
+}
+
+#[derive(Default)]
+struct PipelineProgress {
+    completed: usize,
+    waiting: usize,
+    last_progress: Option<Instant>,
+}
+
+impl PipelineProgress {
+    // A cold DX12 shader queue can take more than 30 seconds. Only extend
+    // the deadline when more pipelines finish, never just for another frame.
+    fn observe(&mut self, completed: usize, waiting: usize, now: Instant) -> bool {
+        self.waiting = waiting;
+        if self.last_progress.is_none() || completed > self.completed {
+            self.completed = completed;
+            self.last_progress = Some(now);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn stalled(&self, fallback: Option<Instant>, now: Instant) -> bool {
+        self.last_progress
+            .or(fallback)
+            .is_some_and(|last| now.saturating_duration_since(last) >= Duration::from_secs(30))
+    }
 }
 
 impl Default for PendingPresentation {
@@ -56,12 +85,21 @@ impl Default for PendingPresentation {
         Self {
             result: Arc::default(),
             since: Instant::now(),
-            render_started: Arc::default(),
+            progress: Arc::default(),
         }
     }
 }
 
 impl PendingPresentation {
+    pub(crate) fn loading_text(&self, fallback: &str) -> String {
+        let waiting = self.progress.lock().unwrap().waiting;
+        if waiting == 0 || self.result.get().is_some() {
+            fallback.to_owned()
+        } else {
+            format!("Preparing graphics... {waiting} pending")
+        }
+    }
+
     pub(crate) fn ready(&self) -> bool {
         self.result.get().is_some_and(Result::is_ok)
     }
@@ -69,7 +107,12 @@ impl PendingPresentation {
     pub(crate) fn error(&self) -> Option<String> {
         match self.result.get() {
             Some(result) => result.as_ref().err().cloned(),
-            None if self.since.elapsed() >= Duration::from_secs(30) => {
+            None if self
+                .progress
+                .lock()
+                .unwrap()
+                .stalled(Some(self.since), Instant::now()) =>
+            {
                 Some("Timed out preparing race graphics".into())
             }
             None => None,
@@ -88,9 +131,10 @@ impl PreviewGraphics {
             Some(result) => result.as_ref().err().cloned(),
             None if self
                 .0
-                .render_started
-                .get()
-                .is_some_and(|start| start.elapsed() >= Duration::from_secs(30)) =>
+                .progress
+                .lock()
+                .unwrap()
+                .stalled(None, Instant::now()) =>
             {
                 Some("Timed out preparing track preview graphics".into())
             }
@@ -194,20 +238,30 @@ fn finish_preparation(
     covered_draw: Option<Res<CoveredPreviewDraw>>,
     mut commands: Commands,
 ) {
-    if preparation.preview {
-        let has_output = views
-            .iter()
-            .any(|(_, target)| target.out_texture().is_some());
-        preparation.pending.render_started.get_or_init(|| {
-            debug!(has_output, "Track preview reached the renderer");
-            Instant::now()
-        });
-        if !has_output {
-            return;
-        }
+    if preparation.pending.result.get().is_some() {
+        return;
     }
-    if preparation.pending.result.get().is_some()
-        || cache.waiting_pipelines().next().is_some()
+    let waiting = cache.waiting_pipelines().count();
+    let completed = cache.pipelines().count().saturating_sub(waiting);
+    if preparation
+        .pending
+        .progress
+        .lock()
+        .unwrap()
+        .observe(completed, waiting, Instant::now())
+    {
+        debug!(
+            waiting,
+            completed,
+            preview = preparation.preview,
+            "Graphics preparation progress"
+        );
+    }
+    if waiting != 0
+        || (preparation.preview
+            && !views
+                .iter()
+                .any(|(_, target)| target.out_texture().is_some()))
         || (preparation.preview && covered_draw.as_ref().is_some_and(|draw| draw.skip_scene))
     {
         return;
@@ -296,6 +350,7 @@ struct Status;
 
 pub(super) fn install(app: &mut App) {
     glyphs::install(app);
+    warmup::install(app);
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         render
             .init_resource::<CoveredPreviewDraw>()
@@ -430,8 +485,10 @@ fn update(
                     .filter(|text| !text.is_empty()))
                 .unwrap_or("Startup failed")
         ),
-        RacePhase::Loading if preparing_graphics => "Preparing race graphics...".into(),
-        RacePhase::Loading => "Loading track and cars...".into(),
+        RacePhase::Loading => presentation.as_ref().map_or_else(
+            || "Loading track and cars...".into(),
+            |pending| pending.loading_text("Preparing race graphics..."),
+        ),
         RacePhase::ReceivingSettings => status.as_ref().filter(|s| !s.0.is_empty()).map_or_else(
             || "Receiving race settings and content...".into(),
             |s| s.0.clone(),
@@ -453,5 +510,48 @@ fn update(
             "{message}{address}\n\n{}: back to menu",
             prompts.back()
         )));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loading_hint_tracks_new_work_and_clears_when_ready() {
+        let pending = PendingPresentation::default();
+        let label = || pending.loading_text("Loading...");
+        assert_eq!(label(), "Loading...");
+        pending
+            .progress
+            .lock()
+            .unwrap()
+            .observe(2, 4, Instant::now());
+        assert_eq!(label(), "Preparing graphics... 4 pending");
+        pending
+            .progress
+            .lock()
+            .unwrap()
+            .observe(2, 6, Instant::now());
+        assert_eq!(label(), "Preparing graphics... 6 pending");
+        pending.complete_for_test(Ok(()));
+        assert_eq!(label(), "Loading...");
+    }
+
+    #[test]
+    fn slow_shader_compilation_only_times_out_when_progress_stops() {
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let mut progress = PipelineProgress::default();
+        // Hidden previews wait for the renderer. Race loading already has a deadline.
+        assert!(!progress.stalled(None, at(30)));
+        assert!(progress.stalled(Some(start), at(30)));
+        assert!(progress.observe(0, 2, at(0)));
+        assert!(progress.observe(1, 1, at(25)));
+        assert!(!progress.observe(1, 3, at(36)));
+        assert!(!progress.observe(0, 3, at(45)));
+        assert!(!progress.stalled(None, at(54)));
+        assert!(progress.stalled(None, at(55)));
+        assert!(progress.stalled(Some(start), at(55)));
     }
 }

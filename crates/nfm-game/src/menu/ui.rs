@@ -185,6 +185,7 @@ pub(super) fn update(
         Res<Selection>,
         Res<PreviewStatus>,
         Option<Res<super::offline::Preparing>>,
+        Option<Res<crate::presentation::PreviewGraphics>>,
     ),
     mut texts: Query<(&Label, &mut Text, &mut TextFont)>,
     network: Res<super::network::NetworkMenu>,
@@ -193,7 +194,14 @@ pub(super) fn update(
     paint: Res<super::paint::Editor>,
     discovery: Res<super::discovery::Discovery>,
 ) {
-    let (page, selection, status, preparing) = menu;
+    let (page, selection, status, preparing, graphics) = menu;
+    let loading_hint = || {
+        const LOADING: &str = "Loading track preview...";
+        graphics.as_ref().map_or_else(
+            || LOADING.to_owned(),
+            |preview| preview.0.loading_text(LOADING),
+        )
+    };
     let Information {
         campaigns,
         library,
@@ -213,7 +221,7 @@ pub(super) fn update(
             && matches!(*status, PreviewStatus::Loading)
             && matches!(label, Label::Hint)
         {
-            value.set_if_neq(Text::new("Loading track preview..."));
+            value.set_if_neq(Text::new(loading_hint()));
             continue;
         }
         if network.operation_busy() && matches!(label, Label::Hint) {
@@ -307,9 +315,7 @@ pub(super) fn update(
                 };
                 format!("{error} - choose another selection to retry")
             }
-            Label::Hint if matches!(*status, PreviewStatus::Loading) => {
-                "Loading track preview...".into()
-            }
+            Label::Hint if matches!(*status, PreviewStatus::Loading) => loading_hint(),
             Label::Hint => navigation_hint(*page, *prompts),
         };
         if **value != content {

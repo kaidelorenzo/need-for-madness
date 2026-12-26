@@ -80,6 +80,16 @@ pub(crate) struct RaceParticle {
     aspect: f32,
     angle: f32,
 }
+pub(in crate::presentation) fn translucent(color: Color) -> StandardMaterial {
+    StandardMaterial {
+        base_color: color,
+        alpha_mode: AlphaMode::Blend,
+        cull_mode: None,
+        unlit: true,
+        ..default()
+    }
+}
+
 pub(crate) fn prepare(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -89,13 +99,6 @@ pub(crate) fn prepare(
     let emissive = |color: LinearRgba| StandardMaterial {
         base_color: Color::linear_rgb(color.red, color.green, color.blue),
         emissive: color,
-        unlit: true,
-        ..default()
-    };
-    let translucent = |color: Color| StandardMaterial {
-        base_color: color,
-        alpha_mode: AlphaMode::Blend,
-        cull_mode: None,
         unlit: true,
         ..default()
     };
@@ -141,7 +144,7 @@ pub(crate) fn prepare(
 
 /// A feathered, slightly irregular disc. Vertex alpha gives each puff a soft
 /// edge on both HDR and LDR targets, and all billboard effects share the mesh.
-fn puff_mesh() -> Mesh {
+pub(in crate::presentation) fn puff_mesh() -> Mesh {
     const SIDES: u32 = 12;
     let mut positions = vec![[0.0; 3]];
     let mut colors = vec![[1.0; 4]];
