@@ -119,7 +119,13 @@ pub(super) fn install(app: &mut App) {
             )
                 .chain(),
         )
-        .add_systems(PostUpdate, view::apply)
+        .add_systems(
+            PostUpdate,
+            (
+                view::apply,
+                view::style.run_if(resource_changed::<super::theme::Theme>),
+            ),
+        )
         .add_systems(
             Last,
             storage::flush_on_exit.in_set(bevy::app::OnAppExitSystems),

@@ -4207,6 +4207,7 @@ dependencies = [
  "toml",
  "xmrs",
  "xmrsplayer",
+ "zbus",
 ]
 
 [[package]]

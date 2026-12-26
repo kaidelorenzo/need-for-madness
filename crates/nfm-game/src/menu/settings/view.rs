@@ -2,6 +2,7 @@ use super::{
     Panel, Store, Values,
     hdr::{Request, Transition},
 };
+use crate::menu::theme::Theme;
 use bevy::{camera::Hdr, prelude::*, window::PrimaryWindow};
 #[derive(Component)]
 pub(super) struct Root;
@@ -11,14 +12,34 @@ pub(super) struct Status;
 pub(super) struct Applying;
 #[derive(Component)]
 pub(super) struct Spinner;
+#[derive(Component)]
+pub(super) struct SettingsText;
 fn text(value: &str, size: f32) -> impl Bundle {
     (
+        SettingsText,
         Text::new(value),
         TextFont {
             font_size: bevy::text::FontSize::Px(size),
             ..default()
         },
     )
+}
+
+type SettingsBackgrounds = Or<(With<Root>, With<Applying>, With<Spinner>)>;
+
+pub(super) fn style(
+    theme: Res<Theme>,
+    mut backgrounds: Query<(&mut BackgroundColor, Has<Spinner>), SettingsBackgrounds>,
+    mut text: Query<&mut TextColor, With<SettingsText>>,
+) {
+    let colors = theme.palette();
+    for (mut color, spinner) in &mut backgrounds {
+        let value = if spinner { colors.accent } else { colors.panel };
+        color.set_if_neq(BackgroundColor(value));
+    }
+    for mut color in &mut text {
+        color.set_if_neq(TextColor(colors.text));
+    }
 }
 
 pub(super) fn spawn(mut commands: Commands) {

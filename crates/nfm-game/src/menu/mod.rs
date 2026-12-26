@@ -16,6 +16,7 @@ mod network;
 mod opponents;
 mod paint;
 mod text_entry;
+mod theme;
 pub(crate) use network::{PreparedLobby, Session as LobbySession};
 #[cfg(feature = "performance-replay")]
 pub(crate) mod performance_replay;
@@ -76,6 +77,7 @@ impl Plugin for MenuPlugin {
             app.insert_state(RacePhase::Menu);
             preview_boot::install(app);
         }
+        theme::install(app);
         settings::install(app);
         navigation::install(app);
         nearby::install(app);

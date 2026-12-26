@@ -632,6 +632,8 @@ final choices on Back. Keeping HDR and MSAA at their original values closes
 Settings without rebuilding the scene targets. On Linux, a loading cover
 keeps drawing while the game prepares replacement targets on a worker.
 The menu or race returns once the new view has rendered behind the cover.
+Settings and opaque menu buttons follow the desktop color scheme. Dark is the
+fallback when the desktop does not report a preference.
 For an initial 2× or 4× HDR view on Linux, the renderer reserves the other
 sample count's attachments at startup, up to the measured 2880×1920 pixel
 budget. At that resolution, starting at 2× uses about 256 MiB more graphics

@@ -35,6 +35,9 @@ euclid = "=0.22.14"
 [target.'cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))'.dependencies]
 bevy = { version = "=0.20.0", default-features = false, features = ["statically-linked-dxc"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "=6.2.1", default-features = false, features = ["tokio", "proxy"] }
+
 [dev-dependencies]
 ggrs.workspace = true
 read-fonts = "=0.41.0"

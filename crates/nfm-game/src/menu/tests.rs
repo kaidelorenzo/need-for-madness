@@ -2824,6 +2824,49 @@ fn settings_key(app: &mut App, key_code: KeyCode) {
     }
 }
 #[test]
+fn theme_changes_restyle_existing_menu_controls_and_settings_text() {
+    use super::theme::Theme;
+    let mut app = home_app();
+    let settings_button = button(&mut app, navigation::Intent::Settings);
+    let dark_button = app
+        .world()
+        .get::<BackgroundColor>(settings_button)
+        .unwrap()
+        .0;
+    app.insert_resource(Theme::Light);
+    app.update();
+    assert_eq!(
+        button(&mut app, navigation::Intent::Settings),
+        settings_button
+    );
+    assert_ne!(
+        app.world()
+            .get::<BackgroundColor>(settings_button)
+            .unwrap()
+            .0,
+        dark_button
+    );
+
+    activate(&mut app, navigation::Intent::Settings);
+    let title = app
+        .world_mut()
+        .query::<(Entity, &Text)>()
+        .iter(app.world())
+        .find_map(|(entity, text)| (text.0 == "SETTINGS").then_some(entity))
+        .unwrap();
+    assert_eq!(
+        app.world().get::<TextColor>(title).unwrap().0,
+        Theme::Light.palette().text
+    );
+    app.insert_resource(Theme::Dark);
+    app.update();
+    assert_eq!(
+        app.world().get::<TextColor>(title).unwrap().0,
+        Theme::Dark.palette().text
+    );
+}
+
+#[test]
 fn fullscreen_settings_keep_button_window_and_save_in_sync() {
     use bevy::window::{PrimaryWindow, WindowMode};
     let mut app = home_app();
