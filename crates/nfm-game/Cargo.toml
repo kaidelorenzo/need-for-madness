@@ -32,6 +32,9 @@ earcutr = "=0.5.0"
 plane-split = "=0.18.0"
 euclid = "=0.22.14"
 
+[target.'cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))'.dependencies]
+bevy = { version = "=0.20.0", default-features = false, features = ["statically-linked-dxc"] }
+
 [dev-dependencies]
 ggrs.workspace = true
 read-fonts = "=0.41.0"

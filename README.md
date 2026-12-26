@@ -540,6 +540,10 @@ $env:WGPU_BACKEND = "dx12"
 cargo run --release --locked -p nfm-game
 ```
 
+The x64 MSVC build links the DXC shader compiler into the executable. Cargo
+downloads its prebuilt library during the build. Set `WGPU_DX12_COMPILER=fxc`
+to compare shader compilation with the system compiler.
+
 On Debian/Ubuntu, building needs `libasound2-dev libwayland-dev libxkbcommon-dev libudev-dev`
 and a suitable graphics driver. Windows/macOS use their native platform libraries.
 The test suite and application can be built locally on each target. Automated CI
