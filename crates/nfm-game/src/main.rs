@@ -51,13 +51,14 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     } = settings;
     let soundtrack = audio::MusicPlugin::new(music);
     let sources = content::ContentSourcesPlugin::for_launch(&launch, assets.clone())?;
+    let plugins = DefaultPlugins.set(display::render_plugin());
     let mut app = App::new();
     app.add_plugins((
         sources,
         audio::MusicSourcesPlugin,
         audio::EffectsSourcesPlugin,
     ))
-    .add_plugins(DefaultPlugins.set(WindowPlugin {
+    .add_plugins(plugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: "Need for Madness".into(),
             resolution: (display.width, display.height).into(),

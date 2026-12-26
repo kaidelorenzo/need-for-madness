@@ -217,7 +217,7 @@ Artwork follows Xbox Series, DualSense, and Switch conventions. Physical keyboar
 labels use the library's US-layout fallback names; automatic keyboard-layout
 translation and user rebinding are not implemented.
 
-A graphical session and Vulkan-capable driver are required for the game.
+The game requires a graphical session and a driver for the platform's graphics backend.
 The race HUD shows power, damage, and full-power duration bars, navigation,
 position and lap. The top-center navigation arrow is filled and perspective
 projected, with a receding head for targets ahead and a near-facing head for
@@ -529,6 +529,16 @@ provides native windowing, input, fullscreen, and display scaling; rendering use
 wgpu's native backends (Direct3D 12, Vulkan, and Metal). Linux windowing uses
 native Wayland; an X11-only session is not supported. Web/mobile targets are not
 currently configured.
+
+Windows defaults to Direct3D 12. For graphics troubleshooting, set
+`WGPU_BACKEND` in the shell before starting the game. For example, this
+PowerShell command selects Direct3D 12 explicitly, including on older builds
+that may select Vulkan and exit with `STATUS_ACCESS_VIOLATION` at startup.
+
+```powershell
+$env:WGPU_BACKEND = "dx12"
+cargo run --release --locked -p nfm-game
+```
 
 On Debian/Ubuntu, building needs `libasound2-dev libwayland-dev libxkbcommon-dev libudev-dev`
 and a suitable graphics driver. Windows/macOS use their native platform libraries.

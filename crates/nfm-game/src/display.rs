@@ -7,6 +7,10 @@ use crate::presentation::{AuxiliaryHud, CountdownHud, RaceCamera, RaceHud};
 use bevy::{
     camera::visibility::RenderLayers,
     prelude::*,
+    render::{
+        RenderPlugin,
+        settings::{Backends, WgpuSettings},
+    },
     window::{
         Monitor, MonitorSelection, OnMonitor, PrimaryWindow, VideoMode, VideoModeSelection,
         WindowBackendScaleFactorChanged, WindowMode, WindowResized, WindowScaleFactorChanged,
@@ -18,6 +22,19 @@ use std::time::Duration;
 const MIN_WIDTH: f32 = 960.0;
 const MIN_HEIGHT: f32 = 540.0;
 pub(crate) const STATUS_HUD_CLEARANCE: f32 = 96.0;
+
+pub(super) fn render_plugin() -> RenderPlugin {
+    let mut settings = WgpuSettings::default();
+    if cfg!(target_os = "windows") {
+        // Selecting a single backend avoids initializing Vulkan on Windows
+        // drivers that can abort the process during renderer startup.
+        settings.backends = Some(Backends::DX12.with_env());
+    }
+    RenderPlugin {
+        render_creation: settings.into(),
+        ..default()
+    }
+}
 
 pub(super) fn window_mode(fullscreen: bool, monitor: MonitorSelection) -> WindowMode {
     if fullscreen {
