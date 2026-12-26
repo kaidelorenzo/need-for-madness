@@ -175,18 +175,21 @@ pub(super) fn update_tips(
     }
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct MenuState<'w> {
+    page: Res<'w, Page>,
+    selection: Res<'w, Selection>,
+    status: Res<'w, PreviewStatus>,
+    preparing: Option<Res<'w, super::offline::Preparing>>,
+    graphics: Option<Res<'w, crate::presentation::PreviewGraphics>>,
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "Keep the menu label presentation in one place"
 )]
 pub(super) fn update(
-    menu: (
-        Res<Page>,
-        Res<Selection>,
-        Res<PreviewStatus>,
-        Option<Res<super::offline::Preparing>>,
-        Option<Res<crate::presentation::PreviewGraphics>>,
-    ),
+    menu: MenuState,
     mut texts: Query<(&Label, &mut Text, &mut TextFont)>,
     network: Res<super::network::NetworkMenu>,
     information: Information,
@@ -194,7 +197,13 @@ pub(super) fn update(
     paint: Res<super::paint::Editor>,
     discovery: Res<super::discovery::Discovery>,
 ) {
-    let (page, selection, status, preparing, graphics) = menu;
+    let MenuState {
+        page,
+        selection,
+        status,
+        preparing,
+        graphics,
+    } = menu;
     let loading_hint = || {
         const LOADING: &str = "Loading track preview...";
         graphics.as_ref().map_or_else(

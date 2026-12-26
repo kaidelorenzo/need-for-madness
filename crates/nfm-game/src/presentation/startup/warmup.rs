@@ -30,7 +30,7 @@ fn install_preview(app: &mut App) {
     app.add_systems(
         PostUpdate,
         (
-            prepare.run_if(resource_exists_and_changed::<PreviewGraphics>),
+            (prepare_casters, prepare_puff).run_if(resource_exists_and_changed::<PreviewGraphics>),
             clear.run_if(resource_removed::<PreviewGraphics>),
         )
             .before(VisibilitySystems::CheckVisibility),
@@ -57,22 +57,18 @@ fn clear(
     }
 }
 
-fn prepare(
+type CulledShadowCaster = (
+    With<Mesh3d>,
+    Without<NotShadowCaster>,
+    Without<NoFrustumCulling>,
+);
+
+fn prepare_casters(
     mut commands: Commands,
     preview: Res<PreviewGraphics>,
     cars: Query<(Entity, &ChildOf), With<CarVisual>>,
     children: Query<&Children>,
-    casters: Query<
-        (),
-        (
-            With<Mesh3d>,
-            Without<NotShadowCaster>,
-            Without<NoFrustumCulling>,
-        ),
-    >,
-    puffs: Query<Entity, With<WarmPuff>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    casters: Query<(), CulledShadowCaster>,
 ) {
     // The wide menu camera puts the car outside the sun's short shadow cascade.
     // Include its actual meshes so Bevy specializes the same depth passes as on the grid.
@@ -88,6 +84,15 @@ fn prepare(
             }
         }
     }
+}
+
+fn prepare_puff(
+    mut commands: Commands,
+    preview: Res<PreviewGraphics>,
+    puffs: Query<Entity, With<WarmPuff>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
     if puffs.is_empty() {
         commands.spawn((
             WarmPuff,
@@ -128,6 +133,7 @@ fn arrow(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::presentation::startup::PendingPresentation;
     use nfm_sim::race::PlayerId;
 
     #[test]
@@ -148,7 +154,7 @@ mod tests {
             .id();
         let track = world.spawn((Mesh3d::default(), ChildOf(stage))).id();
         let mut puffs = world.query_filtered::<Entity, With<WarmPuff>>();
-        world.insert_resource(PreviewGraphics(Default::default(), stage));
+        world.insert_resource(PreviewGraphics(PendingPresentation::default(), stage));
         app.update();
         app.update();
         let world = app.world();

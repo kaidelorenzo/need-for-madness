@@ -138,8 +138,13 @@ impl Peer {
         self.poll_at(Instant::now())
     }
 
+    /// Like [`Self::poll`], with an explicit clock for network-condition tests.
+    ///
     /// # Errors
-    /// Same as `poll`, with an explicit clock for network-condition tests.
+    /// Returns the same errors as [`Self::poll`].
+    ///
+    /// # Panics
+    /// Panics if a slot in the validated roster no longer fits in a player ID (`u8`).
     pub fn poll_at(&mut self, now: Instant) -> Result<()> {
         let mut buffer = [0; MAX_PACKET + 1];
         for _ in 0..RECEIVE_BUDGET {

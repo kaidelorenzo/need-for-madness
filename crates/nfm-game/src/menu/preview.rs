@@ -433,10 +433,10 @@ fn start_build(
     status: &mut PreviewStatus,
 ) {
     for id in [pending.stage.id().untyped(), pending.car.id().untyped()] {
-        let Some(states) = server.get_load_states(id) else {
+        let Some(load_states) = server.get_load_states(id) else {
             return;
         };
-        let error = match states {
+        let error = match load_states {
             (LoadState::Failed(error), _, _)
             | (_, DependencyLoadState::Failed(error), _)
             | (_, _, RecursiveDependencyLoadState::Failed(error)) => error,
