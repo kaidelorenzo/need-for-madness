@@ -891,9 +891,9 @@ The host shares confirmed presentation state; spectators never join the input me
 Each room has its own roster, settings, readiness, content agreement and authority; multiple rooms
 can race independently. The room creator chooses the stage, bots, laps and
 capacity, then starts when everyone is ready. Lobbies allow two to seven human
-slots, with a separate spectator limit. The bot setting is a maximum.
-Bots fill up to seven racers as people join or leave. Spectators don't count,
-and rooms with seven human racers run without bots.
+slots, with a separate spectator limit. The bot setting defaults to **Fill remaining**,
+which keeps seven racers as people join or leave. The host can set a bot limit,
+including zero. Spectators do not count toward the race roster.
 Dedicated rooms use the server’s
 configured `[race].tick_hz`; room owners cannot change it. Server rooms can also start
 with one human and bots. Other players choose their car, paint and nickname.

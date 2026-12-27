@@ -40,20 +40,19 @@ fn bots_fill_only_vacant_racing_slots_up_to_the_requested_count() {
     let host = Lobby::host(
         "127.0.0.1:0".parse().unwrap(),
         Kind::Casual,
-        Settings {
-            bots: 6,
-            ..Settings::default()
-        },
+        Settings::default(),
         PlayerSelection::default(),
     )
     .unwrap();
     let mut view = host.view().unwrap().clone();
+    assert!(view.settings.fills_bots());
     view.spectators.push(999);
     for (humans, bots) in [(1, 6), (2, 5), (6, 1), (7, 0), (3, 4)] {
         view.members.resize(humans, view.members[0].clone());
         assert_eq!(view.bot_count(), bots);
     }
     view.settings.bots = 2;
+    assert!(!view.settings.fills_bots());
     assert_eq!(view.bot_count(), 2);
     view.settings.bots = 0;
     assert_eq!(view.bot_count(), 0);

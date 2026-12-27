@@ -34,6 +34,13 @@ pub struct Config {
     pub server: Server,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ConfigKind {
+    General,
+    Client,
+    Server,
+}
+
 // Launch files own car/paint choices; nickname belongs to local Settings.
 fn launch_player<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
@@ -101,24 +108,32 @@ impl Config {
     /// # Errors
     /// Reports unreadable files, malformed TOML, and invalid settings.
     pub fn load(path: &Path) -> Result<Self, Error> {
-        Self::load_for(path, false)
+        Self::load_for(path, ConfigKind::General)
     }
     /// Load local presentation settings. Connected clients receive race selections from the host.
     /// # Errors
     /// Reports unreadable files, malformed TOML or invalid local preferences.
     pub fn load_client(path: &Path) -> Result<Self, Error> {
-        Self::load_for(path, true)
+        Self::load_for(path, ConfigKind::Client)
     }
-    fn load_for(path: &Path, client: bool) -> Result<Self, Error> {
+
+    /// Load a dedicated server's room defaults, including bot fill when omitted.
+    /// # Errors
+    /// Reports unreadable files, malformed TOML, and invalid settings.
+    pub fn load_server(path: &Path) -> Result<Self, Error> {
+        Self::load_for(path, ConfigKind::Server)
+    }
+
+    fn load_for(path: &Path, kind: ConfigKind) -> Result<Self, Error> {
         let path = path.canonicalize()?;
-        let mut config = Self::parse_for(&std::fs::read_to_string(&path)?, client)?;
+        let mut config = Self::parse_for(&std::fs::read_to_string(&path)?, kind)?;
         let directory = path
             .parent()
             .ok_or(Error::Invalid("configuration must be a file"))?;
         if let Some(assets) = &mut config.race.directory {
             *assets = directory.join(&*assets);
         }
-        if client && config.client.receives_race_settings() {
+        if kind == ConfigKind::Client && config.client.receives_race_settings() {
             return Ok(config);
         }
         if config.race.stage != "practice" && config.race.stage.parse::<u8>().is_err() {
@@ -139,16 +154,33 @@ impl Config {
     /// # Errors
     /// Reports malformed TOML, unknown fields, and invalid settings.
     pub fn parse(source: &str) -> Result<Self, Error> {
-        Self::parse_for(source, false)
+        Self::parse_for(source, ConfigKind::General)
     }
     /// Parse a client launch; connected clients ignore local race selections.
     /// # Errors
     /// Reports malformed TOML and invalid launch settings.
     pub fn parse_client(source: &str) -> Result<Self, Error> {
-        Self::parse_for(source, true)
+        Self::parse_for(source, ConfigKind::Client)
     }
-    fn parse_for(source: &str, client: bool) -> Result<Self, Error> {
-        let config: Self = toml::from_str(source)?;
+
+    /// Parse dedicated server settings without resolving paths.
+    /// # Errors
+    /// Reports malformed TOML and invalid settings.
+    pub fn parse_server(source: &str) -> Result<Self, Error> {
+        Self::parse_for(source, ConfigKind::Server)
+    }
+
+    fn parse_for(source: &str, kind: ConfigKind) -> Result<Self, Error> {
+        let (mut config, fill_bots): (Self, bool) = if kind == ConfigKind::Server {
+            let table: toml::Table = toml::from_str(source)?;
+            let has_bot_limit = table
+                .get("race")
+                .and_then(toml::Value::as_table)
+                .is_some_and(|race| race.contains_key("bots"));
+            (table.try_into()?, !has_bot_limit)
+        } else {
+            (toml::from_str(source)?, false)
+        };
         if let Some(region) = &config.server.region {
             region
                 .validate()
@@ -156,8 +188,12 @@ impl Config {
         }
         config.validate_player()?;
         config.validate_connection()?;
-        if !client || !config.client.receives_race_settings() {
+        if kind != ConfigKind::Client || !config.client.receives_race_settings() {
             config.validate_race()?;
+        }
+        if fill_bots {
+            // Room rosters determine the actual bot count after players join.
+            config.race.bots = nfm_net::lobby::FILL_BOTS;
         }
         Ok(config)
     }

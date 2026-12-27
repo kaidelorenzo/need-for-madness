@@ -612,10 +612,17 @@ impl NetworkMenu {
         let mut settings = view.settings.clone();
         match action {
             Action::Bots => {
-                if view.bot_limit() == 0 {
+                let limit = view.bot_limit();
+                if limit == 0 {
                     return Ok(());
                 }
-                settings.bots = (view.bot_count() + 1) % (view.bot_limit() + 1);
+                settings.bots = if settings.fills_bots() {
+                    0
+                } else if settings.bots >= limit {
+                    nfm_net::lobby::FILL_BOTS
+                } else {
+                    settings.bots + 1
+                };
             }
             Action::Laps => {
                 settings.laps = match settings.laps {

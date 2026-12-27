@@ -115,7 +115,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
 
 fn default_game_config() -> nfm_config::Config {
     let mut config = nfm_config::Config::default();
-    config.race.bots = 6;
+    config.race.bots = nfm_net::lobby::FILL_BOTS;
     config
 }
 

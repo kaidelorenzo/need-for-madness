@@ -16,14 +16,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         race: options,
         server,
         ..
-    } = args
-        .config
-        .as_deref()
-        .map(|path| {
-            nfm_config::Config::load(path).map_err(|error| format!("{}: {error}", path.display()))
-        })
-        .transpose()?
-        .unwrap_or_default();
+    } = if let Some(path) = args.config.as_deref() {
+        nfm_config::Config::load_server(path)
+            .map_err(|error| format!("{}: {error}", path.display()))?
+    } else {
+        nfm_config::Config::parse_server("")?
+    };
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),

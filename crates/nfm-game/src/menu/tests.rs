@@ -1203,7 +1203,7 @@ impl TestRoomServer {
                 bind: "127.0.0.1:0".parse().unwrap(),
                 ..default()
             },
-            nfm_content::RaceOptions::default(),
+            nfm_config::Config::parse_server("").unwrap().race,
         )
         .unwrap();
         let address = service.local_addr().unwrap();
@@ -1727,8 +1727,9 @@ fn interactive_lobbies_share_content_and_return_in_both_modes() {
         } else {
             action(&mut host, Action::Next);
         }
-        action(&mut host, Action::Bots);
-        action(&mut host, Action::Bots);
+        for _ in 0..3 {
+            action(&mut host, Action::Bots);
+        }
         action(&mut guest, Action::Confirm);
         action(
             &mut guest,
@@ -3499,6 +3500,24 @@ fn casual_lobby_capacity_wraps_at_seven() {
         action(&mut host, Action::Capacity);
         assert_eq!(room_view(&host).unwrap().settings.capacity.get(), expected);
     }
+}
+
+#[test]
+fn lobby_bots_cycle_from_fill_through_explicit_limits_and_back() {
+    use nfm_net::lobby::FILL_BOTS;
+    let (mut host, mut guest, _) = casual_lobby();
+    let control = navigation::Intent::Menu(Action::Bots);
+    let entity = button(&mut host, control);
+    assert!(caption(&host, entity).contains("Fill remaining (5)"));
+    for expected in (0..=5).chain(std::iter::once(FILL_BOTS)) {
+        action(&mut host, Action::Bots);
+        pump_apps(&mut [&mut host, &mut guest], |apps| {
+            apps.iter()
+                .all(|app| room_view(app).is_some_and(|view| view.settings.bots == expected))
+        });
+    }
+    let entity = button(&mut host, control);
+    assert!(caption(&host, entity).contains("Fill remaining (5)"));
 }
 
 #[test]

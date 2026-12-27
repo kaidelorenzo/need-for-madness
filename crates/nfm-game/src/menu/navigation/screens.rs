@@ -335,13 +335,7 @@ impl Context<'_> {
             } else if view.room_key.is_some() {
                 specs.push(visibility_spec(view.listed));
             }
-            specs.push(Spec {
-                enabled: view.bot_limit() > 0,
-                ..Spec::new(
-                    format!("Bots: {}", view.bot_count()),
-                    Intent::Menu(Action::Bots),
-                )
-            });
+            specs.push(bot_spec(view));
             for (label, action) in [
                 (
                     format!(
@@ -468,6 +462,21 @@ impl Context<'_> {
         ));
         specs.push(Spec::back("Back", Intent::Menu(Action::Back)));
         specs
+    }
+}
+
+fn bot_spec(view: &nfm_net::lobby::View) -> Spec {
+    let count = view.bot_count();
+    let label = if view.settings.fills_bots() {
+        format!("Bots: Fill remaining ({count})")
+    } else if view.settings.bots != count {
+        format!("Bots: {} ({count} racing)", view.settings.bots)
+    } else {
+        format!("Bots: {count}")
+    };
+    Spec {
+        enabled: view.bot_limit() > 0,
+        ..Spec::new(label, Intent::Menu(Action::Bots))
     }
 }
 

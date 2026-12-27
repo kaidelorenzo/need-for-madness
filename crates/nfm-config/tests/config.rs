@@ -414,6 +414,24 @@ fn display_msaa_defaults_to_two_samples_and_accepts_four_or_off() {
 }
 
 #[test]
+fn dedicated_rooms_fill_by_default_and_keep_explicit_bot_limits() {
+    use nfm_net::lobby::FILL_BOTS;
+    assert_eq!(Config::parse_server("").unwrap().race.bots, FILL_BOTS);
+    assert_eq!(
+        Config::parse_server("[race]\nstage = '2'")
+            .unwrap()
+            .race
+            .bots,
+        FILL_BOTS
+    );
+    for bots in [0, 2] {
+        let config = Config::parse_server(&format!("[race]\nbots = {bots}")).unwrap();
+        assert_eq!(config.race.bots, bots);
+    }
+    assert_eq!(Config::parse_client("").unwrap().race.bots, 0);
+}
+
+#[test]
 fn display_theme_defaults_to_system_and_round_trips_explicit_choices() {
     use nfm_config::ThemePreference;
     assert_eq!(

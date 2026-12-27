@@ -25,6 +25,12 @@ pub const DEFAULT_PORT: u16 = 7000;
 /// Human racing slots. Spectators have their own limit.
 pub const MAX_DRIVERS: usize = 7;
 pub const CAPACITIES: std::ops::RangeInclusive<usize> = 2..=MAX_DRIVERS;
+/// A bot limit that fills every vacant racing slot, even with a single driver.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the lobby roster caps out at seven"
+)]
+pub const FILL_BOTS: u16 = (MAX_DRIVERS - 1) as u16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind {
@@ -56,7 +62,7 @@ impl Default for Settings {
         Self {
             stage: 1,
             custom_stage: None,
-            bots: 0,
+            bots: FILL_BOTS,
             laps: None,
             tick_hz: nfm_sim::race::TICK_HZ,
             ai_planning_interval_ticks: None,
@@ -69,6 +75,11 @@ impl Default for Settings {
     }
 }
 impl Settings {
+    #[must_use]
+    pub fn fills_bots(&self) -> bool {
+        self.bots >= FILL_BOTS
+    }
+
     fn validate_change(&self, view: &View) -> Result<()> {
         self.validate(view.members.len())?;
         if view.kind == Kind::Authoritative
