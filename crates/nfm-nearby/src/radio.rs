@@ -31,6 +31,11 @@ pub enum Event {
 }
 #[derive(Debug)]
 pub enum Command {
+    #[cfg(target_os = "windows")]
+    PairOnJoin {
+        peer: u64,
+        options: PairingOptions,
+    },
     Browse(bool),
     Advertise(Option<BTreeMap<String, String>>),
     Invite(u64),
@@ -138,6 +143,8 @@ mod tests {
 
 mod beacon;
 mod gatt;
+#[cfg(target_os = "windows")]
+pub use gatt::pairing::{PairingOptions, PairingPrompt, PairingRequest};
 mod streams;
 mod wire;
 /// Start the shared BLE GATT protocol. No Wi-Fi is used by this transport.

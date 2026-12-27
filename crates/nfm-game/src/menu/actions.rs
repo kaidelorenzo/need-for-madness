@@ -218,6 +218,53 @@ impl Control<'_> {
             selection.stage = edition.stage(0).unwrap() - 1;
         }
     }
+    fn join_nearby(&mut self, spectating: bool) -> Result<()> {
+        let game = self
+            .nearby
+            .selected
+            .as_ref()
+            .ok_or("no nearby game selected")?
+            .clone();
+        if !spectating && (game.info.racing || game.info.players >= game.info.capacity) {
+            return Err("this game is available for spectators only".into());
+        }
+        match game.target {
+            super::nearby::Target::Lan(addresses) => {
+                self.network
+                    .connect_discovered(addresses, spectating, None)?;
+            }
+            super::nearby::Target::Native { address, radio } => {
+                let hub = self.nearby.select_radio(radio)?;
+                #[cfg(target_os = "windows")]
+                self.nearby.pairing.begin(
+                    &hub,
+                    address.node,
+                    self.preferences.keep_bluetooth_pairings,
+                )?;
+                self.network.connect_native(hub, address, spectating)?;
+            }
+            super::nearby::Target::Hotspot(address) => {
+                self.nearby.connect_hotspot(
+                    address,
+                    spectating,
+                    #[cfg(target_os = "windows")]
+                    self.preferences.keep_bluetooth_pairings,
+                )?;
+            }
+            #[cfg(target_os = "windows")]
+            super::nearby::Target::Direct { device } => {
+                self.nearby.connect_direct(
+                    nfm_nearby::direct::Peer {
+                        device,
+                        advertisement: game.info,
+                    },
+                    spectating,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     fn nearby_action(
         &mut self,
         action: Action,
@@ -241,39 +288,12 @@ impl Control<'_> {
                 );
                 *page = Page::NearbyDetails;
             }
+            #[cfg(target_os = "windows")]
+            Action::ApprovePairing(id) if *page == Page::NearbyConnecting => {
+                self.nearby.pairing.approve(id);
+            }
             Action::JoinNearby(spectating) if *page == Page::NearbyDetails => {
-                let game = self
-                    .nearby
-                    .selected
-                    .as_ref()
-                    .ok_or("no nearby game selected")?
-                    .clone();
-                if !spectating && (game.info.racing || game.info.players >= game.info.capacity) {
-                    return Err("this game is available for spectators only".into());
-                }
-                match game.target {
-                    super::nearby::Target::Lan(addresses) => {
-                        self.network
-                            .connect_discovered(addresses, spectating, None)?;
-                    }
-                    super::nearby::Target::Native { address, radio } => {
-                        let hub = self.nearby.select_radio(radio)?;
-                        self.network.connect_native(hub, address, spectating)?;
-                    }
-                    super::nearby::Target::Hotspot(address) => {
-                        self.nearby.connect_hotspot(address, spectating)?;
-                    }
-                    #[cfg(target_os = "windows")]
-                    super::nearby::Target::Direct { device } => {
-                        self.nearby.connect_direct(
-                            nfm_nearby::direct::Peer {
-                                device,
-                                advertisement: game.info,
-                            },
-                            spectating,
-                        )?;
-                    }
-                }
+                self.join_nearby(spectating)?;
                 *page = Page::NearbyConnecting;
             }
             #[cfg(target_os = "macos")]

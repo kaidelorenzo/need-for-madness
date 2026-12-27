@@ -118,6 +118,8 @@ mod tests {
         let (mut store, settings) = Store::open(path.clone());
         let mut edited = Values::new(settings);
         edited.tick_hz = 60;
+        assert!(!edited.keep_bluetooth_pairings);
+        edited.keep_bluetooth_pairings = true;
         edited.ai_planning_interval_ticks = Some(6);
         edited.display.hdr = false;
         edited.display.render_divisor = 3;

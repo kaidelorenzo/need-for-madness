@@ -142,11 +142,22 @@ I/O stays off the render and simulation loops.
 Reliable BLE writes can introduce head-of-line latency. Airtime, peripheral-role
 support and simultaneous connection limits are hardware constraints: API checks
 and minimum-MTU framing tests do not qualify eight-device racing or custom music
-throughput. If an outgoing OPEN needs encryption or authentication, Windows
-requests confirmation-only pairing through the OS and retries the rejected
-write once. Check the device name before approving on both computers. If a PIN
-is required or pairing fails, pair in Bluetooth settings first and retry Join.
-Browsing and incoming OPEN requests never initiate this pairing flow.
+throughput. When a selected game rejects OPEN for lack of encryption or
+authentication, the Windows client requests encrypted pairing. The Connecting
+screen asks the player to confirm or compare codes without typing a PIN.
+Use Back to decline. Devices requiring typed entry must be paired separately.
+Windows may also ask for consent. The host must accept
+pairing on its side. The client retries the rejected write once. Browsing and
+incoming OPEN requests never initiate this pairing flow.
+
+On Windows, **Settings → Keep Bluetooth pairings** defaults to Off. The choice
+applies at Join for both Bluetooth games and Bluetooth hotspot setup. The game
+asks Windows to remove only a pairing created by that attempt when the
+Bluetooth stream closes, including failed setup after pairing. Existing bonds
+are left alone. Cleanup is best effort. A crash or OS error can leave a saved
+pairing, and Windows cannot remove the other computer's record. For regular
+play with the same computer, turn the setting on before joining.
+
 Linux needs BlueZ;
 macOS needs the Bluetooth usage plist and native Swift/Xcode build; packaged
 Windows builds need the Bluetooth capability and peripheral-capable hardware.

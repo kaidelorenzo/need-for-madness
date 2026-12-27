@@ -299,7 +299,34 @@ fn backing_out_of_native_setup_disconnects_the_carrier_before_late_completion() 
     *app.world_mut().resource_mut::<Page>() = Page::NearbyDetails;
     action(&mut app, Action::JoinNearby(false));
     assert!(app.world().resource::<network::NetworkMenu>().connecting());
+    #[cfg(target_os = "windows")]
+    let mut answer = {
+        use nfm_nearby::radio::{PairingPrompt, PairingRequest};
+        let (request, answer) = PairingRequest::channel(PairingPrompt::Compare("056701".into()));
+        let request = std::cell::Cell::new(Some(request));
+        pump_apps(&mut [&mut app], |apps| {
+            while let Ok(command) = incoming.try_recv() {
+                if let Command::PairOnJoin { peer, options } = command {
+                    assert_eq!(peer, 77);
+                    assert!(!options.keep);
+                    assert!(options.prompts.try_send(request.take().unwrap()).is_ok());
+                }
+            }
+            apps[0]
+                .world()
+                .resource::<nearby::Nearby>()
+                .pairing
+                .prompt()
+                .is_some()
+        });
+        app.update();
+        assert!(lobby_hint(&mut app).contains("056701"));
+        assert_eq!(*app.world().resource::<Page>(), Page::NearbyConnecting);
+        answer
+    };
     action(&mut app, Action::Back);
+    #[cfg(target_os = "windows")]
+    assert!(answer.try_recv().is_err());
     assert_eq!(*app.world().resource::<Page>(), Page::NearbyDetails);
     nfm_runtime::block_on(async {
         let disconnected = async {

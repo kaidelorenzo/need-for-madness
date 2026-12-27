@@ -183,6 +183,16 @@ fn sync(
     map.neighbors.clear();
     let mut entities = Vec::new();
     let mut desired = None;
+    // Focus the verification action when it appears on the connecting screen.
+    #[cfg(target_os = "windows")]
+    let same_screen_focus = if matches!(
+        specs.first().map(|s| s.intent),
+        Some(Intent::Menu(Action::ApprovePairing(_)))
+    ) {
+        None
+    } else {
+        same_screen_focus
+    };
     let preferred = same_screen_focus.or(match view {
         Some(View::Screen(Page::Timing(settings::Timing::Planning)))
             if context.values.ai_planning_interval_ticks.is_some() =>

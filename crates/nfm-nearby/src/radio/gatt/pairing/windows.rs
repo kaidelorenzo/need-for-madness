@@ -1,0 +1,191 @@
+use super::{PairingOptions, PairingPrompt, PairingRequest};
+use futures::FutureExt;
+use std::{future::IntoFuture, io};
+use windows::{
+    Devices::Enumeration::{
+        DeviceInformation, DeviceInformationCustomPairing, DeviceInformationPairing,
+        DevicePairingKinds as Kind, DevicePairingProtectionLevel, DevicePairingRequestedEventArgs,
+        DevicePairingResult, DevicePairingResultStatus as Status,
+        DeviceUnpairingResultStatus as Removed,
+    },
+    Foundation::{Deferral, TypedEventHandler},
+    core::HSTRING,
+};
+use windows_future::IAsyncOperation;
+
+struct Request(DevicePairingRequestedEventArgs, Deferral);
+impl Drop for Request {
+    fn drop(&mut self) {
+        let _ = self.1.Complete();
+    }
+}
+
+struct Registration {
+    custom: DeviceInformationCustomPairing,
+    token: i64,
+    operation: Option<IAsyncOperation<DevicePairingResult>>,
+}
+impl Drop for Registration {
+    fn drop(&mut self) {
+        let _ = self.custom.RemovePairingRequested(self.token);
+        if let Some(op) = &self.operation {
+            let _ = op.Cancel();
+        }
+    }
+}
+
+// Keep the bond alive for the lifetime of the actual byte stream, including
+// lobby handoff. Never remove a bond Windows reported as already paired.
+pub(in crate::radio::gatt) struct TemporaryBond(DeviceInformationPairing);
+impl Drop for TemporaryBond {
+    fn drop(&mut self) {
+        let op = match self.0.UnpairAsync() {
+            Ok(op) => op,
+            Err(error) => {
+                tracing::warn!(%error, "Could not start Bluetooth pairing cleanup");
+                return;
+            }
+        };
+        match nfm_runtime::spawn(async move {
+            match op.await.and_then(|result| result.Status()) {
+                Ok(Removed::Unpaired | Removed::AlreadyUnpaired) => {}
+                Ok(status) => tracing::warn!(?status, "Bluetooth pairing cleanup failed"),
+                Err(error) => tracing::warn!(%error, "Bluetooth pairing cleanup failed"),
+            }
+        }) {
+            Ok(task) => task.forget(),
+            Err(error) => tracing::warn!(%error, "Could not observe Bluetooth pairing cleanup"),
+        }
+    }
+}
+
+fn temporary(status: Status, keep: bool) -> io::Result<bool> {
+    match status {
+        Status::Paired => Ok(!keep),
+        Status::AlreadyPaired => Ok(false),
+        Status::PairingCanceled | Status::ConnectionRejected | Status::RejectedByHandler => Err(
+            io::Error::other("Pairing declined. Choose Join to try again."),
+        ),
+        Status::RequiredHandlerNotRegistered | Status::InvalidCeremonyData => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "These devices cannot pair by confirmation alone. Pair them before joining.",
+        )),
+        Status::AuthenticationTimeout => Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "Pairing timed out. Confirm on both computers and retry Join.",
+        )),
+        _ => {
+            tracing::warn!(?status, "Windows Bluetooth pairing failed");
+            Err(io::Error::other(
+                "Pairing failed. Make sure the host accepts Bluetooth pairing and retry Join.",
+            ))
+        }
+    }
+}
+
+pub(in crate::radio::gatt) async fn pair(
+    device: &bluest::Device,
+    options: PairingOptions,
+) -> io::Result<Option<TemporaryBond>> {
+    let info = DeviceInformation::CreateFromIdAsync(&HSTRING::from(device.id().to_string()))
+        .map_err(io::Error::other)?
+        .await
+        .map_err(io::Error::other)?;
+    let pairing = info.Pairing().map_err(io::Error::other)?;
+    if pairing.IsPaired().map_err(io::Error::other)? {
+        return Ok(None);
+    }
+    let custom = pairing.Custom().map_err(io::Error::other)?;
+    let (tx, rx) = async_channel::bounded(1);
+    let token = custom
+        .PairingRequested(&TypedEventHandler::<
+            DeviceInformationCustomPairing,
+            DevicePairingRequestedEventArgs,
+        >::new(move |_, args| {
+            if let Some(args) = args.as_ref() {
+                let request = Request(args.clone(), args.GetDeferral()?);
+                if tx.try_send(request).is_err() {
+                    tracing::debug!("Declined late or overlapping Bluetooth pairing request");
+                }
+            }
+            Ok(())
+        }))
+        .map_err(io::Error::other)?;
+    let mut registration = Registration {
+        custom,
+        token,
+        operation: None,
+    };
+    let op = registration
+        .custom
+        .PairWithProtectionLevelAsync(
+            Kind::ConfirmOnly | Kind::ConfirmPinMatch,
+            DevicePairingProtectionLevel::Encryption,
+        )
+        .map_err(io::Error::other)?;
+    registration.operation = Some(op.clone());
+    let finished = op.into_future().fuse();
+    let interaction = interact(rx, &options.prompts).fuse();
+    futures::pin_mut!(finished, interaction);
+    let result = futures::select! {
+        result = finished => result.map_err(io::Error::other)?,
+        result = interaction => return Err(result),
+    };
+    registration.operation = None;
+    let status = result.Status().map_err(io::Error::other)?;
+    Ok(temporary(status, options.keep)?.then(|| TemporaryBond(pairing)))
+}
+
+async fn interact(
+    rx: async_channel::Receiver<Request>,
+    prompts: &async_channel::Sender<PairingRequest>,
+) -> io::Error {
+    while let Ok(request) = rx.recv().await {
+        if let Err(error) = respond(request, prompts).await {
+            return error;
+        }
+    }
+    io::ErrorKind::ConnectionAborted.into()
+}
+
+async fn respond(
+    request: Request,
+    prompts: &async_channel::Sender<PairingRequest>,
+) -> io::Result<()> {
+    let pin = || {
+        request
+            .0
+            .Pin()
+            .map(|s| s.to_string())
+            .map_err(io::Error::other)
+    };
+    let prompt = match request.0.PairingKind().map_err(io::Error::other)? {
+        Kind::ConfirmOnly => PairingPrompt::Confirm,
+        Kind::ConfirmPinMatch => PairingPrompt::Compare(pin()?),
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "This device needs a different pairing method. Pair it before joining.",
+            ));
+        }
+    };
+    let (prompt, response) = PairingRequest::channel(prompt);
+    prompts
+        .try_send(prompt)
+        .map_err(|_| io::ErrorKind::ConnectionAborted)?;
+    response
+        .await
+        .map_err(|_| io::ErrorKind::ConnectionAborted)?;
+    request.0.Accept().map_err(io::Error::other)
+}
+
+#[test]
+fn cleanup_requires_a_new_successful_pairing_and_no_opt_out() {
+    assert!(temporary(Status::Paired, false).unwrap());
+    assert!(!temporary(Status::Paired, true).unwrap());
+    for keep in [false, true] {
+        assert!(!temporary(Status::AlreadyPaired, keep).unwrap());
+        assert!(temporary(Status::PairingCanceled, keep).is_err());
+        assert!(temporary(Status::AuthenticationFailure, keep).is_err());
+    }
+}

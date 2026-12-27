@@ -1,7 +1,44 @@
 //! Windows desktop needs custom pairing. `WinRT` owns the consent dialog.
-//! The agent supports `ConfirmOnly`. Pair devices that require a PIN in Settings.
+//! Forward only the selected game's verification step to the menu.
+mod windows;
 use bluest::error::{AttError, ErrorKind};
+use futures::channel::oneshot;
 use std::io;
+pub(super) use windows::{TemporaryBond, pair};
+
+#[derive(Debug)]
+pub struct PairingOptions {
+    pub prompts: async_channel::Sender<PairingRequest>,
+    pub keep: bool,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum PairingPrompt {
+    Compare(String),
+    Confirm,
+}
+
+pub struct PairingRequest {
+    pub prompt: PairingPrompt,
+    reply: oneshot::Sender<()>,
+}
+
+impl PairingRequest {
+    pub fn channel(prompt: PairingPrompt) -> (Self, oneshot::Receiver<()>) {
+        let (reply, response) = oneshot::channel();
+        (Self { prompt, reply }, response)
+    }
+
+    #[must_use]
+    pub fn expired(&self) -> bool {
+        self.reply.is_canceled()
+    }
+
+    /// Dropping the request declines pairing.
+    pub fn approve(self) {
+        let _ = self.reply.send(());
+    }
+}
 
 fn needs_pairing(error: &bluest::Error) -> bool {
     matches!(
@@ -16,27 +53,30 @@ fn pairing_error(error: &bluest::Error) -> io::Error {
     tracing::warn!(%error, "Bluetooth encryption unavailable");
     io::Error::new(
         io::ErrorKind::PermissionDenied,
-        "Pair the two computers in Bluetooth settings, confirm on both, then try joining again.",
+        "Bluetooth encryption failed. Check the pairing on both computers and retry Join.",
     )
 }
 
-pub(super) async fn open<W, P>(
-    outgoing: bool,
+pub(super) async fn open<W, P, T, A>(
+    options: Option<A>,
     mut write: impl FnMut() -> W,
-    pair: impl FnOnce() -> P,
-) -> io::Result<()>
+    pair: impl FnOnce(A) -> P,
+) -> io::Result<Option<T>>
 where
     W: Future<Output = bluest::Result<()>>,
-    P: Future<Output = bluest::Result<()>>,
+    P: Future<Output = io::Result<Option<T>>>,
 {
     let mut result = write().await;
     // An ATT security rejection means the peer did not process OPEN.
     // Never replay an ambiguous failure or pair on an incoming request.
-    if outgoing && result.as_ref().is_err_and(needs_pairing) {
-        pair().await.map_err(|error| pairing_error(&error))?;
+    let mut bond = None;
+    if let Some(options) = options
+        && result.as_ref().is_err_and(needs_pairing)
+    {
+        bond = pair(options).await?;
         result = write().await;
     }
-    result.map_err(|error| {
+    result.map(|()| bond).map_err(|error| {
         if needs_pairing(&error) {
             pairing_error(&error)
         } else {
@@ -58,21 +98,44 @@ mod tests {
         let calls = RefCell::new(Vec::new());
         let mut writes = writes.into_iter();
         let result = futures::executor::block_on(open(
-            outgoing,
+            outgoing.then_some(()),
             || {
                 calls.borrow_mut().push("open");
                 ready(writes.next().unwrap().map_err(Into::into))
             },
-            || {
+            |()| {
                 calls.borrow_mut().push("pair");
-                ready(pairing.map_err(Into::into))
+                ready(
+                    pairing
+                        .map(|()| None::<()>)
+                        .map_err(|_| io::ErrorKind::PermissionDenied.into()),
+                )
             },
         ));
-        (result, calls.into_inner())
+        (result.map(|_| ()), calls.into_inner())
     }
 
     const REJECTED: Result<(), ErrorKind> =
         Err(ErrorKind::Protocol(AttError::INSUFFICIENT_ENCRYPTION));
+
+    #[test]
+    fn temporary_pairing_lasts_through_success_and_is_released_on_failed_retry() {
+        for retry in [Ok(()), REJECTED] {
+            let (bond, mut released) = oneshot::channel::<()>();
+            let mut writes = [REJECTED, retry].into_iter();
+            let result = futures::executor::block_on(open(
+                Some(()),
+                || ready(writes.next().unwrap().map_err(Into::into)),
+                |()| ready(Ok(Some(bond))),
+            ));
+            assert_eq!(result.is_ok(), retry.is_ok());
+            if retry.is_ok() {
+                assert!(released.try_recv().unwrap().is_none());
+            }
+            drop(result);
+            assert!(released.try_recv().is_err());
+        }
+    }
 
     #[test]
     fn pair_and_retry_once_only_after_security_rejection() {
@@ -89,7 +152,7 @@ mod tests {
             result
                 .unwrap_err()
                 .to_string()
-                .contains("Bluetooth settings")
+                .contains("encryption failed")
         );
         assert_eq!(calls, ["open", "pair", "open"]);
     }

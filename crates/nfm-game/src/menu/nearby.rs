@@ -2,6 +2,8 @@
 use super::{Page, network::NetworkMenu};
 use bevy::prelude::*;
 use nfm_nearby::lan::{Announcement, Discovery};
+#[cfg(target_os = "windows")]
+mod pairing;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Target {
@@ -91,6 +93,8 @@ fn bluetooth_help() -> &'static str {
 }
 #[derive(Resource, Default)]
 pub(super) struct Nearby {
+    #[cfg(target_os = "windows")]
+    pub pairing: pairing::Pairing,
     discovery: Option<Discovery>,
     radios: std::collections::BTreeMap<NativeKind, Radio>,
     active_radio: Option<NativeKind>,
@@ -163,6 +167,8 @@ impl Nearby {
     }
 
     pub fn cancel_connect(&mut self) {
+        #[cfg(target_os = "windows")]
+        self.pairing.cancel();
         self.connection.cancel();
         // Discovery can withdraw a listing while its connection is opening.
         // Cancellation follows the selected session owner, not the live listing.
@@ -265,8 +271,11 @@ impl Nearby {
         &mut self,
         address: nfm_net::NativeAddress,
         spectating: bool,
+        #[cfg(target_os = "windows")] keep_pairings: bool,
     ) -> std::io::Result<()> {
         let hub = self.bluetooth()?;
+        #[cfg(target_os = "windows")]
+        self.pairing.begin(&hub, address.node, keep_pairings)?;
         self.connection.begin(
             spectating,
             connection::Stage::RequestingWifiDetails,
@@ -317,6 +326,8 @@ pub(super) fn host_help(action: super::Action) -> Option<&'static str> {
 }
 
 pub(super) fn install(app: &mut App) {
+    #[cfg(target_os = "windows")]
+    app.add_systems(Update, pairing::update.after(super::actions::apply));
     app.add_systems(Update, poll_ip.before(super::network::poll));
     app.init_resource::<Nearby>().add_systems(
         Update,

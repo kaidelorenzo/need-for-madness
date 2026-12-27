@@ -497,20 +497,17 @@ pub(super) fn settings_specs(values: &settings::Values, size: UVec2) -> Vec<Spec
             Intent::Menu(Action::EditTiming(timing)),
         ));
     }
-    for row in Row::ALL {
+    for &row in Row::ALL {
         let caption = label(Preference::Row(row));
-        if matches!(
-            row,
-            Row::Fullscreen | Row::Resolution | Row::Hdr | Row::Msaa | Row::Fps | Row::Theme
-        ) {
-            specs.push(Spec::new(caption, Intent::Setting(row, true)));
-        } else {
+        if matches!(row, Row::Effects | Row::Music) {
             for (suffix, next) in [("-", false), ("+", true)] {
                 specs.push(Spec::new(
                     format!("{caption} {suffix}"),
                     Intent::Setting(row, next),
                 ));
             }
+        } else {
+            specs.push(Spec::new(caption, Intent::Setting(row, true)));
         }
     }
     specs.push(Spec::back("Back", Intent::CloseSettings));
@@ -766,6 +763,13 @@ fn nearby_specs(page: Page, nearby: &crate::menu::nearby::Nearby, back: Spec) ->
         return vec![join, spectate, back];
     }
     if page == Page::NearbyConnecting {
+        #[cfg(target_os = "windows")]
+        if let Some((id, label)) = nearby.pairing.action() {
+            return vec![
+                Spec::new(label, Intent::Menu(Action::ApprovePairing(id))),
+                back,
+            ];
+        }
         return vec![back];
     }
     unreachable!("nearby page")

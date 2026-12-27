@@ -3,7 +3,7 @@
 //! provides a server and opens a client to its peer; the game sees one duplex stream.
 mod discovery;
 #[cfg(target_os = "windows")]
-mod pairing;
+pub(super) mod pairing;
 mod server;
 mod session;
 #[cfg(target_os = "windows")]
@@ -43,6 +43,8 @@ struct Remote {
     seen: Instant,
 }
 struct Connected {
+    #[cfg(target_os = "windows")]
+    bond: Option<pairing::TemporaryBond>,
     device: Device,
     peer: u64,
     own: u32,
@@ -72,7 +74,7 @@ async fn connect(
     own: u32,
     hello: Vec<u8>,
     remote_epoch: futures::channel::oneshot::Receiver<u32>,
-    #[cfg(target_os = "windows")] outgoing: bool,
+    #[cfg(target_os = "windows")] prompts: Option<pairing::PairingOptions>,
 ) -> io::Result<Connected> {
     let service = game_service(&adapter, &device).await?;
     let attributes = service
@@ -88,10 +90,10 @@ async fn connect(
     };
     let open = find(OPEN)?;
     #[cfg(target_os = "windows")]
-    pairing::open(
-        outgoing,
+    let bond = pairing::open(
+        prompts,
         || open.write(&hello),
-        || device.pair_with_agent(&bluest::pairing::NoInputOutputPairingAgent),
+        |options| pairing::pair(&device, options),
     )
     .await?;
     #[cfg(not(target_os = "windows"))]
@@ -110,6 +112,8 @@ async fn connect(
         .unwrap_or(20)
         .clamp(20, 512);
     Ok(Connected {
+        #[cfg(target_os = "windows")]
+        bond,
         device,
         peer,
         own,
@@ -196,6 +200,8 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
     let mut losses =
         FuturesUnordered::<LocalBoxFuture<'static, (u64, u32, u32, io::Result<bool>)>>::new();
     let mut deadlines = BTreeMap::<u64, Instant>::new();
+    #[cfg(target_os = "windows")]
+    let mut pairing_ui = None;
     let mut timer = Box::pin(nfm_runtime::sleep(Duration::from_secs(1)));
     loop {
         enum Next {
@@ -331,6 +337,10 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                     .await
                     .map_err(|e| io::Error::other(format!("updating LE advertisement: {e}")))?;
             }
+            #[cfg(target_os = "windows")]
+            Next::Command(Command::PairOnJoin { peer, options }) => {
+                pairing_ui = Some((peer, options));
+            }
             Next::Command(Command::Invite(id)) => {
                 if !links.contains(id) {
                     sessions.ensure(id)?;
@@ -345,6 +355,10 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 reliable,
             }) => links.send(driver, peer, bytes, reliable)?,
             Next::Command(Command::Disconnect) => {
+                #[cfg(target_os = "windows")]
+                {
+                    pairing_ui = None;
+                }
                 links.clear(driver);
                 sessions.clear();
                 for (_, watch) in std::mem::take(&mut watches) {
@@ -388,6 +402,8 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 }
                 pending.remove(&id);
                 if let Ok(Connected {
+                    #[cfg(target_os = "windows")]
+                    bond,
                     device,
                     peer,
                     own,
@@ -415,6 +431,8 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                         remote,
                         limit,
                         Box::new(move |bytes| {
+                            #[cfg(target_os = "windows")]
+                            let _keep_paired = &bond;
                             let data = data.clone();
                             async move { data.write(&bytes).await.map_err(io::Error::other) }
                                 .boxed_local()
@@ -571,6 +589,10 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 let own = peer.own;
                 let hello = peer.opening(protocol, driver.id);
                 let remote_epoch = peer.remote_epoch();
+                #[cfg(target_os = "windows")]
+                let prompts = pairing_ui
+                    .take_if(|(peer, _)| *peer == id && client.is_none())
+                    .map(|(_, prompts)| prompts);
                 pending.insert(id);
                 connecting.push(
                     async move {
@@ -591,7 +613,7 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                                         hello,
                                         remote_epoch,
                                         #[cfg(target_os = "windows")]
-                                        client.is_none(),
+                                        prompts,
                                     )
                                     .await
                                 },

@@ -11,6 +11,8 @@ pub struct Settings {
     pub ai_planning_interval_ticks: Option<u16>,
     /// Local player identity, shared across races.
     pub nickname: Option<String>,
+    /// Keep Bluetooth bonds created by this game after the link closes.
+    pub keep_bluetooth_pairings: bool,
     pub display: Display,
     pub music: Music,
     pub effects: Effects,
@@ -22,6 +24,7 @@ impl Default for Settings {
             tick_hz: 120,
             ai_planning_interval_ticks: None,
             nickname: None,
+            keep_bluetooth_pairings: false,
             display: Display::default(),
             music: Music::default(),
             effects: Effects::default(),
