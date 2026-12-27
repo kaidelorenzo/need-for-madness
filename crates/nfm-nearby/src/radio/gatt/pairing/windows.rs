@@ -1,5 +1,9 @@
 use super::{PairingOptions, PairingPrompt, PairingRequest};
 use futures::FutureExt;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use std::{future::IntoFuture, io};
 use windows::{
     Devices::Bluetooth::BluetoothLEDevice,
@@ -112,6 +116,45 @@ pub(in crate::radio::gatt) async fn pair(
         return Ok(None);
     }
     let custom = pairing.Custom().map_err(io::Error::other)?;
+    let kinds = Kind::ConfirmOnly | Kind::ConfirmPinMatch;
+    let mut outcome = attempt(custom.clone(), kinds, &options.prompts).await?;
+    if retry_confirmation(outcome) {
+        if options.prompts.is_closed() {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        tracing::info!("Windows pairing failed before a prompt, retrying with confirmation only");
+        outcome = attempt(custom, Kind::ConfirmOnly, &options.prompts).await?;
+    }
+    if retry_confirmation(outcome) {
+        tracing::warn!(
+            "Windows Bluetooth pairing failed before requesting consent on both attempts"
+        );
+        return Err(io::Error::other(
+            "Windows couldn't start pairing. Allow pairing on the host or pair the devices in Bluetooth settings before joining.",
+        ));
+    }
+    Ok(temporary(outcome.status, options.keep)?.then(|| TemporaryBond(pairing)))
+}
+
+#[derive(Clone, Copy)]
+struct Outcome {
+    status: Status,
+    requested: bool,
+}
+
+// Windows can fail while enumerating pairing methods. Never retry after
+// a challenge, a cancellation or an explicit authentication failure.
+fn retry_confirmation(outcome: Outcome) -> bool {
+    outcome.status == Status::Failed && !outcome.requested
+}
+
+async fn attempt(
+    custom: DeviceInformationCustomPairing,
+    kinds: Kind,
+    prompts: &async_channel::Sender<PairingRequest>,
+) -> io::Result<Outcome> {
+    let requested = Arc::new(AtomicBool::new(false));
+    let callback_requested = requested.clone();
     let (tx, rx) = async_channel::bounded(1);
     let token = custom
         .PairingRequested(&TypedEventHandler::<
@@ -119,6 +162,7 @@ pub(in crate::radio::gatt) async fn pair(
             DevicePairingRequestedEventArgs,
         >::new(move |_, args| {
             if let Some(args) = args.as_ref() {
+                callback_requested.store(true, Ordering::Relaxed);
                 let request = Request(args.clone(), args.GetDeferral()?);
                 if tx.try_send(request).is_err() {
                     tracing::debug!("Declined late or overlapping Bluetooth pairing request");
@@ -134,14 +178,11 @@ pub(in crate::radio::gatt) async fn pair(
     };
     let op = registration
         .custom
-        .PairWithProtectionLevelAsync(
-            Kind::ConfirmOnly | Kind::ConfirmPinMatch,
-            DevicePairingProtectionLevel::Encryption,
-        )
+        .PairWithProtectionLevelAsync(kinds, DevicePairingProtectionLevel::Encryption)
         .map_err(io::Error::other)?;
     registration.operation = Some(op.clone());
     let finished = op.into_future().fuse();
-    let interaction = interact(rx, &options.prompts).fuse();
+    let interaction = interact(rx, prompts).fuse();
     futures::pin_mut!(finished, interaction);
     let result = futures::select! {
         result = finished => result.map_err(io::Error::other)?,
@@ -149,7 +190,10 @@ pub(in crate::radio::gatt) async fn pair(
     };
     registration.operation = None;
     let status = result.Status().map_err(io::Error::other)?;
-    Ok(temporary(status, options.keep)?.then(|| TemporaryBond(pairing)))
+    Ok(Outcome {
+        status,
+        requested: requested.load(Ordering::Relaxed),
+    })
 }
 
 async fn interact(
@@ -193,6 +237,22 @@ async fn respond(
         .await
         .map_err(|_| io::ErrorKind::ConnectionAborted)?;
     request.0.Accept().map_err(io::Error::other)
+}
+
+#[test]
+fn only_generic_failure_before_a_challenge_allows_another_method() {
+    let retry = |status, requested| retry_confirmation(Outcome { status, requested });
+    assert!(retry(Status::Failed, false));
+    assert!(!retry(Status::Failed, true));
+    for status in [
+        Status::PairingCanceled,
+        Status::AuthenticationFailure,
+        Status::ConnectionRejected,
+        Status::RejectedByHandler,
+        Status::Paired,
+    ] {
+        assert!(!retry(status, false));
+    }
 }
 
 #[test]

@@ -32,11 +32,12 @@ pub(super) async fn update(
 ) -> io::Result<()> {
     if let Some(mode) = *current {
         // Room changes update public PRESENCE without replacing the UUID.
-        let status = provider.AdvertisementStatus().map_err(io::Error::other)?;
-        if mode.covers(listed) && active(status) {
+        let running = mode == Mode::ServiceOnly
+            || active(provider.AdvertisementStatus().map_err(io::Error::other)?);
+        if mode.covers(listed) && running {
             return Ok(());
         }
-        if active(status) {
+        if running {
             provider.StopAdvertising().map_err(io::Error::other)?;
         }
         *current = None;
@@ -44,7 +45,7 @@ pub(super) async fn update(
     let Some(listed) = listed else { return Ok(()) };
     let result = match peripheral_support().await {
         Some(false) => Err(failure(Error::NotSupported)),
-        _ => start(provider, Mode::Discoverable).await,
+        _ => start_discovery(provider).await,
     };
     match result {
         Ok(()) => *current = Some(Mode::Discoverable),
@@ -52,7 +53,9 @@ pub(super) async fn update(
             // Keep the reverse GATT path available on a connection we initiate.
             // Linux and Windows hosts can identify the writer of OPEN.
             tracing::warn!(%error, "Trying the Bluetooth service without a discovery beacon");
-            start(provider, Mode::ServiceOnly).await?;
+            // The parameterless overload publishes the service without a
+            // radio beacon. Windows need not emit an advertising status.
+            provider.StartAdvertising().map_err(io::Error::other)?;
             *current = Some(Mode::ServiceOnly);
         }
         Err(error) => return Err(error),
@@ -76,13 +79,19 @@ fn active(status: Status) -> bool {
     )
 }
 
-async fn start(provider: &Provider, mode: Mode) -> io::Result<()> {
+fn terminal(status: Status, error: Error) -> bool {
+    // Windows can report Aborted/Success synchronously during startup,
+    // followed by Started. Stopping on that first event cancels publication.
+    active(status) || (status == Status::Aborted && error != Error::Success)
+}
+
+async fn start_discovery(provider: &Provider) -> io::Result<()> {
     let parameters = Parameters::new().map_err(io::Error::other)?;
     parameters
-        .SetIsConnectable(mode == Mode::Discoverable)
+        .SetIsConnectable(true)
         .map_err(io::Error::other)?;
     parameters
-        .SetIsDiscoverable(mode == Mode::Discoverable)
+        .SetIsDiscoverable(true)
         .map_err(io::Error::other)?;
     // AdvertisementStatus alone loses the reason Windows aborted the request.
     let (tx, rx) = async_channel::bounded(1);
@@ -91,8 +100,9 @@ async fn start(provider: &Provider, mode: Mode) -> io::Result<()> {
             move |_, args| {
                 if let Some(args) = args.as_ref() {
                     let status = args.Status()?;
-                    if active(status) || status == Status::Aborted {
-                        let _ = tx.force_send((status, args.Error().unwrap_or(Error::OtherError)));
+                    let error = args.Error().unwrap_or(Error::OtherError);
+                    if terminal(status, error) {
+                        let _ = tx.force_send((status, error));
                     }
                 }
                 Ok(())
@@ -119,6 +129,45 @@ async fn start(provider: &Provider, mode: Mode) -> io::Result<()> {
         let _ = provider.StopAdvertising();
     }
     result
+}
+
+#[test]
+fn startup_waits_for_a_definitive_status() {
+    assert!(!terminal(Status::Aborted, Error::Success));
+    assert!(!terminal(Status::Stopped, Error::Success));
+    assert!(terminal(Status::Started, Error::Success));
+    assert!(terminal(
+        Status::StartedWithoutAllAdvertisementData,
+        Error::Success
+    ));
+    assert!(terminal(Status::Aborted, Error::ResourceInUse));
+}
+
+#[test]
+#[ignore = "requires a powered Windows adapter and temporarily advertises an unlisted game service"]
+fn windows_publication_probe() {
+    nfm_runtime::block_on(async {
+        let mut server = super::Server::new().await.unwrap();
+        let adapter = bluest::Adapter::default().await.unwrap();
+        let _scan = super::super::super::windows_scan::scan(&adapter).unwrap();
+        update(&server.provider, &mut server.publication, Some(false))
+            .await
+            .unwrap();
+        assert_eq!(server.publication, Some(Mode::Discoverable));
+        // Exercise the browser-to-host transition without serving a room.
+        update(&server.provider, &mut server.publication, Some(true))
+            .await
+            .unwrap();
+        nfm_runtime::sleep(Duration::from_secs(1)).await;
+        assert_eq!(
+            server.provider.AdvertisementStatus().unwrap(),
+            Status::Started
+        );
+        update(&server.provider, &mut server.publication, None)
+            .await
+            .unwrap();
+    })
+    .unwrap();
 }
 
 pub(super) fn failure(error: Error) -> io::Error {

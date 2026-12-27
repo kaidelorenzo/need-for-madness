@@ -119,8 +119,10 @@ Windows advertises the game UUID alone and checks that advertising starts.
 This avoids repeating the 128-bit UUID in an additional service data section
 and keeps the advertisement running as the lobby changes. Windows checks
 peripheral support and reports the Bluetooth error from the advertising
-status event. If the unlisted beacon fails, it tries publishing only the
-GATT service for connections the browser initiates. Scanning remains
+status event. A transient Aborted event with error code zero can precede
+Started, so Windows keeps waiting within the three-second startup timeout.
+If the unlisted beacon fails, it tries publishing only the GATT service for
+connections the browser initiates, without waiting for a beacon event. Scanning remains
 available even if publication fails. Joining requires a working return path.
 Hosting requires a discoverable advertisement. For a busy adapter, Windows
 retries once with scanning paused and resumes scanning after hosting.
@@ -161,7 +163,10 @@ allows one retry. Timeouts, unrelated errors and incoming requests cannot start
 the game's pairing flow. Browsing only reads public presence. A pending join
 allows 25 seconds for consent. Use Back to decline.
 
-Windows and Linux ask for consent or numeric comparison in the game. Linux
+Windows and Linux ask for consent or numeric comparison in the game.
+If Windows reports a generic failure before asking for consent, the game
+retries pairing once with confirmation alone, still requiring encryption.
+It never retries pairing after a prompt or an explicit rejection. Linux
 registers a BlueZ agent for the selected device without replacing the desktop
 agent. The host may also see an operating system dialog. Pair devices that
 require typed entry separately. Apple Multipeer bypasses Bluetooth pairing.
