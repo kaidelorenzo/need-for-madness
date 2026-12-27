@@ -1,9 +1,11 @@
 //! Futures-based application orchestration. Socket readiness drives polling;
 //! timers only provide maintenance deadlines. Rooms are independently scheduled tasks.
+mod http;
+
 use crate::Service;
 use futures::future::{Either, select};
+use http::Health;
 use nfm_io::Ready;
-use nfm_runtime::Health;
 use std::{future::Future, io, net::SocketAddr, time::Duration};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 /// Serve until shutdown, then keep regional rooms alive until migration completes.
@@ -21,7 +23,7 @@ pub async fn run(
         return serving.await;
     };
     // Keep operational endpoints independent of control-message serialization.
-    let http = nfm_runtime::spawn(nfm_runtime::serve_http(address, health.clone(), async {
+    let http = nfm_runtime::spawn(http::serve_http(address, health.clone(), async {
         let _ = finished.await;
     }))?;
     futures::pin_mut!(serving, http);

@@ -8,7 +8,9 @@ license.workspace = true
 [dependencies]
 async-channel.workspace = true
 nfm-io.workspace = true
-nfm-runtime = { workspace = true, features = ["http"] }
+nfm-runtime.workspace = true
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
+tokio = { workspace = true, features = ["net"] }
 futures.workspace = true
 serde.workspace = true
 postcard.workspace = true

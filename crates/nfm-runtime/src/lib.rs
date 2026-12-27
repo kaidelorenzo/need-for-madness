@@ -1,10 +1,6 @@
-//! Tokio/Axum adapters. Protocol state and simulation remain synchronous.
-#[cfg(feature = "http")]
-mod http;
+//! Tokio adapters. Protocol state and simulation remain synchronous.
 mod sockets;
 pub use futures::future::RemoteHandle as Task;
-#[cfg(feature = "http")]
-pub use http::{Health, serve_http};
 pub use sockets::{TcpListener, TcpStream, UdpSocket, connect, connect_host, stream};
 use std::{future::Future, io, sync::OnceLock, time::Duration};
 fn runtime() -> io::Result<&'static tokio::runtime::Runtime> {

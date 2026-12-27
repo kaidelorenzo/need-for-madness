@@ -18,9 +18,9 @@
 | `nfm-sim` | Isolated Bevy ECS world, legacy physics, deterministic AI, race rules, snapshots, GGRS request adapter |
 | `nfm-content` | Embedded catalog, asset-directory/custom-file I/O, shared selection options |
 | `nfm-config` | TOML validation, typed launch plans, local preferences and file-relative paths |
-| `nfm-server` | Coordinator executable and per-room orchestration |
+| `nfm-server` | Coordinator executable, per-room orchestration and Axum health endpoints |
 | `nfm-io` | Runtime-neutral connection policy and I/O readiness trait |
-| `nfm-runtime` | Tokio socket/timer/task adapters and Axum health endpoint |
+| `nfm-runtime` | Tokio socket/timer/task adapters |
 | `nfm-net` | Authoritative input finalization, GGRS predictive receivers, casual peer sessions, discovery, direct/relay hints |
 | `nfm-game` | Asynchronous Bevy asset loading, race lifecycle, input, rendering, audio playback, camera, HUD |
 | `nfm-clipboard` | Window-bound native clipboard and display-handle lifetime boundary; Wayland, Windows and macOS |

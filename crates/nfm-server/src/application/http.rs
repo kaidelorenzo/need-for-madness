@@ -7,22 +7,24 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
+
 /// Liveness is process-local; draining immediately withdraws readiness.
 #[derive(Clone, Default)]
-pub struct Health(Arc<AtomicBool>);
+pub(super) struct Health(Arc<AtomicBool>);
 impl Health {
-    pub fn drain(&self) {
+    pub(super) fn drain(&self) {
         self.0.store(true, Ordering::Release);
     }
-    #[must_use]
-    pub fn draining(&self) -> bool {
+
+    fn draining(&self) -> bool {
         self.0.load(Ordering::Acquire)
     }
 }
+
 /// Operational endpoints only; race traffic stays on UDP and room TCP sockets.
 /// # Errors
 /// Reports bind or HTTP listener errors.
-pub async fn serve_http(
+pub(super) async fn serve_http(
     address: SocketAddr,
     health: Health,
     stop: impl std::future::Future<Output = ()> + Send + 'static,

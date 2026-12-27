@@ -12,9 +12,9 @@ protocol, input acceptance, GGRS adapters and simulation remain synchronous.
 | Crate | Responsibility |
 | --- | --- |
 | `nfm-io` | Runtime-independent connection/retry policy and the small `Ready` interface for composing native readiness with `futures`. |
-| `nfm-runtime` | Thin Tokio socket, timer, executor and signal adapters. Its optional `http` feature serves Axum operational endpoints. No game rules or packet parsing live here. |
+| `nfm-runtime` | Thin Tokio socket, timer, executor and signal adapters. No game rules or packet parsing live here. |
 | `nfm-net` | Synchronous framing and protocol state machines. Async connection attempts, graceful departure and elections use standard futures. |
-| `nfm-server` | Futures-based application lifecycle and one task per room, each exclusively owning its lobby and simulation. |
+| `nfm-server` | Axum health endpoints, futures-based application lifecycle and one task per room, each exclusively owning its lobby and simulation. |
 
 Tokio schedules rooms and I/O on one shared worker pool, sized by its default CPU
 availability policy. There are no per-room threads, socket pump tasks,

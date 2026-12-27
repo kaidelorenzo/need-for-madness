@@ -5,15 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
-[features]
-default = []
-http = ["dep:axum"]
-
 [dependencies]
 nfm-io.workspace = true
 futures.workspace = true
-tokio = { version = "=1.53.3", features = ["rt-multi-thread", "net", "time", "signal", "sync"] }
-axum = { optional = true, version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "signal", "sync"] }
 
 [dev-dependencies]
 tokio-util = { version = "=0.7.20", features = ["compat"] }

@@ -4273,7 +4273,6 @@ dependencies = [
 name = "nfm-runtime"
 version = "0.1.0"
 dependencies = [
- "axum",
  "futures",
  "nfm-io",
  "tokio",
@@ -4285,6 +4284,7 @@ name = "nfm-server"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "axum",
  "clap",
  "futures",
  "nfm-config",
@@ -4295,6 +4295,7 @@ dependencies = [
  "nfm-sim",
  "postcard",
  "serde",
+ "tokio",
  "tracing",
  "tracing-subscriber",
 ]
