@@ -142,7 +142,12 @@ I/O stays off the render and simulation loops.
 Reliable BLE writes can introduce head-of-line latency. Airtime, peripheral-role
 support and simultaneous connection limits are hardware constraints: API checks
 and minimum-MTU framing tests do not qualify eight-device racing or custom music
-throughput. Native pairing/consent prompts remain OS-owned. Linux needs BlueZ;
+throughput. If an outgoing OPEN needs encryption or authentication, Windows
+requests confirmation-only pairing through the OS and retries the rejected
+write once. Check the device name before approving on both computers. If a PIN
+is required or pairing fails, pair in Bluetooth settings first and retry Join.
+Browsing and incoming OPEN requests never initiate this pairing flow.
+Linux needs BlueZ;
 macOS needs the Bluetooth usage plist and native Swift/Xcode build; packaged
 Windows builds need the Bluetooth capability and peripheral-capable hardware.
 The macOS `DOCS_RS=1` cross-check verifies Rust API use, not native linking.

@@ -2,6 +2,8 @@
 //! responses, avoiding a second notification/retransmission protocol. Each node
 //! provides a server and opens a client to its peer; the game sees one duplex stream.
 mod discovery;
+#[cfg(target_os = "windows")]
+mod pairing;
 mod server;
 mod session;
 #[cfg(target_os = "windows")]
@@ -30,6 +32,10 @@ const OPEN: Uuid = Uuid::from_u128(0x883291e3_f316_48df_921e_7b67118fead2);
 const STATUS: Uuid = Uuid::from_u128(0x883291e3_f316_48df_921e_7b67118fead3);
 const DATA: Uuid = Uuid::from_u128(0x883291e3_f316_48df_921e_7b67118fead4);
 const PRESENCE: Uuid = Uuid::from_u128(0x883291e3_f316_48df_921e_7b67118fead5);
+// Allow time for Windows consent before the remote receives OPEN. Incoming
+// requests and the wire handshake still have the usual ten-second limit.
+const INVITE_TIMEOUT: Duration =
+    Duration::from_secs(if cfg!(target_os = "windows") { 25 } else { 10 });
 type Wire =
     Framed<tokio_util::compat::Compat<session::Pipe>, tokio_util::codec::LengthDelimitedCodec>;
 struct Remote {
@@ -66,6 +72,7 @@ async fn connect(
     own: u32,
     hello: Vec<u8>,
     remote_epoch: futures::channel::oneshot::Receiver<u32>,
+    #[cfg(target_os = "windows")] outgoing: bool,
 ) -> io::Result<Connected> {
     let service = game_service(&adapter, &device).await?;
     let attributes = service
@@ -79,8 +86,16 @@ async fn connect(
             .cloned()
             .ok_or(io::ErrorKind::NotFound)
     };
-    find(OPEN)?
-        .write(&hello)
+    let open = find(OPEN)?;
+    #[cfg(target_os = "windows")]
+    pairing::open(
+        outgoing,
+        || open.write(&hello),
+        || device.pair_with_agent(&bluest::pairing::NoInputOutputPairingAgent),
+    )
+    .await?;
+    #[cfg(not(target_os = "windows"))]
+    open.write(&hello)
         .await
         .map_err(|e| io::Error::other(format!("opening encrypted link (check pairing): {e}")))?;
     // Both directions already send OPEN. A separate STATUS read can fail on
@@ -321,7 +336,7 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                     sessions.ensure(id)?;
                     deadlines
                         .entry(id)
-                        .or_insert(Instant::now() + Duration::from_secs(10));
+                        .or_insert(Instant::now() + INVITE_TIMEOUT);
                 }
             }
             Next::Command(Command::Send {
@@ -549,6 +564,10 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 let adapter = adapter.clone();
                 let device = remotes.get(&id).map(|remote| remote.device.clone());
                 let client = peer.client.clone();
+                // Time spent waiting for discovery counts toward the same deadline.
+                let Some(deadline) = deadlines.get(&id).copied() else {
+                    continue;
+                };
                 let own = peer.own;
                 let hello = peer.opening(protocol, driver.id);
                 let remote_epoch = peer.remote_epoch();
@@ -558,11 +577,25 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                         (
                             id,
                             own,
-                            wire::bounded(async {
-                                let device =
-                                    discovery::resolve(&adapter, device, client.as_deref()).await?;
-                                connect(adapter, device, id, own, hello, remote_epoch).await
-                            })
+                            wire::bounded_for(
+                                deadline.saturating_duration_since(Instant::now()),
+                                async {
+                                    let device =
+                                        discovery::resolve(&adapter, device, client.as_deref())
+                                            .await?;
+                                    connect(
+                                        adapter,
+                                        device,
+                                        id,
+                                        own,
+                                        hello,
+                                        remote_epoch,
+                                        #[cfg(target_os = "windows")]
+                                        client.is_none(),
+                                    )
+                                    .await
+                                },
+                            )
                             .await,
                         )
                     }

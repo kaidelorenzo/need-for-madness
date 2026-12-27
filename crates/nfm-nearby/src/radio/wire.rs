@@ -17,13 +17,14 @@ pub(super) struct Opened<W> {
     pub wire: W,
 }
 pub(super) async fn bounded<T>(future: impl Future<Output = io::Result<T>>) -> io::Result<T> {
+    bounded_for(Duration::from_secs(10), future).await
+}
+pub(super) async fn bounded_for<T>(
+    timeout: Duration,
+    future: impl Future<Output = io::Result<T>>,
+) -> io::Result<T> {
     futures::pin_mut!(future);
-    match futures::future::select(
-        future,
-        Box::pin(nfm_runtime::sleep(Duration::from_secs(10))),
-    )
-    .await
-    {
+    match futures::future::select(future, Box::pin(nfm_runtime::sleep(timeout))).await {
         futures::future::Either::Left((result, _)) => result,
         futures::future::Either::Right(_) => Err(io::ErrorKind::TimedOut.into()),
     }

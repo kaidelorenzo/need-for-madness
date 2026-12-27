@@ -76,11 +76,20 @@ impl Connecting {
     /// Reports failure to start the I/O task.
     pub fn on_network(network: crate::link::Network, address: crate::link::Route) -> Result<Self> {
         Ok(Self(nfm_runtime::spawn(async move {
+            // Windows Bluetooth invitations may wait for an OS pairing prompt.
+            #[cfg(all(target_os = "windows", feature = "nearby"))]
+            let timeout = if matches!(network, crate::link::Network::Nearby(_)) {
+                30
+            } else {
+                10
+            };
+            #[cfg(not(all(target_os = "windows", feature = "nearby")))]
+            let timeout = 10;
             let opening = network.connect(address, false);
             futures::pin_mut!(opening);
             match futures::future::select(
                 opening,
-                Box::pin(nfm_runtime::sleep(std::time::Duration::from_secs(10))),
+                Box::pin(nfm_runtime::sleep(std::time::Duration::from_secs(timeout))),
             )
             .await
             {
