@@ -157,7 +157,7 @@ impl Nearby {
         self.error = None;
         self.games.clear();
         self.radios
-            .retain(|_, radio| radio.hub.as_ref().is_none_or(|hub| hub.error().is_none()));
+            .retain(|_, radio| radio.hub.as_ref().is_some_and(|hub| hub.error().is_none()));
         self.radio_error = None;
     }
     pub fn network(&self, route: nfm_net::link::Route) -> nfm_net::Result<nfm_net::link::Network> {
@@ -414,6 +414,7 @@ impl Nearby {
             {
                 if let Some(error) = hub.error() {
                     self.radio_error = Some(format!("Nearby transport unavailable: {error}"));
+                    continue;
                 }
                 if radio.advertisement.as_ref() != Some(&(info.clone(), setup)) {
                     let mut properties = info.as_ref().map_or_else(

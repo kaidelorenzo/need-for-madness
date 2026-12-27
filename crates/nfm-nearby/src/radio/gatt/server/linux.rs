@@ -18,7 +18,6 @@ impl Server {
     pub async fn new() -> io::Result<Self> {
         let session = bluer::Session::new().await.map_err(io::Error::other)?;
         let adapter = session.default_adapter().await.map_err(io::Error::other)?;
-        adapter.set_powered(true).await.map_err(io::Error::other)?;
         let (events, requests) = async_channel::bounded(256);
         let mut characteristics = Vec::new();
         for (uuid, read) in ATTRIBUTES {
@@ -104,19 +103,29 @@ impl Server {
         &mut self,
         announcement: Option<(super::super::super::beacon::Beacon, String)>,
     ) -> io::Result<()> {
-        self.advertisement = None;
+        let replacing = self.advertisement.take().is_some();
         if let Some((beacon, title)) = announcement {
-            self.advertisement = Some(
-                self.adapter
-                    .advertise(adv::Advertisement {
-                        advertisement_type: adv::Type::Peripheral,
-                        service_uuids: [super::super::GAME].into_iter().collect(),
-                        local_name: Some(beacon.local_name(&title)),
-                        ..Default::default()
-                    })
-                    .await
-                    .map_err(io::Error::other)?,
-            );
+            let packet = adv::Advertisement {
+                advertisement_type: adv::Type::Peripheral,
+                // 3 bytes of flags + 2 field bytes + 16 UUID + 9 beacon = 30.
+                // The name is optional metadata in the scan response.
+                service_data: [(super::super::GAME, beacon.encode().to_vec())].into(),
+                local_name: Some(beacon.local_name(&title)),
+                ..Default::default()
+            };
+            // BlueR unregisters on a background task. On a single-slot adapter
+            // the previous beacon can still occupy the slot during replacement.
+            let mut registration = self.adapter.advertise(packet.clone()).await;
+            for delay in [25, 75, 150] {
+                if !replacing
+                    || !matches!(&registration, Err(e) if matches!(e.kind, bluer::ErrorKind::NotPermitted | bluer::ErrorKind::InProgress))
+                {
+                    break;
+                }
+                nfm_runtime::sleep(std::time::Duration::from_millis(delay)).await;
+                registration = self.adapter.advertise(packet.clone()).await;
+            }
+            self.advertisement = Some(registration.map_err(io::Error::other)?);
         }
         Ok(())
     }

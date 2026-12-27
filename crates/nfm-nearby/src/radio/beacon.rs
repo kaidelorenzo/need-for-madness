@@ -15,6 +15,20 @@ pub(super) struct Beacon {
     pub bootstrap: bool,
 }
 impl Beacon {
+    pub fn from_scan(data: &bluest::AdvertisementData, protocol: u8) -> Option<Self> {
+        // bluest 0.7 on Windows reads 128-bit service data UUIDs as raw
+        // packet bytes, in reverse order from the canonical UUID.
+        let bytes = data.service_data.get(&GAME).or_else(|| {
+            data.service_data
+                .get(&Uuid::from_u128(GAME.as_u128().swap_bytes()))
+        });
+        // BlueZ may cache an old local name or substitute a device alias.
+        // Never let a stale name override a current (even incompatible) beacon.
+        match bytes {
+            Some(bytes) => Self::decode(bytes, GAME, protocol).ok(),
+            None => Self::from_name(data.local_name.as_deref()?, protocol).ok(),
+        }
+    }
     /// `CoreBluetooth` permits local names and service UUIDs, but not arbitrary
     /// service-data advertisements. The same bounded beacon fits its scan response.
     #[cfg(any(target_os = "linux", target_os = "macos", test))]
@@ -110,6 +124,42 @@ impl Beacon {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn service_data_needs_no_uuid_list_or_fresh_device_name() {
+        let room = Beacon {
+            id: 12,
+            protocol: 3,
+            listed: true,
+            players: 2,
+            capacity: 8,
+            racing: false,
+            bootstrap: false,
+        };
+        let hidden = Beacon {
+            listed: false,
+            ..room.clone()
+        };
+        let mut scan = bluest::AdvertisementData {
+            services: vec![],
+            service_data: std::collections::HashMap::new(),
+            local_name: None,
+            manufacturer_data: None,
+            tx_power_level: None,
+            is_connectable: true,
+        };
+        for uuid in [GAME, Uuid::from_bytes(GAME.as_u128().to_le_bytes())] {
+            scan.service_data = [(uuid, room.encode().to_vec())].into();
+            assert_eq!(Beacon::from_scan(&scan, 3), Some(room.clone()));
+            scan.local_name = Some(room.local_name("Old name"));
+            scan.service_data.insert(uuid, hidden.encode().to_vec());
+            assert_eq!(Beacon::from_scan(&scan, 3), Some(hidden.clone()));
+            scan.service_data.insert(uuid, vec![0]);
+            assert_eq!(Beacon::from_scan(&scan, 3), None);
+        }
+        scan.service_data.clear();
+        assert_eq!(Beacon::from_scan(&scan, 3), Some(room));
+        assert_eq!(Beacon::from_scan(&scan, 4), None);
+    }
     #[test]
     fn beacon_fits_legacy_advertising_and_preserves_room_status() {
         for players in 1..=8 {

@@ -106,18 +106,7 @@ fn discover(
     seen: AdvertisingDevice,
     remotes: &mut BTreeMap<u64, Remote>,
 ) {
-    let beacon = seen
-        .adv_data
-        .service_data
-        .get(&GAME)
-        .and_then(|b| Beacon::decode(b, GAME, protocol).ok())
-        .or_else(|| {
-            seen.adv_data
-                .local_name
-                .as_deref()
-                .and_then(|n| Beacon::from_name(n, protocol).ok())
-        });
-    let Some(beacon) = beacon else {
+    let Some(beacon) = Beacon::from_scan(&seen.adv_data, protocol) else {
         return;
     };
     if beacon.id == driver.id
@@ -146,16 +135,19 @@ fn discover(
     reason = "The native owner drives setup, ATT replies and byte streams concurrently in one bounded event loop"
 )]
 pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
-    let adapter = Adapter::default().await.map_err(io::Error::other)?;
-    wire::bounded(async { adapter.wait_available().await.map_err(io::Error::other) }).await?;
-    let mut server = server::Server::new().await?;
-    // Windows delivers the scan response separately. Filtering by UUID
-    // can discard the Linux host's name packet carrying the hotspot flag.
-    // discover() still validates the game beacon and protocol.
-    #[cfg(target_os = "windows")]
-    let services = [];
-    #[cfg(not(target_os = "windows"))]
-    let services = [GAME];
+    let adapter = Adapter::default()
+        .await
+        .map_err(|e| io::Error::other(format!("opening adapter: {e}")))?;
+    wire::bounded(async { adapter.wait_available().await.map_err(io::Error::other) })
+        .await
+        .map_err(|e| {
+            io::Error::other(format!("waiting for adapter (check Bluetooth is on): {e}"))
+        })?;
+    let mut server = server::Server::new()
+        .await
+        .map_err(|e| io::Error::other(format!("starting GATT server: {e}")))?;
+    // Service data and local-name scan responses need not carry a separate
+    // service UUID list. Validate both formats in Beacon::from_scan.
     let mut scan: Option<LocalBoxStream<'_, AdvertisingDevice>> = None;
     let mut remotes = BTreeMap::<u64, Remote>::new();
     let mut sessions = session::Sessions::new(driver.id, protocol);
@@ -233,9 +225,9 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
             Next::Command(Command::Browse(true)) if scan.is_none() => {
                 scan = Some(
                     adapter
-                        .scan(&services)
+                        .scan(&[])
                         .await
-                        .map_err(io::Error::other)?
+                        .map_err(|e| io::Error::other(format!("starting LE scan: {e}")))?
                         .boxed_local(),
                 );
             }
@@ -257,7 +249,10 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                         room.map_or_else(String::new, |r| r.title),
                     )
                 });
-                server.advertise(announcement).await?;
+                server
+                    .advertise(announcement)
+                    .await
+                    .map_err(|e| io::Error::other(format!("updating LE advertisement: {e}")))?;
             }
             Next::Command(Command::Invite(id)) => {
                 if !links.contains(id) {
@@ -482,4 +477,33 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
             }
         }
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+#[ignore = "requires a powered Bluetooth adapter and temporarily advertises an unlisted beacon"]
+fn bluez_scans_while_updating_hidden_presence() {
+    nfm_runtime::block_on(async {
+        let adapter = Adapter::default().await.unwrap();
+        let mut server = server::Server::new().await.unwrap();
+        let _scan = adapter.scan(&[]).await.unwrap();
+        let mut beacon = Beacon {
+            id: 1,
+            protocol: 0,
+            listed: false,
+            racing: false,
+            players: 1,
+            capacity: 8,
+            bootstrap: false,
+        };
+        for players in [1, 2, 3] {
+            beacon.players = players;
+            server
+                .advertise(Some((beacon.clone(), "Test game".into())))
+                .await
+                .unwrap();
+        }
+        server.advertise(None).await.unwrap();
+    })
+    .unwrap();
 }

@@ -107,9 +107,10 @@ Chunks respect the negotiated ATT value size (20–512 bytes); bounded ingress
 queues reject overflow instead of silently corrupting a reliable stream.
 
 The shared nine-byte beacon carries a 48-bit process identity, protocol and room
-flags/counts. Linux/macOS encode it in a bounded local-name scan response because
-CoreBluetooth cannot publish arbitrary service data. Windows advertises the same
-bytes as service data. A shared 128-bit service UUID identifies both forms.
+flags/counts. Linux and Windows publish it as 128-bit service data. Linux also
+sends the compact local name used by macOS, which supplies a service UUID and
+local name. Discovery accepts either format without requiring a separate UUID
+list. Service data takes priority because BlueZ can cache a device alias.
 Windows starts advertising directly on first use and stops before replacing
 an active beacon only when its bytes change. A title change alone leaves the
 Windows advertisement running.
@@ -129,6 +130,12 @@ throughput. Native pairing/consent prompts remain OS-owned. Linux needs BlueZ;
 macOS needs the Bluetooth usage plist and native Swift/Xcode build; packaged
 Windows builds need the Bluetooth capability and peripheral-capable hardware.
 The macOS `DOCS_RS=1` cross-check verifies Rust API use, not native linking.
+
+To check local BlueZ registration with a powered adapter, run
+`cargo test -p nfm-nearby bluez_scans_while_updating_hidden_presence -- --ignored`.
+It starts a scan and updates an unlisted test beacon. Confirm actual discovery
+with two machines by hosting a listed Bluetooth game on each in turn and
+checking that the other sees it appear and disappear.
 
 ## Bluetooth-assisted hotspot
 
