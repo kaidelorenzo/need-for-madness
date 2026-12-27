@@ -1,5 +1,9 @@
 use super::{Adapter, Beacon, Device, GAME, PRESENCE, game_service, wire};
-use bluest::{AdvertisementData, DeviceId};
+use bluest::AdvertisementData;
+#[cfg(not(target_os = "android"))]
+use bluest::DeviceId;
+#[cfg(target_os = "android")]
+type DeviceId = String;
 use futures::{FutureExt, StreamExt, future::LocalBoxFuture, stream::FuturesUnordered};
 use std::{collections::BTreeSet, io, time::Duration};
 
@@ -37,7 +41,7 @@ pub(super) fn needs_probe(data: &AdvertisementData) -> bool {
 
 // Windows can fit the service UUID but omit its optional service data. BlueZ
 // stops yielding scan results once connected, so refresh successful reads.
-type Probe = LocalBoxFuture<'static, (Device, u8, Option<(Beacon, bluest::Characteristic)>)>;
+type Probe = LocalBoxFuture<'static, (Device, u8, Option<(Beacon, super::Characteristic)>)>;
 #[derive(Default)]
 pub(super) struct Probes {
     active: BTreeSet<DeviceId>,
@@ -63,7 +67,7 @@ impl Probes {
         &self,
         device: Device,
         protocol: u8,
-        lookup: impl Future<Output = io::Result<bluest::Characteristic>> + 'static,
+        lookup: impl Future<Output = io::Result<super::Characteristic>> + 'static,
     ) {
         self.reads.push(
             async move {
@@ -118,6 +122,12 @@ pub(super) async fn resolve(
     {
         return Ok(device);
     }
+    #[cfg(target_os = "android")]
+    {
+        let _ = adapter;
+        Ok(Device(client.to_owned()))
+    }
+    #[cfg(not(target_os = "android"))]
     adapter
         .connected_devices()
         .await

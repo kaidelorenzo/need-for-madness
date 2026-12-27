@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 pub const MAX_MESSAGE: usize = 16 * 1024;
 pub const MAX_PEERS: usize = 8;
 pub const MAX_DISCOVERED: usize = 64;
-#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 // Seven remote connections, each capped at 1 MiB by the reliable mux, fit
 // inside this callback queue even before its background consumer is scheduled.
 const QUEUE: usize = 1024;
@@ -31,7 +30,6 @@ pub enum Event {
 }
 #[derive(Debug)]
 pub enum Command {
-    #[cfg(target_os = "windows")]
     PairOnJoin {
         peer: u64,
         options: PairingOptions,
@@ -52,13 +50,11 @@ pub struct Node {
     pub commands: Sender<Command>,
     pub events: Receiver<Event>,
 }
-#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 pub(super) struct Driver {
     id: u64,
     commands: Receiver<Command>,
     events: Sender<Event>,
 }
-#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 fn channels(id: u64) -> (Node, Driver) {
     let (commands, input) = async_channel::bounded(QUEUE);
     let (events, output) = async_channel::bounded(QUEUE);
@@ -75,7 +71,6 @@ fn channels(id: u64) -> (Node, Driver) {
         },
     )
 }
-#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 impl Driver {
     fn publish(&self, event: Event) -> bool {
         match self.events.try_send(event) {
@@ -143,14 +138,14 @@ mod tests {
 
 mod beacon;
 mod gatt;
-#[cfg(target_os = "windows")]
+#[cfg(target_os = "android")]
+pub use gatt::android::install_android_bluetooth;
 pub use gatt::pairing::{PairingOptions, PairingPrompt, PairingRequest};
 mod streams;
 mod wire;
 /// Start the shared BLE GATT protocol. No Wi-Fi is used by this transport.
 /// # Errors
 /// Reports an invalid identity or inability to create the native I/O owner.
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub fn bluetooth(id: u64, protocol: u8) -> std::io::Result<Node> {
     if id == 0 || id >= (1 << 48) {
         return Err(std::io::ErrorKind::InvalidInput.into());

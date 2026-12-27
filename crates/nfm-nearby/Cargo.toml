@@ -30,6 +30,12 @@ corewlan = "=0.3.3"
 corelocation = { package = "corelocation-rs", version = "=0.4.3" }
 dispatch2 = "=0.3.1"
 multipeerconnectivity = { package = "multipeerconnectivity-rs", version = "=0.5.2", features = ["async"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+bluest = { version = "=0.7.0", features = ["unstable"] }
+jni = "=0.22.4"
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
 corebluetooth = { package = "corebluetooth-rs", version = "=0.4.2", features = ["async"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]

@@ -1,9 +1,12 @@
 //! Platform adapters expose status, public presence and two acknowledged writes.
+#[cfg(target_os = "android")]
+pub(super) use super::android::Server;
+#[cfg(not(target_os = "android"))]
 use super::session::Request;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::io;
 use uuid::Uuid;
-const ATTRIBUTES: [(Uuid, bool); 4] = [
+pub(super) const ATTRIBUTES: [(Uuid, bool); 4] = [
     (super::PRESENCE, true),
     (super::STATUS, true),
     (super::OPEN, false),
@@ -13,9 +16,9 @@ const ATTRIBUTES: [(Uuid, bool); 4] = [
 mod linux;
 #[cfg(target_os = "linux")]
 pub(super) use linux::Server;
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 mod apple;
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 pub(super) use apple::Server;
 #[cfg(target_os = "windows")]
 mod windows;

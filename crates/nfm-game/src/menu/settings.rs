@@ -44,7 +44,7 @@ impl Values {
             }
             Row::Hdr => self.display.hdr = !self.display.hdr,
             Row::Fps => self.display.show_fps = !self.display.show_fps,
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
             Row::KeepPairings => self.keep_bluetooth_pairings = !self.keep_bluetooth_pairings,
             Row::Theme => {
                 use nfm_config::ThemePreference::{Dark, Light, System};
@@ -84,7 +84,7 @@ pub(super) enum Row {
     Msaa,
     Fps,
     Theme,
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     KeepPairings,
     Music,
     Effects,
@@ -97,7 +97,7 @@ impl Row {
         Self::Msaa,
         Self::Fps,
         Self::Theme,
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         Self::KeepPairings,
         Self::Music,
         Self::Effects,

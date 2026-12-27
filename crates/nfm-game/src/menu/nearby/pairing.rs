@@ -42,10 +42,11 @@ impl Pairing {
     pub fn text(&self) -> Option<String> {
         Some(match self.prompt()? {
             PairingPrompt::Compare(code) => format!(
-                "Compare {code} with the code on the other computer. Choose Back if they differ."
+                "Compare {code} with the code on the other device. Choose Back if they differ."
             ),
+            PairingPrompt::RetryEncryptedWrite => "Check the system pairing dialog on both devices. Retry only if you recognize the other device.".into(),
             PairingPrompt::Confirm => {
-                "Confirm only if the other computer is expecting this connection.".into()
+                "Confirm only if the other device is expecting this connection.".into()
             }
         })
     }
@@ -54,6 +55,7 @@ impl Pairing {
         let label = match self.prompt()? {
             PairingPrompt::Compare(_) => "Codes match",
             PairingPrompt::Confirm => "Pair devices",
+            PairingPrompt::RetryEncryptedWrite => "Retry encrypted connection",
         };
         Some((self.generation, label))
     }

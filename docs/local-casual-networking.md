@@ -142,26 +142,37 @@ I/O stays off the render and simulation loops.
 Reliable BLE writes can introduce head-of-line latency. Airtime, peripheral-role
 support and simultaneous connection limits are hardware constraints: API checks
 and minimum-MTU framing tests do not qualify eight-device racing or custom music
-throughput. When a selected game rejects OPEN for lack of encryption or
-authentication, the Windows client requests encrypted pairing. The Connecting
-screen asks the player to confirm or compare codes without typing a PIN.
-Use Back to decline. Devices requiring typed entry must be paired separately.
-Windows may also ask for consent. The host must accept
-pairing on its side. The client retries the rejected write once. Browsing and
-incoming OPEN requests never initiate this pairing flow.
+throughput. Only an explicit Join or Spectate arms a pairing request for the
+selected peer. An authentication or encryption rejection of the opening write
+allows one retry. Timeouts, unrelated errors and incoming requests cannot start
+the game's pairing flow. Browsing only reads public presence. A pending join
+allows 25 seconds for consent. Use Back to decline.
 
-On Windows, **Settings → Keep Bluetooth pairings** defaults to Off. The choice
+Windows and Linux ask for consent or numeric comparison in the game. Linux
+registers a BlueZ agent for the selected device without replacing the desktop
+agent. The host may also see an operating system dialog. Pair devices that
+require typed entry separately. Apple Multipeer bypasses Bluetooth pairing.
+
+On Windows and Linux, **Settings → Keep Bluetooth pairings** defaults to Off. The choice
 applies at Join for both Bluetooth games and Bluetooth hotspot setup. The game
-asks Windows to remove only a pairing created by that attempt when the
+asks the system to remove only a pairing created by that attempt when the
 Bluetooth stream closes, including failed setup after pairing. Existing bonds
 are left alone. Cleanup is best effort. A crash or OS error can leave a saved
-pairing, and Windows cannot remove the other computer's record. For regular
+pairing, and the remote device may retain its own record. For regular
 play with the same computer, turn the setting on before joining.
 
-Linux needs BlueZ;
-macOS needs the Bluetooth usage plist and native Swift/Xcode build; packaged
-Windows builds need the Bluetooth capability and peripheral-capable hardware.
+On macOS and iOS, [Core Bluetooth](https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/BestPracticesForSettingUpYourIOSDeviceAsAPeripheral/BestPracticesForSettingUpYourIOSDeviceAsAPeripheral.html)
+handles pairing during encrypted access. If it reports a security rejection,
+the game asks before retrying. Android uses the
+[system bonding dialog](https://developer.android.com/reference/android/bluetooth/BluetoothDevice#createBond())
+after in-game consent. These systems manage saved bonds. Use device settings to
+forget a peer. Back stops the game attempt but may leave a system dialog open.
+
+Linux needs BlueZ. macOS needs the Bluetooth usage plist and native Swift/Xcode
+build. Packaged Windows builds need the Bluetooth capability and peripheral-capable hardware.
 The macOS `DOCS_RS=1` cross-check verifies Rust API use, not native linking.
+The [mobile adapter notes](../packaging/mobile-bluetooth.md) describe how to
+embed the Bluetooth library. The game currently ships desktop targets only.
 
 To check local BlueZ registration with a powered adapter, run
 `cargo test -p nfm-nearby --lib -- radio::gatt:: --ignored --test-threads=1`.

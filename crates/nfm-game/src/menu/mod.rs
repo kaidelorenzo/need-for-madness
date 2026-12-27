@@ -253,7 +253,6 @@ enum Action {
     RefreshNearby,
     SelectNearby(u64),
     JoinNearby(bool),
-    #[cfg(target_os = "windows")]
     ApprovePairing(u64),
     HostNearby,
     HostBluetooth,
@@ -317,7 +316,6 @@ impl Action {
         }
     }
     fn is_nearby_action(self) -> bool {
-        #[cfg(target_os = "windows")]
         if matches!(self, Self::ApprovePairing(_)) {
             return true;
         }

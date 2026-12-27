@@ -763,7 +763,6 @@ fn nearby_specs(page: Page, nearby: &crate::menu::nearby::Nearby, back: Spec) ->
         return vec![join, spectate, back];
     }
     if page == Page::NearbyConnecting {
-        #[cfg(target_os = "windows")]
         if let Some((id, label)) = nearby.pairing.action() {
             return vec![
                 Spec::new(label, Intent::Menu(Action::ApprovePairing(id))),

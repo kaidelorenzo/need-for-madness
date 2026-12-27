@@ -21,6 +21,7 @@ browsing history, campaign progress, lobby credentials or cached content.
 
 ```toml
 nickname = "Road Runner" # Optional; omitted uses an automatic player name.
+keep_bluetooth_pairings = false # Windows and Linux. Applies to new game-created bonds.
 tick_hz = 120 # Default for menu-created local races / P2P rooms, 20..240.
 # ai_planning_interval_ticks = 6 # Optional: 1..240; omitted targets about 20 Hz.
 navigation = "checkpoint" # "checkpoint", "opponent", or "off".

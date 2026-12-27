@@ -235,19 +235,19 @@ impl Control<'_> {
             }
             super::nearby::Target::Native { address, radio } => {
                 let hub = self.nearby.select_radio(radio)?;
-                #[cfg(target_os = "windows")]
-                self.nearby.pairing.begin(
-                    &hub,
-                    address.node,
-                    self.preferences.keep_bluetooth_pairings,
-                )?;
+                if radio == super::nearby::NativeKind::Bluetooth {
+                    self.nearby.pairing.begin(
+                        &hub,
+                        address.node,
+                        self.preferences.keep_bluetooth_pairings,
+                    )?;
+                }
                 self.network.connect_native(hub, address, spectating)?;
             }
             super::nearby::Target::Hotspot(address) => {
                 self.nearby.connect_hotspot(
                     address,
                     spectating,
-                    #[cfg(target_os = "windows")]
                     self.preferences.keep_bluetooth_pairings,
                 )?;
             }
@@ -288,7 +288,6 @@ impl Control<'_> {
                 );
                 *page = Page::NearbyDetails;
             }
-            #[cfg(target_os = "windows")]
             Action::ApprovePairing(id) if *page == Page::NearbyConnecting => {
                 self.nearby.pairing.approve(id);
             }

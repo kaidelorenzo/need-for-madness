@@ -184,7 +184,6 @@ fn sync(
     let mut entities = Vec::new();
     let mut desired = None;
     // Focus the verification action when it appears on the connecting screen.
-    #[cfg(target_os = "windows")]
     let same_screen_focus = if matches!(
         specs.first().map(|s| s.intent),
         Some(Intent::Menu(Action::ApprovePairing(_)))

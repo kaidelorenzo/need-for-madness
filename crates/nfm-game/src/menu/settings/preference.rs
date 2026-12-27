@@ -39,7 +39,7 @@ impl Preference {
                     }
                 ),
                 Row::Fps => format!("FPS counter: {}", on_off(values.display.show_fps)),
-                #[cfg(target_os = "windows")]
+                #[cfg(any(target_os = "windows", target_os = "linux"))]
                 Row::KeepPairings => format!(
                     "Keep Bluetooth pairings: {}",
                     on_off(values.keep_bluetooth_pairings)
@@ -71,7 +71,7 @@ impl Preference {
                 Row::Hdr => values.display.hdr != defaults.display.hdr,
                 Row::Msaa => values.display.msaa != defaults.display.msaa,
                 Row::Fps => values.display.show_fps != defaults.display.show_fps,
-                #[cfg(target_os = "windows")]
+                #[cfg(any(target_os = "windows", target_os = "linux"))]
                 Row::KeepPairings => {
                     values.keep_bluetooth_pairings != defaults.keep_bluetooth_pairings
                 }

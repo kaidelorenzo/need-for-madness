@@ -754,11 +754,9 @@ fn nearby_text(
             },
         ),
         Label::Context => "NEARBY GAMES".into(),
-        #[cfg(target_os = "windows")]
         Label::Title if page == Page::NearbyConnecting && nearby.pairing.prompt().is_some() => {
             "Pair over Bluetooth".into()
         }
-        #[cfg(target_os = "windows")]
         Label::Hint if page == Page::NearbyConnecting && nearby.pairing.prompt().is_some() => {
             nearby.pairing.text().unwrap_or_default()
         }

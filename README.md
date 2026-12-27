@@ -128,6 +128,10 @@ choose **Join** or **Spectate**. Allow any requested network permissions. Joinin
 can interrupt your current Wi-Fi connection. All three desktops also offer
 Bluetooth-only games. Cross-platform radio testing is still pending.
 
+For Bluetooth joins, compare codes on both devices if prompted. Choose **Back**
+if they differ. On Windows and Linux, enable **Settings → Keep Bluetooth
+pairings** to keep bonds the game creates. macOS manages its own pairings.
+
 Config-based launches remain available; existing configured headless servers use
 their direct race-joining path rather than the interactive lobby protocol.
 

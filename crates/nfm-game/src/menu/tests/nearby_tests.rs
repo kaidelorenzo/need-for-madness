@@ -299,7 +299,6 @@ fn backing_out_of_native_setup_disconnects_the_carrier_before_late_completion() 
     *app.world_mut().resource_mut::<Page>() = Page::NearbyDetails;
     action(&mut app, Action::JoinNearby(false));
     assert!(app.world().resource::<network::NetworkMenu>().connecting());
-    #[cfg(target_os = "windows")]
     let mut answer = {
         use nfm_nearby::radio::{PairingPrompt, PairingRequest};
         let (request, answer) = PairingRequest::channel(PairingPrompt::Compare("056701".into()));
@@ -325,7 +324,6 @@ fn backing_out_of_native_setup_disconnects_the_carrier_before_late_completion() 
         answer
     };
     action(&mut app, Action::Back);
-    #[cfg(target_os = "windows")]
     assert!(answer.try_recv().is_err());
     assert_eq!(*app.world().resource::<Page>(), Page::NearbyDetails);
     nfm_runtime::block_on(async {

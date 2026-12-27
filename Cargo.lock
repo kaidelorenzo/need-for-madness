@@ -4258,6 +4258,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hex",
  "if-addrs",
+ "jni 0.22.4",
  "mdns-sd",
  "multipeerconnectivity-rs",
  "nfm-runtime",

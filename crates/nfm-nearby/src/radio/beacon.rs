@@ -31,7 +31,7 @@ impl Beacon {
     }
     /// `CoreBluetooth` permits local names and service UUIDs, but not arbitrary
     /// service-data advertisements. The same bounded beacon fits its scan response.
-    #[cfg(any(target_os = "linux", target_os = "macos", test))]
+    #[cfg(any(target_os = "linux", target_vendor = "apple", test))]
     pub fn local_name(&self, title: &str) -> String {
         let mut name = format!("NFMB-{}", URL_SAFE_NO_PAD.encode(self.encode()));
         for ch in std::iter::once(' ').chain(title.chars()) {

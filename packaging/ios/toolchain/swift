@@ -1,0 +1,26 @@
+#!/bin/bash
+# corebluetooth-rs 0.4.2 selects the Swift triple by CPU alone. Keep its
+# SwiftPM build and --show-bin-path invocations on the same iOS destination.
+set -euo pipefail
+if [[ ${CARGO_PKG_NAME:-} != corebluetooth-rs || ${CARGO_CFG_TARGET_OS:-} != ios ]]; then
+    exec "$(xcrun --find swift)" "$@"
+fi
+case "$TARGET" in
+    aarch64-apple-ios) sdk=iphoneos; cpu=arm64; variant= ;;
+    aarch64-apple-ios-sim) sdk=iphonesimulator; cpu=arm64; variant=-simulator ;;
+    x86_64-apple-ios) sdk=iphonesimulator; cpu=x86_64; variant=-simulator ;;
+    *) echo "Unsupported iOS target $TARGET" >&2; exit 1 ;;
+esac
+args=()
+while (( $# )); do
+    if [[ $1 == --triple ]]; then
+        args+=(--triple "$cpu-apple-ios${IPHONEOS_DEPLOYMENT_TARGET:-17.0}$variant")
+        shift 2
+    else
+        args+=("$1")
+        shift
+    fi
+done
+SDKROOT="$(xcrun --sdk "$sdk" --show-sdk-path)"
+export SDKROOT
+exec "$(xcrun --sdk "$sdk" --find swift)" "${args[@]}" --sdk "$SDKROOT"

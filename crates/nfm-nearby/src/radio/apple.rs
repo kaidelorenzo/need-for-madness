@@ -77,6 +77,7 @@ impl Owner {
     }
     fn command(&mut self, command: Command) -> Result<()> {
         match command {
+            Command::PairOnJoin { .. } => {}
             Command::Browse(true) => self.browser.start_browsing_for_peers(),
             Command::Browse(false) => self.browser.stop_browsing_for_peers(),
             Command::Advertise(properties) => {

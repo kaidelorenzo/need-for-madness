@@ -1,9 +1,14 @@
-//! Windows desktop needs custom pairing. `WinRT` owns the consent dialog.
-//! Forward only the selected game's verification step to the menu.
+//! Only a selected outgoing join can request pairing and retry a rejected OPEN.
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "windows")]
 mod windows;
 use bluest::error::{AttError, ErrorKind};
 use futures::channel::oneshot;
+#[cfg(target_os = "linux")]
+pub(super) use linux::{TemporaryBond, pair};
 use std::io;
+#[cfg(target_os = "windows")]
 pub(super) use windows::{TemporaryBond, pair};
 
 #[derive(Debug)]
@@ -16,6 +21,7 @@ pub struct PairingOptions {
 pub enum PairingPrompt {
     Compare(String),
     Confirm,
+    RetryEncryptedWrite,
 }
 
 pub struct PairingRequest {
@@ -41,6 +47,10 @@ impl PairingRequest {
 }
 
 fn needs_pairing(error: &bluest::Error) -> bool {
+    #[cfg(target_os = "linux")]
+    if linux::security_rejection(error) {
+        return true;
+    }
     matches!(
         error.kind(),
         ErrorKind::Protocol(
@@ -53,7 +63,7 @@ fn pairing_error(error: &bluest::Error) -> io::Error {
     tracing::warn!(%error, "Bluetooth encryption unavailable");
     io::Error::new(
         io::ErrorKind::PermissionDenied,
-        "Bluetooth encryption failed. Check the pairing on both computers and retry Join.",
+        "Bluetooth encryption failed. Check the pairing on both devices and retry Join.",
     )
 }
 
@@ -85,6 +95,42 @@ where
     })
 }
 
+#[cfg(not(target_os = "windows"))]
+impl PairingOptions {
+    async fn confirm(&self, prompt: PairingPrompt) -> io::Result<()> {
+        let (request, response) = PairingRequest::channel(prompt);
+        self.prompts
+            .try_send(request)
+            .map_err(|_| io::ErrorKind::ConnectionAborted)?;
+        response
+            .await
+            .map_err(|_| io::Error::other("Bluetooth pairing canceled."))
+    }
+}
+
+#[cfg(any(target_vendor = "apple", target_os = "android"))]
+pub(super) type TemporaryBond = std::convert::Infallible;
+
+// CoreBluetooth requests pairing during encrypted access. It has no explicit
+// pair or forget operation. Only retry after the user agrees to another write.
+#[cfg(target_vendor = "apple")]
+pub(super) async fn pair(
+    _: &bluest::Device,
+    options: PairingOptions,
+) -> io::Result<Option<TemporaryBond>> {
+    options.confirm(PairingPrompt::RetryEncryptedWrite).await?;
+    Ok(None)
+}
+
+#[cfg(target_os = "android")]
+pub(super) async fn pair(
+    device: &super::Device,
+    options: PairingOptions,
+) -> io::Result<Option<TemporaryBond>> {
+    options.confirm(PairingPrompt::Confirm).await?;
+    device.bond().await?;
+    Ok(None)
+}
 #[cfg(test)]
 mod tests {
     use super::*;

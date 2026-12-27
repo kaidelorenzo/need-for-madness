@@ -1,8 +1,7 @@
-//! One BLE GATT protocol on all desktops. Both directions use standard ATT write
+//! One BLE GATT protocol on all platforms. Both directions use standard ATT write
 //! responses, avoiding a second notification/retransmission protocol. Each node
 //! provides a server and opens a client to its peer; the game sees one duplex stream.
 mod discovery;
-#[cfg(target_os = "windows")]
 pub(super) mod pairing;
 mod server;
 mod session;
@@ -15,7 +14,12 @@ use super::{
     wire,
 };
 use crate::direct::Advertisement;
-use bluest::{Adapter, AdvertisingDevice, Device};
+#[cfg(target_os = "android")]
+pub(super) mod android;
+#[cfg(target_os = "android")]
+use android::{Adapter, AdvertisingDevice, Characteristic, Device, Service};
+#[cfg(not(target_os = "android"))]
+use bluest::{Adapter, AdvertisingDevice, Characteristic, Device, Service};
 use futures::{
     FutureExt, StreamExt,
     future::{AbortHandle, Abortable, LocalBoxFuture},
@@ -32,10 +36,9 @@ const OPEN: Uuid = Uuid::from_u128(0x883291e3_f316_48df_921e_7b67118fead2);
 const STATUS: Uuid = Uuid::from_u128(0x883291e3_f316_48df_921e_7b67118fead3);
 const DATA: Uuid = Uuid::from_u128(0x883291e3_f316_48df_921e_7b67118fead4);
 const PRESENCE: Uuid = Uuid::from_u128(0x883291e3_f316_48df_921e_7b67118fead5);
-// Allow time for Windows consent before the remote receives OPEN. Incoming
+// Allow time for pairing consent before the remote receives OPEN. Incoming
 // requests and the wire handshake still have the usual ten-second limit.
-const INVITE_TIMEOUT: Duration =
-    Duration::from_secs(if cfg!(target_os = "windows") { 25 } else { 10 });
+const INVITE_TIMEOUT: Duration = Duration::from_secs(25);
 type Wire =
     Framed<tokio_util::compat::Compat<session::Pipe>, tokio_util::codec::LengthDelimitedCodec>;
 struct Remote {
@@ -43,16 +46,15 @@ struct Remote {
     seen: Instant,
 }
 struct Connected {
-    #[cfg(target_os = "windows")]
     bond: Option<pairing::TemporaryBond>,
     device: Device,
     peer: u64,
     own: u32,
     remote: u32,
-    data: bluest::Characteristic,
+    data: Characteristic,
     limit: usize,
 }
-async fn game_service(adapter: &Adapter, device: &Device) -> io::Result<bluest::Service> {
+async fn game_service(adapter: &Adapter, device: &Device) -> io::Result<Service> {
     if !device.is_connected().await {
         adapter
             .connect_device(device)
@@ -74,7 +76,7 @@ async fn connect(
     own: u32,
     hello: Vec<u8>,
     remote_epoch: futures::channel::oneshot::Receiver<u32>,
-    #[cfg(target_os = "windows")] prompts: Option<pairing::PairingOptions>,
+    prompts: Option<pairing::PairingOptions>,
 ) -> io::Result<Connected> {
     let service = game_service(&adapter, &device).await?;
     let attributes = service
@@ -89,17 +91,12 @@ async fn connect(
             .ok_or(io::ErrorKind::NotFound)
     };
     let open = find(OPEN)?;
-    #[cfg(target_os = "windows")]
     let bond = pairing::open(
         prompts,
         || open.write(&hello),
         |options| pairing::pair(&device, options),
     )
     .await?;
-    #[cfg(not(target_os = "windows"))]
-    open.write(&hello)
-        .await
-        .map_err(|e| io::Error::other(format!("opening encrypted link (check pairing): {e}")))?;
     // Both directions already send OPEN. A separate STATUS read can fail on
     // Windows even after the encrypted write was acknowledged.
     let remote = remote_epoch
@@ -112,7 +109,6 @@ async fn connect(
         .unwrap_or(20)
         .clamp(20, 512);
     Ok(Connected {
-        #[cfg(target_os = "windows")]
         bond,
         device,
         peer,
@@ -200,7 +196,6 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
     let mut losses =
         FuturesUnordered::<LocalBoxFuture<'static, (u64, u32, u32, io::Result<bool>)>>::new();
     let mut deadlines = BTreeMap::<u64, Instant>::new();
-    #[cfg(target_os = "windows")]
     let mut pairing_ui = None;
     let mut timer = Box::pin(nfm_runtime::sleep(Duration::from_secs(1)));
     loop {
@@ -337,7 +332,6 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                     .await
                     .map_err(|e| io::Error::other(format!("updating LE advertisement: {e}")))?;
             }
-            #[cfg(target_os = "windows")]
             Next::Command(Command::PairOnJoin { peer, options }) => {
                 pairing_ui = Some((peer, options));
             }
@@ -355,10 +349,7 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 reliable,
             }) => links.send(driver, peer, bytes, reliable)?,
             Next::Command(Command::Disconnect) => {
-                #[cfg(target_os = "windows")]
-                {
-                    pairing_ui = None;
-                }
+                pairing_ui = None;
                 links.clear(driver);
                 sessions.clear();
                 for (_, watch) in std::mem::take(&mut watches) {
@@ -402,7 +393,6 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 }
                 pending.remove(&id);
                 if let Ok(Connected {
-                    #[cfg(target_os = "windows")]
                     bond,
                     device,
                     peer,
@@ -431,7 +421,6 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                         remote,
                         limit,
                         Box::new(move |bytes| {
-                            #[cfg(target_os = "windows")]
                             let _keep_paired = &bond;
                             let data = data.clone();
                             async move { data.write(&bytes).await.map_err(io::Error::other) }
@@ -573,8 +562,11 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 && peer.output_available()
                 && !pending.contains(&id)
                 && (remotes.contains_key(&id)
-                    || (cfg!(any(target_os = "linux", target_os = "windows"))
-                        && peer.client.is_some()))
+                    || (cfg!(any(
+                        target_os = "linux",
+                        target_os = "windows",
+                        target_os = "android"
+                    )) && peer.client.is_some()))
             {
                 if connecting.len() >= MAX_PEERS * 2 {
                     break;
@@ -589,7 +581,6 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 let own = peer.own;
                 let hello = peer.opening(protocol, driver.id);
                 let remote_epoch = peer.remote_epoch();
-                #[cfg(target_os = "windows")]
                 let prompts = pairing_ui
                     .take_if(|(peer, _)| *peer == id && client.is_none())
                     .map(|(_, prompts)| prompts);
@@ -605,17 +596,8 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                                     let device =
                                         discovery::resolve(&adapter, device, client.as_deref())
                                             .await?;
-                                    connect(
-                                        adapter,
-                                        device,
-                                        id,
-                                        own,
-                                        hello,
-                                        remote_epoch,
-                                        #[cfg(target_os = "windows")]
-                                        prompts,
-                                    )
-                                    .await
+                                    connect(adapter, device, id, own, hello, remote_epoch, prompts)
+                                        .await
                                 },
                             )
                             .await,
