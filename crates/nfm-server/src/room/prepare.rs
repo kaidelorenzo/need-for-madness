@@ -129,7 +129,10 @@ mod tests {
             room_key: None,
             listed: false,
             visibility_revision: 0,
-            settings: Settings::default(),
+            settings: Settings {
+                fill_bots: false,
+                ..Settings::default()
+            },
             generation: 1,
             settings_revision: 0,
             members,
