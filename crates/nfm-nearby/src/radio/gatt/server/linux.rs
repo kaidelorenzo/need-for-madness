@@ -1,4 +1,5 @@
 use super::{ATTRIBUTES, Request, answer};
+use crate::radio::beacon::{Beacon, GAME};
 use bluer::{
     Adapter, adv,
     gatt::local::{
@@ -7,11 +8,51 @@ use bluer::{
     },
 };
 use futures::{FutureExt, channel::oneshot};
-use std::io;
+use std::{io, time::Duration};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Format {
+    Full,
+    ServiceData,
+    ServiceOnly,
+}
+
+impl Format {
+    fn packet(self, beacon: &Beacon, title: &str) -> adv::Advertisement {
+        let mut packet = adv::Advertisement {
+            advertisement_type: adv::Type::Peripheral,
+            ..Default::default()
+        };
+        if self == Self::ServiceOnly {
+            packet.service_uuids.insert(GAME);
+        } else {
+            packet.service_data.insert(GAME, beacon.encode().to_vec());
+            if self == Self::Full {
+                packet.local_name = Some(beacon.local_name(title));
+            }
+        }
+        packet
+    }
+
+    fn fallback(self, error: &bluer::ErrorKind) -> Option<Self> {
+        use bluer::ErrorKind::{Failed, InvalidArguments, InvalidLength, NotSupported};
+        match (self, error) {
+            (Self::Full, Failed | InvalidArguments | InvalidLength | NotSupported) => {
+                Some(Self::ServiceData)
+            }
+            (Self::ServiceData, Failed | InvalidArguments | InvalidLength | NotSupported) => {
+                Some(Self::ServiceOnly)
+            }
+            _ => None,
+        }
+    }
+}
+
 pub(in crate::radio::gatt) struct Server {
     adapter: Adapter,
     _application: ApplicationHandle,
     advertisement: Option<adv::AdvertisementHandle>,
+    format: Format,
     requests: async_channel::Receiver<Request>,
 }
 impl Server {
@@ -96,38 +137,53 @@ impl Server {
             adapter,
             _application: application,
             advertisement: None,
+            format: Format::Full,
             requests,
         })
     }
-    pub async fn advertise(
-        &mut self,
-        announcement: Option<(super::super::super::beacon::Beacon, String)>,
-    ) -> io::Result<()> {
+    pub async fn advertise(&mut self, announcement: Option<(Beacon, String)>) -> io::Result<()> {
+        let Some((beacon, title)) = announcement else {
+            self.advertisement = None;
+            return Ok(());
+        };
+        // The GATT presence value changes independently of the static UUID.
+        if self.format == Format::ServiceOnly && self.advertisement.is_some() {
+            return Ok(());
+        }
         let replacing = self.advertisement.take().is_some();
-        if let Some((beacon, title)) = announcement {
-            let packet = adv::Advertisement {
-                advertisement_type: adv::Type::Peripheral,
-                // 3 bytes of flags + 2 field bytes + 16 UUID + 9 beacon = 30.
-                // The name is optional metadata in the scan response.
-                service_data: [(super::super::GAME, beacon.encode().to_vec())].into(),
-                local_name: Some(beacon.local_name(&title)),
-                ..Default::default()
-            };
+        let mut format = self.format;
+        loop {
+            let packet = format.packet(&beacon, &title);
             // BlueR unregisters on a background task. On a single-slot adapter
             // the previous beacon can still occupy the slot during replacement.
             let mut registration = self.adapter.advertise(packet.clone()).await;
             for delay in [25, 75, 150] {
-                if !replacing
-                    || !matches!(&registration, Err(e) if matches!(e.kind, bluer::ErrorKind::NotPermitted | bluer::ErrorKind::InProgress))
+                if !matches!(&registration, Err(e) if e.kind == bluer::ErrorKind::InProgress
+                    || (replacing && matches!(e.kind, bluer::ErrorKind::Failed | bluer::ErrorKind::NotPermitted)))
                 {
                     break;
                 }
-                nfm_runtime::sleep(std::time::Duration::from_millis(delay)).await;
+                nfm_runtime::sleep(Duration::from_millis(delay)).await;
                 registration = self.adapter.advertise(packet.clone()).await;
             }
-            self.advertisement = Some(registration.map_err(io::Error::other)?);
+            match registration {
+                Ok(handle) => {
+                    self.advertisement = Some(handle);
+                    self.format = format;
+                    return Ok(());
+                }
+                Err(error) => {
+                    let Some(next) = format.fallback(&error.kind) else {
+                        return Err(io::Error::other(format!(
+                            "BlueZ {} ({format:?}): {error}",
+                            self.adapter.name()
+                        )));
+                    };
+                    tracing::debug!(%error, ?next, "Retrying with a smaller Bluetooth advertisement");
+                    format = next;
+                }
+            }
         }
-        Ok(())
     }
     pub async fn next(&mut self) -> Option<Request> {
         self.requests.recv().await.ok()
@@ -137,5 +193,61 @@ impl Drop for Server {
     fn drop(&mut self) {
         self.requests.close();
         while self.requests.try_recv().is_ok() {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hidden() -> Beacon {
+        Beacon {
+            id: 1,
+            protocol: 0,
+            listed: false,
+            racing: false,
+            players: 1,
+            capacity: 8,
+            bootstrap: false,
+        }
+    }
+
+    #[test]
+    fn bluez_registration_failure_reduces_the_advertisement_to_the_game_uuid() {
+        let beacon = hidden();
+        let data = Format::Full.fallback(&bluer::ErrorKind::Failed).unwrap();
+        let packet = data.packet(&beacon, "Test game");
+        assert_eq!(packet.service_data[&GAME], beacon.encode());
+        assert!(packet.local_name.is_none());
+        let minimal = data.fallback(&bluer::ErrorKind::InvalidLength).unwrap();
+        let packet = minimal.packet(&beacon, "Test game");
+        assert!(packet.service_uuids.contains(&GAME));
+        assert!(packet.local_name.is_none() && packet.service_data.is_empty());
+        assert_eq!(minimal.fallback(&bluer::ErrorKind::Failed), None);
+        assert_eq!(
+            Format::Full.fallback(&bluer::ErrorKind::NotAuthorized),
+            None
+        );
+    }
+
+    #[test]
+    #[ignore = "requires powered Bluetooth and registers temporary unlisted advertisements"]
+    fn bluez_registers_compact_packets_during_discovery() {
+        nfm_runtime::block_on(async {
+            let adapter = bluest::Adapter::default().await.unwrap();
+            let _scan = adapter.scan(&[]).await.unwrap();
+            let mut server = Server::new().await.unwrap();
+            for format in [Format::ServiceData, Format::ServiceOnly] {
+                server.format = format;
+                server
+                    .advertise(Some((hidden(), String::new())))
+                    .await
+                    .unwrap();
+                assert_eq!(server.format, format);
+                server.advertise(None).await.unwrap();
+                nfm_runtime::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .unwrap();
     }
 }

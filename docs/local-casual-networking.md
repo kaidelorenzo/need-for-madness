@@ -126,6 +126,13 @@ OPEN writer by BlueZ address on Linux or by Bluetooth device ID on Windows.
 Beacons contain no SSID, Wi-Fi password or private room key. Hidden presence keeps
 peer addressing available without listing a public room.
 
+If BlueZ rejects the full advertisement, Linux retries without the local name
+and then with just the service UUID. With the UUID alone, browsers read room
+details from GATT. If all formats fail, the browser keeps scanning and serving
+GATT. Joining then depends on the host identifying the incoming connection.
+For a listed game, Linux also retries with scanning paused. If publication
+still fails, the lobby shows the Bluetooth error.
+
 Each stream uses the existing NFMB protocol/identity handshake and two-byte
 little-endian length codec, bounded to 16 KiB. The existing Yamux/lobby/GGRS stack
 is unchanged. Epochs reject delayed writes from either end of an old connection;
@@ -141,8 +148,8 @@ Windows builds need the Bluetooth capability and peripheral-capable hardware.
 The macOS `DOCS_RS=1` cross-check verifies Rust API use, not native linking.
 
 To check local BlueZ registration with a powered adapter, run
-`cargo test -p nfm-nearby bluez_scans_while_updating_hidden_presence -- --ignored`.
-It starts a scan and updates an unlisted test beacon. Confirm actual discovery
+`cargo test -p nfm-nearby --lib -- radio::gatt:: --ignored --test-threads=1`.
+These checks scan and register unlisted test beacons in all three formats. Confirm actual discovery
 with two machines by hosting a listed Bluetooth game on each in turn and
 checking that the other sees it appear and disappear.
 

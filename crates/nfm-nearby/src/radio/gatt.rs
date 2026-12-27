@@ -165,6 +165,8 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
     // Service data and local-name scan responses need not carry a separate
     // service UUID list. Validate both formats in Beacon::from_scan.
     let mut scan: Option<LocalBoxStream<'_, AdvertisingDevice>> = None;
+    #[cfg(target_os = "linux")]
+    let mut paused_for_host = false;
     let mut remotes = BTreeMap::<u64, Remote>::new();
     let mut probes = discovery::Probes::default();
     let mut sessions = session::Sessions::new(driver.id, protocol);
@@ -252,6 +254,10 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 scan = Some(stream.boxed_local());
             }
             Next::Command(Command::Browse(false)) => {
+                #[cfg(target_os = "linux")]
+                {
+                    paused_for_host = false;
+                }
                 scan = None;
                 probes = discovery::Probes::default();
             }
@@ -273,6 +279,38 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                     )
                 });
                 sessions.presence = announcement.as_ref().map(|(beacon, _)| beacon.encode());
+                #[cfg(target_os = "linux")]
+                {
+                    let listed = announcement.as_ref().is_some_and(|(b, _)| b.listed);
+                    if !listed && paused_for_host {
+                        server.advertise(None).await?;
+                        scan = Some(
+                            adapter
+                                .scan(&[])
+                                .await
+                                .map_err(io::Error::other)?
+                                .boxed_local(),
+                        );
+                        paused_for_host = false;
+                    }
+                    let registration = server.advertise(announcement.clone()).await;
+                    if let Err(error) = advertisement_result(listed, registration) {
+                        if scan.take().is_none() {
+                            return Err(error);
+                        }
+                        // Some controllers cannot scan and advertise together.
+                        // Incoming OPENs still identify guests by BlueZ address.
+                        paused_for_host = true;
+                        probes = discovery::Probes::default();
+                        nfm_runtime::sleep(Duration::from_millis(150)).await;
+                        server.advertise(announcement).await.map_err(|e| {
+                            io::Error::other(format!(
+                                "cannot advertise this game with scanning paused: {e}"
+                            ))
+                        })?;
+                    }
+                }
+                #[cfg(not(target_os = "linux"))]
                 server
                     .advertise(announcement)
                     .await
@@ -533,6 +571,27 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
             }
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn advertisement_result(listed: bool, result: io::Result<()>) -> io::Result<()> {
+    if listed {
+        return result;
+    }
+    // Linux and Windows hosts can open the return link from the incoming
+    // writer. Preserve scanning and the GATT server even without a beacon.
+    if let Err(error) = result {
+        tracing::warn!(%error, "Browsing without a Bluetooth advertisement");
+    }
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn advertising_failure_only_blocks_publication_of_a_listed_game() {
+    let rejected = || Err(io::Error::other("Failed to register advertisement"));
+    assert!(advertisement_result(false, rejected()).is_ok());
+    assert!(advertisement_result(true, rejected()).is_err());
 }
 
 fn failed(driver: &Driver, peer: u64, stage: &str, error: &io::Error) {

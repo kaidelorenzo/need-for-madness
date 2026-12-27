@@ -108,6 +108,22 @@ pub(super) struct Nearby {
     pub selected: Option<Game>,
 }
 impl Nearby {
+    pub fn lobby_radio_error(&self, lobby: &nfm_net::lobby::Lobby) -> Option<String> {
+        match lobby.network() {
+            nfm_net::link::Network::Nearby(hub) => hub.error(),
+            nfm_net::link::Network::Wifi(_)
+                if matches!(self.wifi_mode, Some(WifiMode::Hotspot)) =>
+            {
+                self.radios
+                    .get(&NativeKind::Bluetooth)?
+                    .hub
+                    .as_ref()?
+                    .error()
+            }
+            _ => None,
+        }
+    }
+
     pub fn lobby_transport(&self, lobby: &nfm_net::lobby::Lobby) -> Option<String> {
         use nfm_net::link::Network;
         // Wi-Fi guests use an IP socket after joining the host's network.

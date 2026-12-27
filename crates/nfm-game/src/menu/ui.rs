@@ -671,12 +671,15 @@ fn room_text(
                 .and_then(|l| nearby.lobby_transport(l))
                 .map_or_else(String::new, |label| format!("{label} | "));
             let controls = prompts.navigation(false, "leave");
+            let error = network.error.clone().or_else(|| {
+                network
+                    .lobby
+                    .as_ref()
+                    .and_then(|l| nearby.lobby_radio_error(l))
+            });
             format!(
                 "{}{}{}",
-                network
-                    .error
-                    .as_ref()
-                    .map_or_else(String::new, |e| format!("{e}\n")),
+                error.map_or_else(String::new, |e| format!("{e}\n")),
                 network
                     .lobby
                     .as_ref()
