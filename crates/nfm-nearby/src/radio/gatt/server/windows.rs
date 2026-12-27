@@ -7,8 +7,8 @@ use windows::{
         GenericAttributeProfile::{
             GattCharacteristicProperties, GattLocalCharacteristic,
             GattLocalCharacteristicParameters, GattProtectionLevel, GattReadRequestedEventArgs,
-            GattServiceProvider, GattServiceProviderAdvertisingParameters,
-            GattWriteRequestedEventArgs,
+            GattServiceProvider, GattServiceProviderAdvertisementStatus as Status,
+            GattServiceProviderAdvertisingParameters, GattWriteRequestedEventArgs,
         },
     },
     Foundation::{Deferral, TypedEventHandler},
@@ -38,7 +38,7 @@ impl Drop for Attribute {
 }
 pub(in crate::radio::gatt) struct Server {
     provider: GattServiceProvider,
-    advertised: Option<[u8; 9]>,
+    advertised: bool,
     attributes: Vec<Attribute>,
     requests: async_channel::Receiver<Request>,
 }
@@ -57,7 +57,7 @@ impl Server {
         let (events, requests) = async_channel::bounded(256);
         let mut server = Self {
             provider,
-            advertised: None,
+            advertised: false,
             attributes: Vec::new(),
             requests,
         };
@@ -70,7 +70,11 @@ impl Server {
                     GattCharacteristicProperties::Write
                 })
                 .map_err(io::Error::other)?;
-            if !read {
+            if read {
+                parameters
+                    .SetReadProtectionLevel(GattProtectionLevel::Plain)
+                    .map_err(io::Error::other)?;
+            } else {
                 parameters
                     .SetWriteProtectionLevel(GattProtectionLevel::EncryptionRequired)
                     .map_err(io::Error::other)?;
@@ -113,38 +117,52 @@ impl Server {
         }
         Ok(server)
     }
-    #[allow(
-        clippy::unused_async,
-        clippy::unused_async_trait_impl,
-        reason = "All native servers expose the same async operation; BlueZ requires awaiting it"
-    )]
     pub async fn advertise(
         &mut self,
         announcement: Option<(super::super::super::beacon::Beacon, String)>,
     ) -> io::Result<()> {
-        // Windows only publishes service data, so title changes need no restart.
-        let next = announcement.map(|(beacon, _)| beacon.encode());
-        update_advertisement(&mut self.advertised, next, |data| {
-            let Some(data) = data else {
-                return self.provider.StopAdvertising().map_err(io::Error::other);
-            };
-            let parameters =
-                GattServiceProviderAdvertisingParameters::new().map_err(io::Error::other)?;
-            parameters
-                .SetIsConnectable(true)
-                .map_err(io::Error::other)?;
-            parameters
-                .SetIsDiscoverable(true)
-                .map_err(io::Error::other)?;
-            let writer = DataWriter::new().map_err(io::Error::other)?;
-            writer.WriteBytes(&data).map_err(io::Error::other)?;
-            parameters
-                .SetServiceData(&writer.DetachBuffer().map_err(io::Error::other)?)
-                .map_err(io::Error::other)?;
-            self.provider
-                .StartAdvertisingWithParameters(&parameters)
-                .map_err(io::Error::other)
+        // Advertising the 128-bit service UUID and a second copy in a service
+        // data section exceeds a legacy packet. Keep the UUID stable and let
+        // browsers read current room details from public PRESENCE.
+        if announcement.is_none() {
+            if self.advertised {
+                self.provider.StopAdvertising().map_err(io::Error::other)?;
+                self.advertised = false;
+            }
+            return Ok(());
+        }
+        if self.advertised
+            && started(
+                self.provider
+                    .AdvertisementStatus()
+                    .map_err(io::Error::other)?,
+            )?
+        {
+            return Ok(());
+        }
+        let parameters =
+            GattServiceProviderAdvertisingParameters::new().map_err(io::Error::other)?;
+        parameters
+            .SetIsConnectable(true)
+            .map_err(io::Error::other)?;
+        parameters
+            .SetIsDiscoverable(true)
+            .map_err(io::Error::other)?;
+        self.provider
+            .StartAdvertisingWithParameters(&parameters)
+            .map_err(io::Error::other)?;
+        self.advertised = true;
+        super::super::wire::bounded_for(std::time::Duration::from_secs(3), async {
+            while !started(
+                self.provider
+                    .AdvertisementStatus()
+                    .map_err(io::Error::other)?,
+            )? {
+                nfm_runtime::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            Ok(())
         })
+        .await
     }
     pub async fn next(&mut self) -> Option<Request> {
         self.requests.recv().await.ok()
@@ -152,7 +170,7 @@ impl Server {
 }
 impl Drop for Server {
     fn drop(&mut self) {
-        if self.advertised.is_some() {
+        if self.advertised {
             let _ = self.provider.StopAdvertising();
         }
         self.requests.close();
@@ -160,23 +178,14 @@ impl Drop for Server {
     }
 }
 
-fn update_advertisement(
-    current: &mut Option<[u8; 9]>,
-    next: Option<[u8; 9]>,
-    mut apply: impl FnMut(Option<[u8; 9]>) -> io::Result<()>,
-) -> io::Result<()> {
-    if *current == next {
-        return Ok(());
+fn started(status: Status) -> io::Result<bool> {
+    match status {
+        Status::Started | Status::StartedWithoutAllAdvertisementData => Ok(true),
+        Status::Created | Status::Stopped => Ok(false),
+        _ => Err(io::Error::other(
+            "Windows stopped Bluetooth advertising. Check peripheral support and close other Bluetooth hosts.",
+        )),
     }
-    if current.is_some() {
-        apply(None)?;
-        *current = None;
-    }
-    if next.is_some() {
-        apply(next)?;
-        *current = next;
-    }
-    Ok(())
 }
 
 fn read_handler(
@@ -198,12 +207,15 @@ fn read_handler(
                     .map_err(io::Error::other)?
                     .await
                     .map_err(io::Error::other)?;
-                let client = args
-                    .Session()
-                    .and_then(|s| s.DeviceId())
-                    .and_then(|d| d.Id())
-                    .map_err(io::Error::other)?
-                    .to_string();
+                let client = if uuid == super::super::PRESENCE {
+                    String::new()
+                } else {
+                    args.Session()
+                        .and_then(|s| s.DeviceId())
+                        .and_then(|d| d.Id())
+                        .map_err(io::Error::other)?
+                        .to_string()
+                };
                 let offset = usize::try_from(request.Offset().map_err(io::Error::other)?)
                     .map_err(io::Error::other)?;
                 let (reply, response) = oneshot::channel();
@@ -314,41 +326,12 @@ fn write_handler(
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_replacing_an_active_beacon_requires_a_restart() {
-        let mut current = None;
-        let mut calls = Vec::new();
-        let first = Some([1; 9]);
-        let second = Some([2; 9]);
-        for next in [None, first, first, second, None, None, first] {
-            update_advertisement(&mut current, next, |data| {
-                calls.push(data);
-                Ok(())
-            })
-            .unwrap();
-            assert_eq!(current, next);
-        }
-        assert_eq!(calls, [first, None, second, None, first]);
+#[test]
+fn advertising_must_start_before_windows_reports_success() {
+    for pending in [Status::Created, Status::Stopped] {
+        assert!(!started(pending).unwrap());
     }
-
-    #[test]
-    fn failed_replacement_preserves_the_last_successful_state() {
-        let first = Some([1; 9]);
-        let second = Some([2; 9]);
-        let mut current = first;
-        for failure in [None, second] {
-            let result = update_advertisement(&mut current, second, |data| {
-                if data == failure {
-                    return Err(io::Error::other("injected failure"));
-                }
-                Ok(())
-            });
-            assert!(result.is_err());
-            assert_eq!(current, if failure.is_none() { first } else { None });
-        }
-    }
+    assert!(started(Status::Started).unwrap());
+    assert!(started(Status::StartedWithoutAllAdvertisementData).unwrap());
+    assert!(started(Status::Aborted).is_err());
 }

@@ -21,6 +21,9 @@ impl Format {
     fn packet(self, beacon: &Beacon, title: &str) -> adv::Advertisement {
         let mut packet = adv::Advertisement {
             advertisement_type: adv::Type::Peripheral,
+            // Windows needs the LE discoverable flag for a new pairing.
+            // Scope it to the listed game, leaving adapter policy alone.
+            discoverable: beacon.listed.then_some(true),
             ..Default::default()
         };
         if self == Self::ServiceOnly {
@@ -51,7 +54,7 @@ impl Format {
 pub(in crate::radio::gatt) struct Server {
     adapter: Adapter,
     _application: ApplicationHandle,
-    advertisement: Option<adv::AdvertisementHandle>,
+    advertisement: Option<(adv::AdvertisementHandle, bool)>,
     format: Format,
     requests: async_channel::Receiver<Request>,
 }
@@ -147,7 +150,16 @@ impl Server {
             return Ok(());
         };
         // The GATT presence value changes independently of the static UUID.
-        if self.format == Format::ServiceOnly && self.advertisement.is_some() {
+        let previous = self.advertisement.as_ref().map(|(_, listed)| *listed);
+        if beacon.listed
+            && previous != Some(true)
+            && matches!(self.adapter.is_pairable().await, Ok(false))
+        {
+            tracing::warn!(
+                "BlueZ is blocking new pairings. Open Bluetooth settings on this host to allow pairing."
+            );
+        }
+        if self.format == Format::ServiceOnly && previous == Some(beacon.listed) {
             return Ok(());
         }
         let replacing = self.advertisement.take().is_some();
@@ -168,7 +180,7 @@ impl Server {
             }
             match registration {
                 Ok(handle) => {
-                    self.advertisement = Some(handle);
+                    self.advertisement = Some((handle, beacon.listed));
                     self.format = format;
                     return Ok(());
                 }
@@ -209,6 +221,16 @@ mod tests {
             players: 1,
             capacity: 8,
             bootstrap: false,
+        }
+    }
+
+    #[test]
+    fn only_listed_games_request_discoverability_in_every_packet_format() {
+        for format in [Format::Full, Format::ServiceData, Format::ServiceOnly] {
+            let mut beacon = hidden();
+            assert_eq!(format.packet(&beacon, "").discoverable, None);
+            beacon.listed = true;
+            assert_eq!(format.packet(&beacon, "").discoverable, Some(true));
         }
     }
 

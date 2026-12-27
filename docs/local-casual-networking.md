@@ -111,13 +111,13 @@ Chunks respect the negotiated ATT value size (20–512 bytes); bounded ingress
 queues reject overflow instead of silently corrupting a reliable stream.
 
 The shared nine-byte beacon carries a 48-bit process identity, protocol and room
-flags/counts. Linux and Windows publish it as 128-bit service data. Linux also
+flags/counts. Linux publishes it as 128-bit service data. Linux also
 sends the compact local name used by macOS, which supplies a service UUID and
 local name. Discovery accepts either format without requiring a separate UUID
 list. Service data takes priority because BlueZ can cache a device alias.
-Windows starts advertising directly on first use and stops before replacing
-an active beacon only when its bytes change. A title change alone leaves the
-Windows advertisement running. When only the game UUID fits, browsers can read
+Windows advertises the game UUID alone and checks that advertising starts.
+This avoids repeating the 128-bit UUID in an additional service data section
+and keeps the advertisement running as the lobby changes. Browsers read
 the same nine bytes from a public GATT presence characteristic. This can connect
 the devices while browsing, before joining a room. Each browser tracks up to
 eight such probes and refreshes successful reads every two seconds. If a host
@@ -125,6 +125,11 @@ missed the advertisement before the link opened, it can identify the incoming
 OPEN writer by BlueZ address on Linux or by Bluetooth device ID on Windows.
 Beacons contain no SSID, Wi-Fi password or private room key. Hidden presence keeps
 peer addressing available without listing a public room.
+
+Linux requests LE discoverability on the listed game's advertisement only.
+The adapter's system-wide pairing policy stays unchanged. If new pairings
+are disabled, open Bluetooth settings on the host and allow pairing before
+joining from Windows. Confirm the matching code on both devices.
 
 If BlueZ rejects the full advertisement, Linux retries without the local name
 and then with just the service UUID. With the UUID alone, browsers read room

@@ -2,11 +2,11 @@ use super::{PairingOptions, PairingPrompt, PairingRequest};
 use futures::FutureExt;
 use std::{future::IntoFuture, io};
 use windows::{
+    Devices::Bluetooth::BluetoothLEDevice,
     Devices::Enumeration::{
-        DeviceInformation, DeviceInformationCustomPairing, DeviceInformationPairing,
-        DevicePairingKinds as Kind, DevicePairingProtectionLevel, DevicePairingRequestedEventArgs,
-        DevicePairingResult, DevicePairingResultStatus as Status,
-        DeviceUnpairingResultStatus as Removed,
+        DeviceInformationCustomPairing, DeviceInformationPairing, DevicePairingKinds as Kind,
+        DevicePairingProtectionLevel, DevicePairingRequestedEventArgs, DevicePairingResult,
+        DevicePairingResultStatus as Status, DeviceUnpairingResultStatus as Removed,
     },
     Foundation::{Deferral, TypedEventHandler},
     core::HSTRING,
@@ -63,9 +63,21 @@ fn temporary(status: Status, keep: bool) -> io::Result<bool> {
     match status {
         Status::Paired => Ok(!keep),
         Status::AlreadyPaired => Ok(false),
-        Status::PairingCanceled | Status::ConnectionRejected | Status::RejectedByHandler => Err(
-            io::Error::other("Pairing declined. Choose Join to try again."),
-        ),
+        Status::PairingCanceled | Status::RejectedByHandler => Err(io::Error::other(
+            "Pairing declined. Choose Join to try again.",
+        )),
+        Status::ConnectionRejected | Status::NotReadyToPair | Status::AuthenticationNotAllowed => {
+            tracing::warn!(?status, "Bluetooth pairing unavailable");
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Open Bluetooth settings on the host, allow new pairings and retry Join.",
+            ))
+        }
+        Status::RemoteDeviceHasAssociation | Status::AuthenticationFailure => {
+            Err(io::Error::other(
+                "Bluetooth authentication failed. Check for an old pairing on both devices before retrying.",
+            ))
+        }
         Status::RequiredHandlerNotRegistered | Status::InvalidCeremonyData => Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "These devices cannot pair by confirmation alone. Pair them before joining.",
@@ -87,11 +99,15 @@ pub(in crate::radio::gatt) async fn pair(
     device: &bluest::Device,
     options: PairingOptions,
 ) -> io::Result<Option<TemporaryBond>> {
-    let info = DeviceInformation::CreateFromIdAsync(&HSTRING::from(device.id().to_string()))
+    // Pair the BLE association endpoint, not a generic device interface.
+    let native = BluetoothLEDevice::FromIdAsync(&HSTRING::from(device.id().to_string()))
         .map_err(io::Error::other)?
         .await
         .map_err(io::Error::other)?;
-    let pairing = info.Pairing().map_err(io::Error::other)?;
+    let pairing = native
+        .DeviceInformation()
+        .and_then(|info| info.Pairing())
+        .map_err(io::Error::other)?;
     if pairing.IsPaired().map_err(io::Error::other)? {
         return Ok(None);
     }
@@ -177,6 +193,22 @@ async fn respond(
         .await
         .map_err(|_| io::ErrorKind::ConnectionAborted)?;
     request.0.Accept().map_err(io::Error::other)
+}
+
+#[test]
+fn pairing_refusal_and_stale_association_offer_different_recovery() {
+    assert_eq!(
+        temporary(Status::AuthenticationNotAllowed, false)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    assert!(
+        temporary(Status::RemoteDeviceHasAssociation, false)
+            .unwrap_err()
+            .to_string()
+            .contains("old pairing")
+    );
 }
 
 #[test]
