@@ -499,13 +499,9 @@ impl Control<'_> {
                 self.save_timing(page, timing);
             }
             Page::Paint => {
-                let color = self
-                    .paint
+                self.paint
                     .parsed()
                     .ok_or("Use a six-digit RGB color, such as #E03A52")?;
-                self.paint.set(&mut selection.paint, Some(color));
-                self.network
-                    .select(selection, &self.player.0, false, &self.library)?;
                 *page = Page::Cars;
             }
             Page::Cars if preview_ready => self.start_offline(page, commands, selection)?,
@@ -682,6 +678,7 @@ impl Control<'_> {
     }
     fn paint_change(&mut self, action: Action, selection: &mut Selection) -> Result<()> {
         match action {
+            Action::PaintHex(color) => self.paint.update_channel(&mut selection.paint, Some(color)),
             Action::PaintAdjust(component, next) => {
                 self.paint.adjust(&mut selection.paint, component, next);
             }

@@ -278,6 +278,7 @@ enum Action {
     Controls,
     Paint(paint::Channel),
     PaintAdjust(paint::Component, bool),
+    PaintHex([u8; 3]),
     OriginalPaint,
     ResetPaint,
     NetworkStart,
@@ -307,7 +308,9 @@ impl Action {
     fn is_paint_action(self, page: Page) -> bool {
         match self {
             Self::Paint(_) | Self::ResetPaint => page == Page::Cars,
-            Self::PaintAdjust(_, _) | Self::OriginalPaint => page == Page::Paint,
+            Self::PaintAdjust(_, _) | Self::PaintHex(_) | Self::OriginalPaint => {
+                page == Page::Paint
+            }
             _ => false,
         }
     }

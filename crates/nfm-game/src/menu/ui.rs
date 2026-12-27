@@ -163,9 +163,12 @@ pub(super) fn update_tips(
         });
     for mut tip in &mut tips {
         tip.set_if_neq(Text::new(if *page == Page::NearbyHost {
-            host_help.unwrap_or("Games you host here are visible to nearby players. You can change visibility in the room.")
+            host_help.unwrap_or("Games you host here are visible to nearby players.")
         } else if *page == Page::NearbyDetails {
-            nearby.selected.as_ref().map_or("This game is no longer available.", super::nearby::Game::description)
+            nearby.selected.as_ref().map_or(
+                "This game is no longer available.",
+                super::nearby::Game::description,
+            )
         } else if *page == Page::Tracks && !empty {
             campaigns
                 .intro(network.choice, *selection, &library)
@@ -295,7 +298,7 @@ pub(super) fn update(
             Label::Title if *page == Page::Paint => paint.title(selection.paint),
             Label::Context if *page == Page::Paint => "CAR PAINT - RGB / HEX".into(),
             Label::Hint if *page == Page::Paint => network.error.clone().unwrap_or_else(|| {
-                "Enter #RRGGBB and apply, or adjust RGB. Changes last for this session.".into()
+                "Enter #RRGGBB or adjust RGB. Colors apply immediately for this session.".into()
             }),
             Label::Title if *page == Page::Controls => prompts.controls(),
             Label::Context if *page == Page::Controls => "CONTROLS".into(),

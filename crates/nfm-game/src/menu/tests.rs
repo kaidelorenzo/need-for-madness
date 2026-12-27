@@ -289,8 +289,8 @@ fn escape_cancels_a_pending_offline_lineup() {
 fn change_paint(app: &mut App) {
     wait(app, ready);
     action(app, Action::Paint(paint::Channel::Primary));
-    app.world_mut().resource_mut::<paint::Editor>().hex = "#DC372D".into();
-    action(app, Action::Confirm);
+    action(app, Action::PaintHex([220, 55, 45]));
+    action(app, Action::Back);
 }
 fn ready_player(app: &mut App) {
     if *app.world().resource::<Page>() == Page::Lobby {
@@ -3501,6 +3501,20 @@ fn casual_lobby() -> (App, App, std::net::SocketAddr) {
 }
 
 #[test]
+fn casual_host_has_no_lobby_visibility_toggle() {
+    let (mut host, _guest, _) = casual_lobby();
+    assert!(!room_view(&host).unwrap().listed);
+    button(&mut host, navigation::Intent::Menu(Action::Capacity));
+    assert!(
+        !host
+            .world_mut()
+            .query::<&navigation::Control>()
+            .iter(host.world())
+            .any(|control| control.intent == navigation::Intent::Menu(Action::Visibility))
+    );
+}
+
+#[test]
 fn casual_lobby_capacity_wraps_at_seven() {
     let (mut host, _guest, _) = casual_lobby();
     for expected in [2, 3, 4, 5, 6, 7, 2] {
@@ -4342,6 +4356,7 @@ fn a_running_p2p_race_survives_listener_loss_and_returns_to_its_room() {
         let (mut host, mut a, mut b, _) = three_player_room(false);
         let mut rules = room_view(&host).unwrap().settings.clone();
         rules.tick_hz = 21;
+        rules.fill_bots = false;
         host.world_mut()
             .resource_mut::<network::NetworkMenu>()
             .lobby
@@ -4487,28 +4502,34 @@ fn independent_hex_paint_controls_preview_and_restore_originals() {
     // Clicking the entry focuses it without accidentally applying or closing.
     activate(&mut app, navigation::Intent::Entry);
     assert_eq!(*app.world().resource::<Page>(), Page::Paint);
-    app.world_mut().write_message(KeyboardInput {
-        key_code: KeyCode::Digit1,
-        logical_key: Key::Character("1a2b3c".into()),
-        state: ButtonState::Pressed,
-        text: Some("1a2b3c".into()),
-        repeat: false,
-        window: Entity::PLACEHOLDER,
-    });
-    app.update();
+    let type_hex = |app: &mut App, digits: &str| {
+        app.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::Digit1,
+            logical_key: Key::Character(digits.into()),
+            state: ButtonState::Pressed,
+            text: Some(digits.into()),
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+    };
+    type_hex(&mut app, "1a2");
+    assert_eq!(app.world().resource::<Selection>().paint, None);
+    type_hex(&mut app, "b3c");
     assert_eq!(app.world().resource::<paint::Editor>().hex, "1a2b3c");
     assert!(app.world().get::<bevy::text::EditableText>(field).is_some());
-    activate(&mut app, navigation::Intent::Menu(Action::Confirm));
+    assert_eq!(*app.world().resource::<Page>(), Page::Paint);
     assert_eq!(
         app.world().resource::<Selection>().paint.unwrap().primary,
         Some([26, 43, 60])
     );
+    activate(&mut app, navigation::Intent::Menu(Action::Back));
     activate(
         &mut app,
         navigation::Intent::Menu(Action::Paint(paint::Channel::Secondary)),
     );
-    app.world_mut().resource_mut::<paint::Editor>().hex = "#C0FFEE".into();
-    activate(&mut app, navigation::Intent::Menu(Action::Confirm));
+    type_hex(&mut app, "#C0FFEE");
+    action(&mut app, Action::Confirm);
     assert_eq!(
         app.world().resource::<Selection>().paint,
         Some(nfm_sim::definition::CarPaint {
@@ -4724,6 +4745,9 @@ fn session_paint_is_remembered_per_model_and_resets_in_a_new_app() {
 #[test]
 fn lobby_preview_shares_painted_grid_and_keeps_the_guest_position_at_launch() {
     let (mut host, mut guest, _) = casual_lobby();
+    if room_view(&host).unwrap().settings.fill_bots {
+        action(&mut host, Action::Bots);
+    }
     action(&mut guest, Action::Confirm);
     action(&mut guest, Action::Next);
     change_paint(&mut guest);

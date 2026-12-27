@@ -112,8 +112,8 @@ or **Spectate**, or select **Host a public nearby game** and pick one mode.
 
 Only LAN games appear in LAN discovery. Hotspot and Wi-Fi Direct games listen
 only on the address of the network they create. Entering the host’s ordinary
-LAN address won’t join those games. **Show in nearby games** changes visibility
-within the selected mode. Ordinary **Host** rooms start private.
+LAN address won’t join those games. Public rooms advertise through the selected
+mode for the lifetime of the room. Ordinary **Host** rooms stay unlisted.
 
 Direct address entry works on LANs, routed networks and VPNs. LAN discovery
 requires multicast UDP 5353 and the game’s TCP/UDP ports. See

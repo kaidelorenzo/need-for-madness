@@ -37,8 +37,8 @@ Windows also offers Wi-Fi Direct and macOS offers Apple nearby. Physical
 testing across hardware and operating systems is still pending.
 Descriptions follow keyboard/controller focus or mouse hover. LAN uses an
 existing network; the other choices explain which devices can connect and
-whether Wi-Fi will be changed. Public hosting is explicit; room visibility can
-still be changed inside the lobby.
+whether Wi-Fi will be changed. The hosting choice determines visibility for
+the lifetime of the room.
 
 Connection progress distinguishes Bluetooth connection, obtaining hotspot details,
 joining Wi-Fi and opening the game lobby. Hotspot creation progress/errors also
@@ -50,8 +50,8 @@ canceled task cannot overwrite a newer attempt's progress.
 ## Hosting and discovery boundaries
 
 The browser combines supported discovery sources. A public room advertises
-only through its hosting mode. The visibility toggle and room-control transfers
-preserve that choice. Only ordinary IP rooms publish LAN records. A Bluetooth
+only through its hosting mode. Room-control transfers preserve that choice.
+Only LAN games publish LAN records. A Bluetooth
 hotspot listing is a setup offer and is hidden on platforms without a hotspot
 client.
 
@@ -180,8 +180,8 @@ of external changes.
 `nfm-nearby::lan` uses `mdns-sd` 0.21.7 for `_nfm._tcp.local.` discovery.
 The game advertises visible LAN rooms from their physical TCP listener, even
 when room-controls ownership transfers or a race temporarily owns the UDP socket.
-It withdraws private/closed rooms. Existing direct-host rooms start private;
-“On this network (LAN)” explicitly opts into discovery. Listings contain a protocol
+It withdraws closed rooms. Direct-host rooms stay unlisted. Choose “Host a public
+nearby game” then “On this network (LAN)” to advertise. Listings contain a protocol
 version, public title, player count, capacity and race status, not credentials.
 
 Discovery resolves IPv4/IPv6 endpoints (including receiving-interface IPv6 scope),

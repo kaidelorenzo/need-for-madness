@@ -103,6 +103,7 @@ fn update(
     mut settings: ResMut<super::settings::Panel>,
     mut fields: Query<(&mut EditableText, &mut Field)>,
     mut editing: Editing,
+    mut actions: MessageWriter<super::Action>,
 ) {
     let Some(network) = network
         .as_deref_mut()
@@ -128,6 +129,11 @@ fn update(
             value(page, network, &mut paint, &mut settings).clone_from(&entered);
             field.0 = entered;
             network.error = None;
+            if page == Page::Paint
+                && let Some(color) = paint.parsed()
+            {
+                actions.write(super::Action::PaintHex(color));
+            }
         }
         if let Some(error) = error {
             network.error = Some(format!("Clipboard unavailable: {error}"));

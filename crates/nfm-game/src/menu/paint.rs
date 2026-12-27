@@ -95,10 +95,14 @@ impl Editor {
         ])
     }
     pub fn set(&mut self, paint: &mut Option<CarPaint>, color: Option<[u8; 3]>) {
+        self.update_channel(paint, color);
+        self.refresh(*paint);
+    }
+    // Keep typed text and cursor position intact during live edits.
+    pub fn update_channel(&self, paint: &mut Option<CarPaint>, color: Option<[u8; 3]>) {
         let mut updated = paint.unwrap_or_default();
         self.channel.set(&mut updated, color);
         *paint = (updated != CarPaint::default()).then_some(updated);
-        self.refresh(*paint);
     }
     pub fn adjust(&mut self, paint: &mut Option<CarPaint>, component: Component, next: bool) {
         let mut color = self.color(*paint);

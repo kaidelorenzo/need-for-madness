@@ -340,15 +340,7 @@ impl Context<'_> {
             && host
             && let Some(view) = lobby.and_then(nfm_net::lobby::Lobby::view)
         {
-            if view.kind == nfm_net::lobby::Kind::Casual {
-                specs.push(Spec::new(
-                    format!(
-                        "Show in nearby games: {}",
-                        if view.listed { "On" } else { "Off" }
-                    ),
-                    Intent::Menu(Action::Visibility),
-                ));
-            } else if view.room_key.is_some() {
+            if view.kind == nfm_net::lobby::Kind::Authoritative && view.room_key.is_some() {
                 specs.push(visibility_spec(view.listed));
             }
             specs.push(Spec::new(
@@ -465,9 +457,6 @@ impl Context<'_> {
         let paint = self.selection.as_ref().and_then(|s| s.paint);
         let color = self.paint.color(paint);
         let mut specs = vec![Spec::new(&self.paint.hex, Intent::Entry)];
-        let mut apply = Spec::new("Apply RGB color", Intent::Menu(Action::Confirm));
-        apply.enabled = self.paint.parsed().is_some();
-        specs.push(apply);
         for component in crate::menu::paint::Component::ALL {
             for (suffix, next) in [("-", false), ("+", true)] {
                 let value = color[component.index()];
