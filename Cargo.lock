@@ -2340,6 +2340,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "corelocation-rs"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3abe5f791a46c82b9e24c179df413fd3fbdca6a6632708b5abe2c09b1d8066ce"
+dependencies = [
+ "apple-cf",
+ "doom-fish-utils",
+ "libc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "corewlan"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20e11a19702df6f31373366aa960e084e884e586cf4cf449e7b67a486b90b285"
+dependencies = [
+ "bitflags 2.13.2",
+]
+
+[[package]]
 name = "cpal"
 version = "0.17.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4227,7 +4249,10 @@ dependencies = [
  "bluest",
  "bytes",
  "corebluetooth-rs",
+ "corelocation-rs",
+ "corewlan",
  "dbus",
+ "dispatch2",
  "futures",
  "getrandom 0.4.3",
  "hex",

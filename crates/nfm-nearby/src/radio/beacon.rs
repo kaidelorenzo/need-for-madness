@@ -120,7 +120,7 @@ mod tests {
                 racing: true,
                 players,
                 capacity: 8,
-                bootstrap: false,
+                bootstrap: players % 2 == 0,
             };
             let name = b.local_name("Local race ééé");
             assert!(name.len() <= 26);
@@ -131,7 +131,15 @@ mod tests {
             assert_eq!(Beacon::decode(&b.encode(), GAME, 144).unwrap(), b);
             assert!(Beacon::decode(&b.encode(), GAME, 143).is_err());
             assert!(Beacon::decode(&b.encode()[..8], GAME, 144).is_err());
-            let props = b.properties(Some(b.local_name("Local race")));
+            let decoded = Beacon::from_name(&name, 144).unwrap();
+            let props = decoded.properties(Some(name));
+            assert_eq!(props.contains_key("bootstrap"), b.bootstrap);
+            if b.bootstrap {
+                assert_eq!(
+                    Advertisement::from_properties(&props, 144).unwrap().port,
+                    crate::bootstrap::PORT
+                );
+            }
             assert_eq!(
                 Advertisement::from_properties(&props, 144).unwrap().players,
                 players

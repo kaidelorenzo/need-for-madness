@@ -149,6 +149,12 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
     let adapter = Adapter::default().await.map_err(io::Error::other)?;
     wire::bounded(async { adapter.wait_available().await.map_err(io::Error::other) }).await?;
     let mut server = server::Server::new().await?;
+    // Windows delivers the scan response separately. Filtering by UUID
+    // can discard the Linux host's name packet carrying the hotspot flag.
+    // discover() still validates the game beacon and protocol.
+    #[cfg(target_os = "windows")]
+    let services = [];
+    #[cfg(not(target_os = "windows"))]
     let services = [GAME];
     let mut scan: Option<LocalBoxStream<'_, AdvertisingDevice>> = None;
     let mut remotes = BTreeMap::<u64, Remote>::new();

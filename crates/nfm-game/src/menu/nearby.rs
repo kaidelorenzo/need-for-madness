@@ -10,7 +10,6 @@ pub(super) enum Target {
         address: nfm_net::NativeAddress,
         radio: NativeKind,
     },
-    #[cfg(target_os = "linux")]
     Hotspot(nfm_net::NativeAddress),
     #[cfg(target_os = "windows")]
     Direct {
@@ -39,9 +38,8 @@ impl Game {
             } => {
                 "macOS only. Apple nearby connects Macs directly. Windows and Linux cannot join this mode."
             }
-            #[cfg(target_os = "linux")]
             Target::Hotspot(_) => {
-                "Linux only. Bluetooth finds the host, then the game joins its temporary Wi-Fi network. Your current Wi-Fi connection may be interrupted."
+                "Windows, macOS and Linux. Bluetooth finds the host, then the game joins its temporary Wi-Fi network. Your current Wi-Fi connection may be interrupted."
             }
             #[cfg(target_os = "windows")]
             Target::Direct { .. } => {
@@ -61,7 +59,6 @@ impl Game {
                 radio: NativeKind::Apple,
                 ..
             } => "Apple nearby",
-            #[cfg(target_os = "linux")]
             Target::Hotspot(_) => "Wi-Fi via Bluetooth",
             #[cfg(target_os = "windows")]
             Target::Direct { .. } => "Wi-Fi Direct",
@@ -97,7 +94,6 @@ pub(super) struct Nearby {
     native_room: bool,
     #[cfg(target_os = "windows")]
     pub direct: direct::Controller,
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
     connection: connection::Connection,
     failed: bool,
     pub error: Option<String>,
@@ -117,7 +113,6 @@ impl Nearby {
     }
 
     pub fn cancel_connect(&mut self) {
-        #[cfg(any(target_os = "linux", target_os = "windows"))]
         self.connection.cancel();
         // Discovery can withdraw a listing while its connection is opening.
         // Cancellation follows the selected session owner, not the live listing.
@@ -131,7 +126,6 @@ impl Nearby {
     }
     pub fn connection_status(&self) -> &'static str {
         match self.selected.as_ref().map(|game| &game.target) {
-            #[cfg(target_os = "linux")]
             Some(Target::Hotspot(_)) => self
                 .connection
                 .stage()
@@ -217,7 +211,6 @@ impl Nearby {
     pub fn game(&self, id: u64) -> Option<&Game> {
         self.games.iter().find(|g| g.info.id == id)
     }
-    #[cfg(target_os = "linux")]
     pub fn connect_hotspot(
         &mut self,
         address: nfm_net::NativeAddress,
@@ -255,7 +248,7 @@ pub(super) fn host_help(action: super::Action) -> Option<&'static str> {
         Action::HostBluetooth => Some(bluetooth_help()),
         #[cfg(target_os = "linux")]
         Action::HostHotspot => Some(
-            "Linux only. Create temporary Wi-Fi; Bluetooth handles discovery and joining. Your current Wi-Fi connection may be interrupted.",
+            "Host on Linux. Windows, macOS and Linux players can join via Bluetooth and Wi-Fi. Your current Wi-Fi connection may be interrupted.",
         ),
         #[cfg(target_os = "macos")]
         Action::HostApple => Some(
@@ -270,7 +263,6 @@ pub(super) fn host_help(action: super::Action) -> Option<&'static str> {
 }
 
 pub(super) fn install(app: &mut App) {
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
     app.add_systems(Update, poll_ip.before(super::network::poll));
     app.init_resource::<Nearby>().add_systems(
         Update,
@@ -284,7 +276,6 @@ pub(super) fn install(app: &mut App) {
 /// A physical lease follows the lobby into the race and back, independently of
 /// which player owns the room. Leaving setup/session ownership cancels first,
 /// before delivering any ready connection result to the lobby.
-#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn poll_ip(
     mut nearby: ResMut<Nearby>,
     mut network: Option<ResMut<NetworkMenu>>,
@@ -320,6 +311,7 @@ fn poll_ip(
     let error = nearby.hotspot.error();
     #[cfg(target_os = "windows")]
     let error = nearby.direct.error();
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     if let Some(error) = error {
         nearby.error = Some(error);
     }
@@ -490,20 +482,15 @@ impl Nearby {
                 if let Some(hub) = &radio.hub {
                     self.games
                         .extend(hub.games().into_iter().map(|(address, info)| {
-                            #[cfg(target_os = "linux")]
-                            let target = if hub.is_hotspot(address.node) {
-                                Target::Hotspot(address)
-                            } else {
-                                Target::Native {
-                                    address,
-                                    radio: kind,
-                                }
-                            };
-                            #[cfg(not(target_os = "linux"))]
-                            let target = Target::Native {
-                                address,
-                                radio: kind,
-                            };
+                            let target =
+                                if kind == NativeKind::Bluetooth && hub.is_hotspot(address.node) {
+                                    Target::Hotspot(address)
+                                } else {
+                                    Target::Native {
+                                        address,
+                                        radio: kind,
+                                    }
+                                };
                             Game::new(info, target)
                         }));
                 }
@@ -571,7 +558,5 @@ fn metadata(
 #[cfg(target_os = "windows")]
 mod direct;
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod connection;
-#[cfg(target_os = "linux")]
 mod hotspot;

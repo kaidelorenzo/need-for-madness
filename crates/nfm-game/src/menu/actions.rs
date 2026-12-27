@@ -257,7 +257,6 @@ impl Control<'_> {
                         let hub = self.nearby.select_radio(radio)?;
                         self.network.connect_native(hub, address, spectating)?;
                     }
-                    #[cfg(target_os = "linux")]
                     super::nearby::Target::Hotspot(address) => {
                         self.nearby.connect_hotspot(address, spectating)?;
                     }

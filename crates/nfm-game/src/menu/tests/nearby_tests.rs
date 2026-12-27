@@ -373,3 +373,48 @@ fn native_message_hubs() -> (
     }
     (a, b, tasks)
 }
+
+#[test]
+fn bluetooth_hotspot_listing_opens_wifi_setup_instead_of_a_native_lobby() {
+    let (host, guest, _tasks) = native_message_hubs();
+    let mut app = home_app();
+    app.world_mut()
+        .resource_mut::<nearby::Nearby>()
+        .inject_radio(nearby::NativeKind::Bluetooth, guest);
+    *app.world_mut().resource_mut::<Page>() = Page::Nearby;
+    let mut properties = nfm_nearby::direct::Advertisement {
+        id: host.id(),
+        protocol: nfm_net::protocol::VERSION,
+        title: "Hotspot".into(),
+        port: nfm_nearby::bootstrap::PORT,
+        players: 1,
+        capacity: 7,
+        racing: false,
+    }
+    .properties();
+    properties.insert("bootstrap".into(), "1".into());
+    host.command(nfm_nearby::radio::Command::Advertise(Some(properties)))
+        .unwrap();
+    pump_apps(&mut [&mut app], |apps| {
+        apps[0]
+            .world()
+            .resource::<nearby::Nearby>()
+            .game(host.id())
+            .is_some()
+    });
+    let game = app
+        .world()
+        .resource::<nearby::Nearby>()
+        .game(host.id())
+        .unwrap();
+    assert_eq!(game.transport_label(), "Wi-Fi via Bluetooth");
+    assert!(game.description().contains("interrupted"));
+    action(&mut app, Action::SelectNearby(host.id()));
+    action(&mut app, Action::JoinNearby(true));
+    assert_eq!(
+        app.world().resource::<nearby::Nearby>().connection_status(),
+        "Getting Wi-Fi details over Bluetooth..."
+    );
+    action(&mut app, Action::Back);
+    assert_eq!(*app.world().resource::<Page>(), Page::NearbyDetails);
+}

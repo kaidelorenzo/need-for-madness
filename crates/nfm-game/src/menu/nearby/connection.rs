@@ -6,9 +6,7 @@ use std::{future::Future, io, net::SocketAddr, time::Duration};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Stage {
-    #[cfg(target_os = "linux")]
     RequestingWifiDetails,
-    #[cfg(target_os = "linux")]
     JoiningWifi,
     #[cfg(target_os = "windows")]
     ConnectingDirect,
@@ -17,9 +15,7 @@ pub(super) enum Stage {
 impl Stage {
     pub const fn label(self) -> &'static str {
         match self {
-            #[cfg(target_os = "linux")]
             Self::RequestingWifiDetails => "Getting Wi-Fi details over Bluetooth...",
-            #[cfg(target_os = "linux")]
             Self::JoiningWifi => "Joining the host's Wi-Fi network...",
             #[cfg(target_os = "windows")]
             Self::ConnectingDirect => "Establishing Wi-Fi Direct connection...",

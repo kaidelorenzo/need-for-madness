@@ -66,6 +66,35 @@ impl Credentials {
         Ok(())
     }
 }
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+mod client;
+
+/// Keep the returned lease alive while the lobby or race uses this network.
+/// # Errors
+/// Reports invalid setup data, permission, association or IP configuration errors.
+pub async fn join(details: &Details) -> io::Result<impl Send + 'static> {
+    details.validate()?;
+    #[cfg(target_os = "linux")]
+    return crate::wifi::Lease::join(&details.credentials).await;
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    return client::join(details).await;
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    Err::<(), _>(io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(any(test, target_os = "windows", target_os = "macos"))]
+fn on_subnet(local: std::net::Ipv4Addr, prefix: u8, host: std::net::Ipv4Addr) -> bool {
+    // Use the address's own prefix. Windows also enumerates host routes.
+    if !(1..=32).contains(&prefix) {
+        return false;
+    }
+    let mask = std::net::Ipv4Addr::from(u32::MAX << (32 - prefix));
+    !local.is_unspecified()
+        && !local.is_link_local()
+        && local != host
+        && local & mask == host & mask
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,5 +122,18 @@ mod tests {
         };
         let error = bad.validate().unwrap_err().to_string();
         assert!(!error.contains("secret"));
+    }
+
+    #[test]
+    fn wait_for_an_address_on_the_hotspot_subnet() {
+        let host = "10.42.0.1".parse().unwrap();
+        let prefix = 24;
+        for invalid in [0, 33] {
+            assert!(!on_subnet("10.42.0.8".parse().unwrap(), invalid, host));
+        }
+        for address in ["0.0.0.0", "169.254.1.1", "10.42.1.2", "10.42.0.1"] {
+            assert!(!on_subnet(address.parse().unwrap(), prefix, host));
+        }
+        assert!(on_subnet("10.42.0.8".parse().unwrap(), prefix, host));
     }
 }

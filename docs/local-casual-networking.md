@@ -6,7 +6,7 @@ Updated: 2026-11-13. Native adapters and physical-radio qualification are separa
 | --- | --- | --- |
 | LAN with discovery | `mdns-sd`, TCP/UDP | Windows, Linux, macOS |
 | Bluetooth-only | Shared BLE GATT service with acknowledged writes | Windows, Linux, macOS adapters; physical interoperability and capacity need qualification |
-| Bluetooth discovery for hotspot | BLE setup, NetworkManager WPA2 association, TCP/UDP | Linux; ordinary AP networking, not Wi-Fi Direct |
+| Bluetooth discovery for hotspot | BLE setup, WPA2 association, TCP/UDP | Linux host, Linux/Windows/macOS clients |
 | Wi-Fi Direct | Windows Services; Linux owned wpa_supplicant group | Windows menu; Linux native backend/probe, desktop permission service and menu integration pending |
 | Apple Multipeer | `multipeerconnectivity-rs` | macOS; native build and hardware qualification pending |
 
@@ -28,10 +28,10 @@ The browser lists discovered games, their connection type, occupancy and whether
 a race is running. Choose a game, then Join or Spectate. Full/running games only
 allow spectating. Choose **Host a public nearby game** to open a separate
 connection picker; it shows only modes implemented for this operating system.
-Host-choice descriptions and discovered-game details state the supported desktop
-platforms: LAN supports all three, Bluetooth supports Windows/Linux/macOS, Windows Direct supports Windows, hotspot setup currently supports
-Linux, and Apple nearby supports macOS. These describe implemented adapters,
-not a claim that every OS/hardware combination has passed physical testing.
+The host picker and game details show which desktops support each option.
+Windows, Linux and macOS support LAN, Bluetooth and joining a Linux hotspot.
+Windows also offers Wi-Fi Direct and macOS offers Apple nearby. Physical
+testing across hardware and operating systems is still pending.
 Descriptions follow keyboard/controller focus or mouse hover. LAN uses an
 existing network; the other choices explain which devices can connect and
 whether Wi-Fi will be changed. Public hosting is explicit; room visibility can
@@ -46,7 +46,7 @@ canceled task cannot overwrite a newer attempt's progress.
 
 ## Connection ownership and adapter boundaries
 
-The existing Windows Direct and Linux hotspot paths share one connection
+The Windows Direct and desktop hotspot paths share one connection
 controller in `menu::nearby::connection`. Its state is idle, connecting, or
 connected. A new attempt cancels the previous one. Progress uses a bounded,
 attempt-local channel, so a late callback cannot update a subsequent attempt.
@@ -72,7 +72,7 @@ not yet enable Linux Direct in the menu or replace Windows ASP with basic P2P.
 
 ## Shared Bluetooth bearer
 
-All three desktops publish the same BLE GATT service and use `bluest` 0.6.9 for
+All three desktops publish the same BLE GATT service and use `bluest` 0.7.0 for
 central discovery, connecting and acknowledged writes. Small server adapters use
 BlueR/BlueZ on Linux, `corebluetooth-rs` on macOS and generated Windows SDK
 bindings. There are no RFCOMM/L2CAP compatibility modes. Apple Multipeer remains
@@ -113,11 +113,26 @@ The macOS `DOCS_RS=1` cross-check verifies Rust API use, not native linking.
 ## Bluetooth-assisted hotspot
 
 On Linux, choose **Host a public nearby game** → **Wi-Fi hotspot**. The host
-creates an ordinary local WPA2 network through NetworkManager. A reliable BLE
-setup request transfers credentials privately; the client associates through
-NetworkManager, then opens the TCP lobby. BLE disconnects after association or
-cancellation. Race and custom-content traffic use Wi-Fi. This is an ordinary AP,
-not Wi-Fi Direct or a multi-hop mesh. Other desktop hotspot adapters are pending.
+creates a local WPA2 network through NetworkManager. Windows, macOS and Linux
+clients select **Wi-Fi via Bluetooth** in **Nearby games** and choose **Join**
+or **Spectate**. The connected BLE setup channel supplies credentials and the
+lobby endpoint. The client opens the TCP lobby after Wi-Fi association and IP
+configuration. BLE disconnects after setup or cancellation. Races and custom
+content use Wi-Fi.
+
+Windows uses WinRT WiFiAdapter with manual reconnection. Packaged Windows
+builds need the `wiFiControl` capability. Windows may require location access
+to scan. macOS uses CoreWLAN and requests Location Services permission to read
+network names. The game does not request coordinates. Use the bundled Info.plist
+and build with Xcode and Swift. Both adapters check for a matching WPA2 network
+and an IPv4 address on the selected interface in the host subnet. On exit they
+attempt to disconnect only if they joined the hotspot and the same network name
+is still active. The OS handles reconnection to other networks.
+
+For physical testing, try each guest OS with a Linux host without shared LAN
+access. Check Join and Spectate, cancel during setup, retry, play a race, return
+to the lobby and leave. Verify that switching to another network before leaving
+keeps that connection. Check permission denial and recovery on each guest.
 
 NetworkManager operations use zbus with volatile profiles and
 `bind-activation=dbus-client`. Setup and cleanup share an ownership guard with
@@ -251,8 +266,7 @@ with a private D-Bus service. Neither qualifies physical cross-OS hardware.
 
 ## Remaining platform adapters
 
-- Windows/macOS native hotspot association; Bluetooth Classic/LE interoperability
-  needs a shared bearer adapter rather than only a common game wire format.
+- Windows/macOS hotspot hosting and physical testing of desktop clients.
 - Complete Linux Wi-Fi Direct game discovery, incoming admission and multi-client
   integration; the native NetworkManager connection foundation/probe is available.
 - Mobile game builds and Android/iOS native adapters.
