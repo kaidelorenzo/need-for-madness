@@ -828,7 +828,22 @@ impl Lobby {
     pub fn poll(&mut self) -> Result<()> {
         let now = Instant::now();
         match &mut self.role {
-            Role::Host(h) => h.poll(now)?,
+            Role::Host(h) => {
+                // A device-created group receives its IP (and possibly its port)
+                // after the lobby opens. Resolve the complete endpoint before admission.
+                if self.host.is_unspecified()
+                    && let Network::Wifi(link) = self.reserved_socket.network()
+                    && let address = link.address()?
+                    && !address.ip().is_unspecified()
+                {
+                    self.host = address.into();
+                    h.bind = self.host;
+                    if let Some(member) = h.view.members.iter_mut().find(|m| m.id == self.local) {
+                        member.address = self.host;
+                    }
+                }
+                h.poll(now)?;
+            }
             Role::Guest(g) => g.poll(now)?,
         }
         if let Role::Guest(g) = &mut self.role

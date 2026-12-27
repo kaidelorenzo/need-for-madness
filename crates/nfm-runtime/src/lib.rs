@@ -1,7 +1,7 @@
 //! Tokio adapters. Protocol state and simulation remain synchronous.
 mod sockets;
 pub use futures::future::RemoteHandle as Task;
-pub use sockets::{TcpListener, TcpStream, UdpSocket, connect, connect_host, stream};
+pub use sockets::{TcpListener, TcpStream, UdpSocket, connect, connect_from, connect_host, stream};
 use std::{future::Future, io, sync::OnceLock, time::Duration};
 fn runtime() -> io::Result<&'static tokio::runtime::Runtime> {
     static RUNTIME: OnceLock<io::Result<tokio::runtime::Runtime>> = OnceLock::new();

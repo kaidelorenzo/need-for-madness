@@ -23,12 +23,12 @@ pub(in crate::menu) struct Controller {
         nfm_runtime::Task<()>,
     )>,
     last_host: Option<Advertisement>,
-    enabled: bool,
+    link: Option<nfm_net::link::Wifi>,
 }
 impl Controller {
-    pub fn host(&mut self) {
+    pub fn host(&mut self, link: nfm_net::link::Wifi) {
         self.stop_host();
-        self.enabled = true;
+        self.link = Some(link);
     }
     pub fn refresh(&mut self) {
         self.scan = None;
@@ -42,11 +42,11 @@ impl Controller {
         }
     }
     pub fn stop_host(&mut self) {
-        if !self.enabled && self.host.is_none() && self.last_host.is_none() {
+        if self.link.is_none() && self.host.is_none() && self.last_host.is_none() {
             return;
         }
         self.host = None;
-        self.enabled = false;
+        self.link = None;
         self.last_host = None;
         self.host_error = Arc::default();
     }
@@ -86,7 +86,7 @@ impl Controller {
             self.scan = None;
         }
         self.games = self.snapshot.lock().unwrap().games.clone();
-        if self.enabled
+        if let Some(link) = self.link.clone()
             && self.host.is_none()
             && let Some(info) = advertisement.clone()
         {
@@ -94,7 +94,7 @@ impl Controller {
             let state = self.host_error.clone();
             match nfm_runtime::spawn(async move {
                 let result = async {
-                    let host = direct::Host::start(&info)?;
+                    let host = direct::Host::start(&info, move |local| link.activate(local))?;
                     loop {
                         let command = rx.recv().fuse();
                         let timer = nfm_runtime::sleep(Duration::from_millis(250)).fuse();
@@ -133,7 +133,8 @@ impl Controller {
 pub(super) async fn connect(peer: Peer) -> io::Result<Established> {
     let lease = direct::connect(&peer).await?;
     let addresses = lease.addresses.clone();
-    Established::new(lease, addresses)
+    let local = lease.local;
+    Established::new(lease, addresses, local)
 }
 
 async fn discover() -> io::Result<Vec<Peer>> {

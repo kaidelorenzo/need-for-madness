@@ -26,7 +26,7 @@ impl Drop for Lease {
     }
 }
 
-pub(super) async fn join(details: &Details) -> io::Result<impl Send + 'static> {
+pub(super) async fn join(details: &Details) -> io::Result<(impl Send + 'static, IpAddr)> {
     let IpAddr::V4(host) = details.endpoint.ip() else {
         return Err(io::ErrorKind::Unsupported.into());
     };
@@ -46,12 +46,13 @@ pub(super) async fn join(details: &Details) -> io::Result<impl Send + 'static> {
     // Association can precede DHCP. Check the selected interface, since
     // another adapter may already have an address on a similar subnet.
     loop {
-        if if_addrs::get_if_addrs()?.iter().any(|interface| {
-            link.matches(interface)
-                && matches!(&interface.addr, if_addrs::IfAddr::V4(v4)
-                if super::on_subnet(v4.ip, v4.prefixlen, host))
-        }) {
-            return Ok(lease);
+        for interface in if_addrs::get_if_addrs()? {
+            if link.matches(&interface)
+                && let if_addrs::IfAddr::V4(v4) = interface.addr
+                && super::on_subnet(v4.ip, v4.prefixlen, host)
+            {
+                return Ok((lease, IpAddr::V4(v4.ip)));
+            }
         }
         nfm_runtime::sleep(Duration::from_millis(150)).await;
     }

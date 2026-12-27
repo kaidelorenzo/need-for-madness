@@ -100,11 +100,9 @@ impl Hub {
     #[must_use]
     /// # Panics
     /// Panics if an I/O worker panicked while holding shared transport state.
-    pub fn games(&self) -> Vec<(NativeAddress, Advertisement)> {
-        self.0
-            .state
-            .lock()
-            .unwrap()
+    pub fn games(&self) -> Vec<(NativeAddress, Advertisement, bool)> {
+        let state = self.0.state.lock().unwrap();
+        state
             .discovered
             .iter()
             .map(|(peer, info)| {
@@ -114,16 +112,10 @@ impl Hub {
                         port: info.port,
                     },
                     info.clone(),
+                    state.hotspots.contains(peer),
                 )
             })
             .collect()
-    }
-    /// Whether discovery identifies this peer as an IP-network bootstrap service.
-    /// # Panics
-    /// Panics if an I/O worker poisoned shared transport state.
-    #[must_use]
-    pub fn is_hotspot(&self, peer: u64) -> bool {
-        self.0.state.lock().unwrap().hotspots.contains(&peer)
     }
     /// # Errors
     /// Reports backpressure or a closed native owner.

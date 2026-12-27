@@ -116,17 +116,21 @@ pub async fn host(
     }))
 }
 
-/// Keep the returned lease alive while the lobby or race uses this network.
+/// Return the lease and the selected adapter’s local address. Retain the lease through the race.
 /// # Errors
 /// Reports invalid setup data, permission, association or IP configuration errors.
-pub async fn join(details: &Details) -> io::Result<impl Send + 'static> {
+pub async fn join(details: &Details) -> io::Result<(impl Send + 'static, std::net::IpAddr)> {
     details.validate()?;
     #[cfg(target_os = "linux")]
-    return crate::wifi::Lease::join(&details.credentials).await;
+    {
+        let lease = crate::wifi::Lease::join(&details.credentials).await?;
+        let local = lease.local_address().await?;
+        Ok((lease, local))
+    }
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     return client::join(details).await;
     #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-    Err::<(), _>(io::ErrorKind::Unsupported.into())
+    Err::<((), std::net::IpAddr), _>(io::ErrorKind::Unsupported.into())
 }
 
 #[cfg(any(test, target_os = "windows", target_os = "macos"))]

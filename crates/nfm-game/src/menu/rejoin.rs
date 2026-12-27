@@ -7,6 +7,7 @@ use std::net::SocketAddr;
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Target {
     pub ticket: Ticket,
+    pub wifi: Option<SocketAddr>,
     pub server: Option<SocketAddr>,
     pub choice: Choice,
 }
@@ -49,6 +50,15 @@ pub(super) fn remember(
     };
     if let Some(ticket) = lobby.rejoin_ticket() {
         last.set(Target {
+            wifi: match lobby.network() {
+                nfm_net::link::Network::Wifi(link) => {
+                    let Ok(address) = link.address() else {
+                        return;
+                    };
+                    Some(address)
+                }
+                _ => None,
+            },
             ticket,
             server,
             choice,

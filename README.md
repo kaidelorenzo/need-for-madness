@@ -97,17 +97,26 @@ Peer-to-peer hosts need a reachable TCP/UDP port, with UDP connectivity
 between every pair of players. Dedicated server mode requires reaching the server
 on its directory TCP port and the room's TCP/UDP port. Sharing peer IPs does not provide automatic NAT
 traversal or a relay.
-On an existing LAN, choose **Multiplayer → Peer-to-peer → Nearby games** to
-browse visible casual rooms without entering an IP. **Host public LAN game** creates
-an advertised room; ordinary **Host** rooms remain private until their owner turns
-on **Show in nearby games**. A selected listing offers Join or Spectate. Discovery
-uses local DNS-SD/mDNS, publishes no room key and requires no internet. Network
-firewalls must allow multicast UDP 5353 as well as the game's TCP/UDP ports.
 
-LANs, routed networks and VPNs also support direct address-based joining.
-Nearby Games also offers Apple nearby rooms on macOS and native Wi-Fi Direct
-rooms on Windows. These use different platform discovery protocols; physical-device
-qualification and mobile adapters remain outstanding. See
+Choose **Multiplayer → Peer-to-peer → Nearby games** to browse all supported
+connection types together. Each listing shows how to connect. Choose **Join**
+or **Spectate**, or select **Host a public nearby game** and pick one mode.
+
+| Hosting mode | Platforms | How players connect |
+| --- | --- | --- |
+| On this network (LAN) | Windows, Linux, macOS | Discover the game on an existing network with mDNS. |
+| Bluetooth | Windows, Linux, macOS | Play directly over Bluetooth LE. |
+| Wi-Fi hotspot | Windows and Linux hosts. All three desktops can join. | Discover the game over Bluetooth and join the host’s temporary Wi-Fi network. |
+| Wi-Fi Direct | Windows | Join a Windows Wi-Fi Direct group. |
+| Apple nearby | macOS | Connect through Apple Multipeer Connectivity. |
+
+Only LAN games appear in LAN discovery. Hotspot and Wi-Fi Direct games listen
+only on the address of the network they create. Entering the host’s ordinary
+LAN address won’t join those games. **Show in nearby games** changes visibility
+within the selected mode. Ordinary **Host** rooms start private.
+
+Direct address entry works on LANs, routed networks and VPNs. LAN discovery
+requires multicast UDP 5353 and the game’s TCP/UDP ports. See
 [offline wireless implementation status](docs/local-casual-networking.md) for
 native build/permission requirements and transport limits.
 

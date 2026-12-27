@@ -41,6 +41,7 @@ impl NetworkMenu {
         &mut self,
         addresses: Vec<SocketAddr>,
         spectating: bool,
+        local: Option<SocketAddr>,
     ) -> nfm_net::Result<()> {
         let first = *addresses
             .first()
@@ -54,7 +55,7 @@ impl NetworkMenu {
         self.connection = Connection::Pending(PendingConnection {
             input: self.address.clone(),
             choice: self.choice,
-            attempt: nfm_net::address::Connecting::candidates(addresses)?,
+            attempt: nfm_net::address::Connecting::candidates_from(addresses, local)?,
         });
         Ok(())
     }

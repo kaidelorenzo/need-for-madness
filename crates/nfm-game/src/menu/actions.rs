@@ -78,7 +78,11 @@ impl Control<'_> {
     fn rejoin(&mut self, page: &mut Page, selection: &mut Selection) -> Result<()> {
         let saved = self.last_lobby.target.as_ref().ok_or("no previous lobby")?;
         let lobby = nfm_net::lobby::Lobby::rejoin_on(
-            self.nearby.network(saved.ticket.host)?,
+            if let Some(ip) = saved.wifi {
+                nfm_net::link::Network::Wifi(nfm_net::link::Wifi::client(ip)?)
+            } else {
+                self.nearby.network(saved.ticket.host)?
+            },
             &saved.ticket,
         )?;
         self.player.0 = saved.ticket.selection.clone();
@@ -251,7 +255,8 @@ impl Control<'_> {
                 }
                 match game.target {
                     super::nearby::Target::Lan(addresses) => {
-                        self.network.connect_discovered(addresses, spectating)?;
+                        self.network
+                            .connect_discovered(addresses, spectating, None)?;
                     }
                     super::nearby::Target::Native { address, radio } => {
                         let hub = self.nearby.select_radio(radio)?;
@@ -275,48 +280,54 @@ impl Control<'_> {
             }
             #[cfg(target_os = "macos")]
             Action::HostApple if *page == Page::NearbyHost => {
-                self.network.native_host = Some(self.nearby.apple()?);
-                self.host_public_nearby(selection)?;
+                let hub = self.nearby.apple()?;
+                self.host_public_nearby(selection, nfm_net::link::Network::Nearby(hub))?;
                 *page = Page::Lobby;
             }
             #[cfg(target_os = "windows")]
             Action::HostDirect if *page == Page::NearbyHost => {
-                self.host_public_nearby(selection)?;
-                self.nearby.direct.host();
+                let link = self.host_wifi(selection)?;
+                self.nearby.direct.host(link);
                 *page = Page::Lobby;
             }
             Action::HostBluetooth if *page == Page::NearbyHost => {
-                self.network.native_host = Some(self.nearby.bluetooth()?);
-                self.host_public_nearby(selection)?;
+                let hub = self.nearby.bluetooth()?;
+                self.host_public_nearby(selection, nfm_net::link::Network::Nearby(hub))?;
                 *page = Page::Lobby;
             }
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             Action::HostHotspot if *page == Page::NearbyHost => {
                 let hub = self.nearby.bluetooth()?;
-                self.host_public_nearby(selection)?;
-                let port = self
-                    .network
-                    .lobby
-                    .as_ref()
-                    .ok_or("Missing hotspot lobby")?
-                    .host_addr()
-                    .port();
-                self.nearby.hotspot.host(hub, port)?;
+                let link = self.host_wifi(selection)?;
+                if let Err(error) = self.nearby.hotspot.host(hub, link) {
+                    self.network.lobby = None;
+                    return Err(error.into());
+                }
                 *page = Page::Lobby;
             }
             Action::HostNearby if *page == Page::NearbyHost => {
-                self.host_public_nearby(selection)?;
+                self.host_public_nearby(selection, nfm_net::link::Network::Ip)?;
                 *page = Page::Lobby;
             }
             _ => {}
         }
         Ok(())
     }
-    fn host_public_nearby(&mut self, selection: &Selection) -> Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    fn host_wifi(&mut self, selection: &Selection) -> Result<nfm_net::link::Wifi> {
+        let link = nfm_net::link::Wifi::pending(nfm_net::lobby::DEFAULT_PORT);
+        self.host_public_nearby(selection, nfm_net::link::Network::Wifi(link.clone()))?;
+        Ok(link)
+    }
+    fn host_public_nearby(
+        &mut self,
+        selection: &Selection,
+        transport: nfm_net::link::Network,
+    ) -> Result<()> {
         self.network.choice = network::Choice::HostCasual;
         self.network.address.clear();
         self.network.listed = true;
-        self.open_lobby(selection)
+        self.open_lobby(selection, transport)
     }
     fn car_parent(&self) -> Page {
         if self.network.lobby.is_some() {
@@ -439,7 +450,7 @@ impl Control<'_> {
                     *page = Page::Tracks;
                 } else if self.network.choice.hosting() {
                     self.network.listed = false;
-                    self.open_lobby(selection)?;
+                    self.open_lobby(selection, nfm_net::link::Network::Ip)?;
                     *page = Page::Lobby;
                 } else {
                     self.nearby.selected = None;
@@ -456,7 +467,7 @@ impl Control<'_> {
                         self.network.browse_server()?;
                         *page = Page::Rooms;
                     } else {
-                        self.open_lobby(selection)?;
+                        self.open_lobby(selection, nfm_net::link::Network::Ip)?;
                         *page = Page::Lobby;
                     }
                 }
@@ -536,14 +547,23 @@ impl Control<'_> {
         *page = Page::Starting;
         Ok(())
     }
-    fn open_lobby(&mut self, selection: &Selection) -> Result<()> {
+    fn open_lobby(
+        &mut self,
+        selection: &Selection,
+        transport: nfm_net::link::Network,
+    ) -> Result<()> {
         let defaults = self
             .launch
             .launch
             .selection()
             .ok_or("missing menu defaults")?;
-        self.network
-            .connect(selection, &self.player.0, defaults, &self.library)
+        self.network.connect(
+            selection,
+            &self.player.0,
+            defaults,
+            &self.library,
+            transport,
+        )
     }
     fn ready_or_start(&mut self, selection: &Selection, preview_ready: bool) -> Result<()> {
         let host = self

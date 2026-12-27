@@ -418,3 +418,28 @@ fn bluetooth_hotspot_listing_opens_wifi_setup_instead_of_a_native_lobby() {
     action(&mut app, Action::Back);
     assert_eq!(*app.world().resource::<Page>(), Page::NearbyDetails);
 }
+
+#[test]
+fn wifi_visibility_never_publishes_a_lan_listing() {
+    use nfm_net::{
+        link::{Network, Wifi},
+        lobby::{Kind, Lobby, Settings},
+    };
+    let link = Wifi::pending(0);
+    let mut lobby = Lobby::host_on(
+        Network::Wifi(link.clone()),
+        link.address().unwrap().into(),
+        Kind::Casual,
+        Settings::default(),
+        nfm_sim::player::PlayerSelection::default(),
+    )
+    .unwrap();
+    assert!(lobby.view().unwrap().listed);
+    assert!(nearby::announcement(&lobby, false).is_none());
+    link.activate(([127, 0, 0, 1], 0).into()).unwrap();
+    for listed in [false, true] {
+        lobby.set_listed(listed).unwrap();
+        assert!(nearby::announcement(&lobby, false).is_none());
+        assert!(nearby::announcement(&lobby, true).is_none());
+    }
+}

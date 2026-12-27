@@ -298,8 +298,11 @@ fn poll_ip(
     {
         match result {
             Ok(joined) => {
-                if let Err(error) = network.connect_discovered(joined.addresses, joined.spectating)
-                {
+                if let Err(error) = network.connect_discovered(
+                    joined.addresses,
+                    joined.spectating,
+                    Some(joined.local),
+                ) {
                     network.error = Some(error.to_string());
                     nearby.connection.cancel();
                 }
@@ -319,6 +322,9 @@ fn poll_ip(
 pub(super) fn announcement(lobby: &nfm_net::lobby::Lobby, racing: bool) -> Option<Announcement> {
     let view = lobby.view()?;
     if view.kind != nfm_net::lobby::Kind::Casual || !view.listed {
+        return None;
+    }
+    if !matches!(lobby.network(), nfm_net::link::Network::Ip) {
         return None;
     }
     let bind = lobby.listener_addr()?.socket().ok()?;
@@ -480,19 +486,17 @@ impl Nearby {
         if browsing {
             for (&kind, radio) in &self.radios {
                 if let Some(hub) = &radio.hub {
-                    self.games
-                        .extend(hub.games().into_iter().map(|(address, info)| {
-                            let target =
-                                if kind == NativeKind::Bluetooth && hub.is_hotspot(address.node) {
-                                    Target::Hotspot(address)
-                                } else {
-                                    Target::Native {
-                                        address,
-                                        radio: kind,
-                                    }
-                                };
-                            Game::new(info, target)
-                        }));
+                    for (address, info, hotspot) in hub.games() {
+                        let target = if kind == NativeKind::Bluetooth && hotspot {
+                            Target::Hotspot(address)
+                        } else {
+                            Target::Native {
+                                address,
+                                radio: kind,
+                            }
+                        };
+                        self.games.push(Game::new(info, target));
+                    }
                 }
             }
             #[cfg(target_os = "windows")]

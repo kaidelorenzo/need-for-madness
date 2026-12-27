@@ -33,13 +33,18 @@ impl Controller {
             _ => None,
         }
     }
-    pub fn host(&mut self, hub: nfm_net::nearby::Hub, port: u16) -> io::Result<()> {
+    pub fn host(&mut self, hub: nfm_net::nearby::Hub, link: nfm_net::link::Wifi) -> io::Result<()> {
         self.status = Arc::new(Mutex::new(HostState::Starting));
         let status = self.status.clone();
         self.host = Some(nfm_runtime::spawn(async move {
             let result = async {
-                let (details, running) =
-                    nfm_nearby::bootstrap::host(hub.id(), port, nfm_net::protocol::VERSION).await?;
+                let (details, running) = nfm_nearby::bootstrap::host(
+                    hub.id(),
+                    link.address()?.port(),
+                    nfm_net::protocol::VERSION,
+                )
+                .await?;
+                link.activate(details.endpoint)?;
                 let _service = nfm_net::nearby::bootstrap::serve(&hub, &details)?;
                 *status.lock().unwrap() = HostState::Ready;
                 running.await

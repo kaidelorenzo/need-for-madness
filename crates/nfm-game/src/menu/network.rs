@@ -98,7 +98,6 @@ impl Choice {
 #[derive(Resource, Default)]
 pub(super) struct NetworkMenu {
     pub choice: Choice,
-    pub native_host: Option<nfm_net::nearby::Hub>,
     pub address: String,
     connection: connection::Connection,
     pub listed: bool,
@@ -255,6 +254,7 @@ impl NetworkMenu {
         player: &PlayerSelection,
         defaults: &nfm_content::RaceOptions,
         library: &super::library::Library,
+        transport: nfm_net::link::Network,
     ) -> Result<(), Box<dyn std::error::Error>> {
         if self.choice == Choice::Server {
             return Err(
@@ -277,12 +277,9 @@ impl NetworkMenu {
                         .map(|ip| SocketAddr::new(ip, nfm_net::lobby::DEFAULT_PORT))
                 })?
             };
-            let transport = self
-                .native_host
-                .take()
-                .map_or(nfm_net::link::Network::Ip, nfm_net::link::Network::Nearby);
             let bind = match &transport {
                 nfm_net::link::Network::Ip => bind.into(),
+                nfm_net::link::Network::Wifi(link) => link.address()?.into(),
                 nfm_net::link::Network::Nearby(hub) => nfm_net::NativeAddress {
                     node: hub.id(),
                     port: nfm_net::lobby::DEFAULT_PORT,

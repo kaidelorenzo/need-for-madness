@@ -29,17 +29,26 @@ pub(super) type Progress = async_channel::Sender<Stage>;
 /// Keeping the native lease alive is independent of lobby/race ownership.
 pub(super) struct Established {
     addresses: Vec<SocketAddr>,
+    local: SocketAddr,
     lease: nfm_runtime::Task<()>,
 }
 impl Established {
-    pub fn new(lease: impl Send + 'static, addresses: Vec<SocketAddr>) -> io::Result<Self> {
+    pub fn new(
+        lease: impl Send + 'static,
+        addresses: Vec<SocketAddr>,
+        local: SocketAddr,
+    ) -> io::Result<Self> {
         // The existing lobby connector validates/bounds candidates before I/O.
         // Keep the adapter's preferred order and IPv6 scopes unchanged.
         let lease = nfm_runtime::spawn(async move {
             let _lease = lease;
             futures::future::pending::<()>().await;
         })?;
-        Ok(Self { addresses, lease })
+        Ok(Self {
+            addresses,
+            local,
+            lease,
+        })
     }
 }
 
@@ -64,6 +73,7 @@ pub(super) struct Connection {
 }
 pub(super) struct Joined {
     pub addresses: Vec<SocketAddr>,
+    pub local: SocketAddr,
     pub spectating: bool,
 }
 impl Connection {
@@ -122,6 +132,7 @@ impl Connection {
             };
             Joined {
                 addresses: established.addresses,
+                local: established.local,
                 spectating,
             }
         }))

@@ -195,7 +195,7 @@ fn native_lobby_shares_settings_selections_roles_and_commits_real_mesh_endpoints
     };
     use nfm_sim::player::PlayerSelection;
     let pair = pair();
-    let mut host = Lobby::host_on(
+    let host = Lobby::host_on(
         Network::Nearby(pair.a.clone()),
         NativeAddress {
             node: pair.a.id(),
@@ -211,12 +211,58 @@ fn native_lobby_shares_settings_selections_roles_and_commits_real_mesh_endpoints
         panic!("native endpoint");
     };
     let stream = run(pair.b.connect(address)).unwrap();
-    let mut guest = Lobby::from_stream(
+    let guest = Lobby::from_stream(
         crate::link::Stream::from(stream),
         PlayerSelection::default(),
         false,
     )
     .unwrap();
+    play_nearby_race(host, guest, true);
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn wifi_lobby_and_race_only_use_the_selected_local_addresses() {
+    use crate::{
+        link::{Network, Wifi},
+        lobby::{Kind, Lobby, Settings},
+    };
+    use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+    let group = IpAddr::from([127, 0, 0, 1]);
+    let other = IpAddr::from([127, 0, 0, 2]);
+    let link = Wifi::pending(0);
+    let mut host = Lobby::host_on(
+        Network::Wifi(link.clone()),
+        link.address().unwrap().into(),
+        Kind::Casual,
+        Settings::default(),
+        nfm_sim::player::PlayerSelection::default(),
+    )
+    .unwrap();
+    host.poll().unwrap();
+    assert!(link.activate(([0; 4], 0).into()).is_err());
+    link.activate(SocketAddr::new(group, 0)).unwrap();
+    link.activate(SocketAddr::new(group, 0)).unwrap();
+    assert!(link.activate(SocketAddr::new(other, 0)).is_err());
+    let endpoint = link.address().unwrap();
+    let lan = SocketAddr::new(other, endpoint.port());
+    assert!(TcpStream::connect(lan).is_err());
+    let _lan_tcp = TcpListener::bind(lan).unwrap();
+    let _lan_udp = UdpSocket::bind(lan).unwrap();
+    let network = Network::Wifi(Wifi::client(SocketAddr::new(other, 0)).unwrap());
+    let stream = run(network.connect(endpoint.into(), false)).unwrap();
+    assert_eq!(stream.local_addr().unwrap().socket().unwrap().ip(), other);
+    let guest =
+        Lobby::from_stream(stream, nfm_sim::player::PlayerSelection::default(), false).unwrap();
+    assert!(matches!(guest.network(), Network::Wifi(_)));
+    let standby = guest.local_addr().unwrap().socket().unwrap();
+    assert_eq!(standby.ip(), other);
+    assert!(TcpStream::connect(SocketAddr::new(group, standby.port())).is_err());
+    play_nearby_race(host, guest, false);
+}
+
+fn play_nearby_race(mut host: crate::lobby::Lobby, mut guest: crate::lobby::Lobby, native: bool) {
+    use nfm_sim::player::PlayerSelection;
     lobby_pump(&mut host, &mut guest, |h, g| {
         h.view().unwrap().members.len() == 2 && h.view() == g.view()
     });
@@ -276,10 +322,9 @@ fn native_lobby_shares_settings_selections_roles_and_commits_real_mesh_endpoints
         launches[0].as_ref().unwrap().manifest,
         launches[1].as_ref().unwrap().manifest
     );
-    assert_native_race_agrees(launches);
+    assert_race_agrees(launches, native);
 }
-fn assert_native_race_agrees(launches: [Option<crate::lobby::Launch>; 2]) {
-    use crate::link::Route;
+fn assert_race_agrees(launches: [Option<crate::lobby::Launch>; 2], native: bool) {
     let definition = nfm_content::RaceOptions {
         stage: "7".into(),
         bots: 0,
@@ -290,13 +335,13 @@ fn assert_native_race_agrees(launches: [Option<crate::lobby::Launch>; 2]) {
     .unwrap();
     let mut connections = Vec::new();
     for launch in launches.into_iter().flatten() {
-        assert!(matches!(launch.host, Route::Nearby(_)));
+        assert_eq!(launch.host.native(), native);
         assert!(
             launch
                 .view
                 .members
                 .iter()
-                .all(|p| matches!(p.address, Route::Nearby(_)))
+                .all(|p| p.address.native() == native && p.address.reachable())
         );
         connections.push(launch.into_casual(&definition).unwrap());
     }

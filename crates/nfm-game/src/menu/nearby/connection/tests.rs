@@ -75,7 +75,7 @@ fn canceling_a_completed_attempt_releases_its_unclaimed_lease() {
             Stage::ConnectingGame,
             Duration::from_secs(10),
             move |_| async move {
-                let result = Established::new(guard, vec![address()]);
+                let result = Established::new(guard, vec![address()], address());
                 started.send(()).unwrap();
                 result
             },
@@ -95,7 +95,7 @@ fn lobby_handoff_retains_the_physical_link_until_session_exit() {
             true,
             Stage::ConnectingGame,
             Duration::from_secs(10),
-            move |_| async move { Established::new(guard, vec![address()]) },
+            move |_| async move { Established::new(guard, vec![address()], address()) },
         )
         .unwrap();
     let joined = completed(&mut connection).unwrap();
@@ -162,7 +162,7 @@ fn leaving_setup_cancels_before_delivering_a_native_result_to_the_lobby() {
             Stage::ConnectingGame,
             Duration::from_secs(10),
             move |_| async move {
-                let result = Established::new(guard, vec![address()]);
+                let result = Established::new(guard, vec![address()], address());
                 started.send(()).unwrap();
                 result
             },
@@ -192,7 +192,9 @@ fn rejection_by_the_existing_lobby_validator_releases_the_native_link() {
             false,
             Stage::ConnectingGame,
             Duration::from_secs(10),
-            move |_| async move { Established::new(guard, vec!["0.0.0.0:7000".parse().unwrap()]) },
+            move |_| async move {
+                Established::new(guard, vec!["0.0.0.0:7000".parse().unwrap()], address())
+            },
         )
         .unwrap();
     let mut world = World::new();

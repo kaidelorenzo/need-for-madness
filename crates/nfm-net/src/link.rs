@@ -1,4 +1,5 @@
 //! Transport adapters for ordinary IP and native nearby services.
+mod wifi;
 use crate::NativeAddress;
 use nfm_io::Ready;
 use serde::{Deserialize, Serialize};
@@ -8,6 +9,7 @@ use std::{
     net::SocketAddr,
     task::{Context, Poll},
 };
+pub use wifi::Wifi;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Route {
@@ -112,6 +114,7 @@ impl fmt::Display for Route {
 pub enum Network {
     #[default]
     Ip,
+    Wifi(Wifi),
     #[cfg(feature = "nearby")]
     Nearby(crate::nearby::Hub),
 }
@@ -122,6 +125,7 @@ impl Network {
     pub fn unspecified(&self, destination: Route) -> io::Result<Route> {
         match (self, destination) {
             (Self::Ip, Route::Ip(a)) => Ok(Route::Ip(crate::config::unspecified(a))),
+            (Self::Wifi(link), Route::Ip(_)) => Ok(link.address()?.into()),
             #[cfg(feature = "nearby")]
             (Self::Nearby(hub), Route::Nearby(_)) => Ok(Route::Nearby(NativeAddress {
                 node: hub.id(),
@@ -134,6 +138,9 @@ impl Network {
     /// Reports invalid transport selection, occupied ports or native link failure.
     pub fn bind(&self, address: Route) -> io::Result<Datagram> {
         match (self, address) {
+            (Self::Wifi(link), Route::Ip(address)) if address == link.address()? => {
+                Ok(Datagram(DatagramInner::Wifi(link.clone())))
+            }
             (Self::Ip, Route::Ip(address)) => Ok(Datagram(DatagramInner::Ip(
                 nfm_runtime::UdpSocket::bind(address)?,
             ))),
@@ -148,6 +155,9 @@ impl Network {
     /// Reports invalid transport selection or failure to bind a control listener.
     pub fn listen(&self, address: Route) -> io::Result<Listener> {
         match (self, address) {
+            (Self::Wifi(link), Route::Ip(address)) if address == link.address()? => {
+                Ok(Listener(ListenerInner::Wifi(link.clone())))
+            }
             (Self::Ip, Route::Ip(address)) => Ok(Listener(ListenerInner::Ip(
                 nfm_runtime::TcpListener::bind(address)?,
             ))),
@@ -162,6 +172,11 @@ impl Network {
     /// Reports failure to connect using the selected transport.
     pub async fn connect(&self, address: Route, retry: bool) -> io::Result<Stream> {
         match (self, address) {
+            (Self::Wifi(link), Route::Ip(address)) => {
+                let local = link.address()?;
+                let stream = nfm_runtime::connect_from(local, address, retry).await?;
+                Ok(Stream(StreamInner::Wifi(stream, link.clone())))
+            }
             (Self::Ip, Route::Ip(address)) => {
                 Ok(nfm_runtime::connect(address, retry).await?.into())
             }
@@ -175,6 +190,7 @@ impl Network {
 }
 pub struct Stream(StreamInner);
 enum StreamInner {
+    Wifi(nfm_runtime::TcpStream, Wifi),
     Ip(nfm_runtime::TcpStream),
     #[cfg(feature = "nearby")]
     Nearby(crate::nearby::Stream),
@@ -195,6 +211,7 @@ impl Stream {
     pub fn network(&self) -> Network {
         match &self.0 {
             StreamInner::Ip(_) => Network::Ip,
+            StreamInner::Wifi(_, link) => Network::Wifi(link.clone()),
             #[cfg(feature = "nearby")]
             StreamInner::Nearby(s) => Network::Nearby(s.hub()),
         }
@@ -203,7 +220,7 @@ impl Stream {
     /// Reports an uninspectable IP endpoint.
     pub fn local_addr(&self) -> io::Result<Route> {
         match &self.0 {
-            StreamInner::Ip(s) => s.local_addr().map(Route::Ip),
+            StreamInner::Ip(s) | StreamInner::Wifi(s, _) => s.local_addr().map(Route::Ip),
             #[cfg(feature = "nearby")]
             StreamInner::Nearby(s) => Ok(Route::Nearby(s.local_addr())),
         }
@@ -212,7 +229,7 @@ impl Stream {
     /// Reports an uninspectable IP endpoint.
     pub fn peer_addr(&self) -> io::Result<Route> {
         match &self.0 {
-            StreamInner::Ip(s) => s.peer_addr().map(Route::Ip),
+            StreamInner::Ip(s) | StreamInner::Wifi(s, _) => s.peer_addr().map(Route::Ip),
             #[cfg(feature = "nearby")]
             StreamInner::Nearby(s) => Ok(Route::Nearby(s.peer_addr())),
         }
@@ -222,6 +239,7 @@ impl Stream {
     pub fn into_ip(self) -> io::Result<nfm_runtime::TcpStream> {
         match self.0 {
             StreamInner::Ip(s) => Ok(s),
+            StreamInner::Wifi(..) => Err(io::ErrorKind::Unsupported.into()),
             #[cfg(feature = "nearby")]
             StreamInner::Nearby(_) => Err(io::ErrorKind::Unsupported.into()),
         }
@@ -230,7 +248,7 @@ impl Stream {
 impl Read for Stream {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         match &mut self.0 {
-            StreamInner::Ip(s) => s.read(bytes),
+            StreamInner::Ip(s) | StreamInner::Wifi(s, _) => s.read(bytes),
             #[cfg(feature = "nearby")]
             StreamInner::Nearby(s) => s.read(bytes),
         }
@@ -239,14 +257,14 @@ impl Read for Stream {
 impl Write for Stream {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         match &mut self.0 {
-            StreamInner::Ip(s) => s.write(bytes),
+            StreamInner::Ip(s) | StreamInner::Wifi(s, _) => s.write(bytes),
             #[cfg(feature = "nearby")]
             StreamInner::Nearby(s) => s.write(bytes),
         }
     }
     fn flush(&mut self) -> io::Result<()> {
         match &mut self.0 {
-            StreamInner::Ip(s) => s.flush(),
+            StreamInner::Ip(s) | StreamInner::Wifi(s, _) => s.flush(),
             #[cfg(feature = "nearby")]
             StreamInner::Nearby(s) => s.flush(),
         }
@@ -255,7 +273,7 @@ impl Write for Stream {
 impl Ready for Stream {
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
         match &mut self.0 {
-            StreamInner::Ip(s) => s.poll_ready(cx),
+            StreamInner::Ip(s) | StreamInner::Wifi(s, _) => s.poll_ready(cx),
             #[cfg(feature = "nearby")]
             StreamInner::Nearby(s) => s.poll_ready(cx),
         }
@@ -263,6 +281,7 @@ impl Ready for Stream {
 }
 pub struct Listener(ListenerInner);
 enum ListenerInner {
+    Wifi(Wifi),
     Ip(nfm_runtime::TcpListener),
     #[cfg(feature = "nearby")]
     Nearby(crate::nearby::Listener),
@@ -277,6 +296,7 @@ impl Listener {
     pub fn network(&self) -> Network {
         match &self.0 {
             ListenerInner::Ip(_) => Network::Ip,
+            ListenerInner::Wifi(link) => Network::Wifi(link.clone()),
             #[cfg(feature = "nearby")]
             ListenerInner::Nearby(s) => Network::Nearby(s.hub()),
         }
@@ -285,6 +305,7 @@ impl Listener {
     /// Reports endpoint inspection failure.
     pub fn local_addr(&self) -> io::Result<Route> {
         match &self.0 {
+            ListenerInner::Wifi(link) => link.address().map(Route::Ip),
             ListenerInner::Ip(s) => s.local_addr().map(Route::Ip),
             #[cfg(feature = "nearby")]
             ListenerInner::Nearby(s) => Ok(Route::Nearby(s.local_addr())),
@@ -294,6 +315,10 @@ impl Listener {
     /// Returns `WouldBlock` if there is no incoming control stream.
     pub fn accept(&mut self) -> io::Result<(Stream, Route)> {
         match &mut self.0 {
+            ListenerInner::Wifi(link) => link
+                .listener()?
+                .accept()
+                .map(|(s, a)| (Stream(StreamInner::Wifi(s, link.clone())), a.into())),
             ListenerInner::Ip(s) => s.accept().map(|(s, a)| (s.into(), a.into())),
             #[cfg(feature = "nearby")]
             ListenerInner::Nearby(s) => s
@@ -306,6 +331,7 @@ impl Ready for Listener {
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
         match &mut self.0 {
             ListenerInner::Ip(s) => s.poll_ready(cx),
+            ListenerInner::Wifi(link) => link.poll_listener(cx),
             #[cfg(feature = "nearby")]
             ListenerInner::Nearby(s) => s.poll_ready(cx),
         }
@@ -315,6 +341,7 @@ impl Ready for Listener {
 pub struct Datagram(DatagramInner);
 #[derive(Clone)]
 enum DatagramInner {
+    Wifi(Wifi),
     Ip(nfm_runtime::UdpSocket),
     #[cfg(feature = "nearby")]
     Nearby(crate::nearby::Datagram),
@@ -329,6 +356,7 @@ impl Datagram {
     pub fn network(&self) -> Network {
         match &self.0 {
             DatagramInner::Ip(_) => Network::Ip,
+            DatagramInner::Wifi(link) => Network::Wifi(link.clone()),
             #[cfg(feature = "nearby")]
             DatagramInner::Nearby(s) => Network::Nearby(s.hub()),
         }
@@ -337,6 +365,7 @@ impl Datagram {
     /// Reports endpoint inspection failure.
     pub fn local_addr(&self) -> io::Result<Route> {
         match &self.0 {
+            DatagramInner::Wifi(link) => link.address().map(Route::Ip),
             DatagramInner::Ip(s) => s.local_addr().map(Route::Ip),
             #[cfg(feature = "nearby")]
             DatagramInner::Nearby(s) => Ok(Route::Nearby(s.local_addr())),
@@ -346,6 +375,7 @@ impl Datagram {
     /// Native endpoints cannot be used as dedicated-server IP sockets.
     pub fn into_ip(self) -> io::Result<nfm_runtime::UdpSocket> {
         match self.0 {
+            DatagramInner::Wifi(_) => Err(io::ErrorKind::Unsupported.into()),
             DatagramInner::Ip(s) => Ok(s),
             #[cfg(feature = "nearby")]
             DatagramInner::Nearby(_) => Err(io::ErrorKind::Unsupported.into()),
@@ -355,6 +385,7 @@ impl Datagram {
     /// Returns `WouldBlock` if no datagram is available.
     pub fn recv_from(&self, bytes: &mut [u8]) -> io::Result<(usize, Route)> {
         match &self.0 {
+            DatagramInner::Wifi(link) => link.udp()?.recv_from(bytes).map(|(n, a)| (n, a.into())),
             DatagramInner::Ip(s) => s.recv_from(bytes).map(|(n, a)| (n, a.into())),
             #[cfg(feature = "nearby")]
             DatagramInner::Nearby(s) => s.recv_from(bytes).map(|(n, a)| (n, a.into())),
@@ -364,6 +395,7 @@ impl Datagram {
     /// Reports congestion, failure or a destination of the wrong transport.
     pub fn send_to(&self, bytes: &[u8], address: Route) -> io::Result<usize> {
         match (&self.0, address) {
+            (DatagramInner::Wifi(link), Route::Ip(a)) => link.udp()?.send_to(bytes, a),
             (DatagramInner::Ip(s), Route::Ip(a)) => s.send_to(bytes, a),
             #[cfg(feature = "nearby")]
             (DatagramInner::Nearby(s), Route::Nearby(a)) => s.send_to(bytes, a),
@@ -372,6 +404,11 @@ impl Datagram {
     }
     pub fn discard_received(&self) {
         match &self.0 {
+            DatagramInner::Wifi(link) => {
+                if let Ok(s) = link.udp() {
+                    s.discard_received();
+                }
+            }
             DatagramInner::Ip(s) => s.discard_received(),
             #[cfg(feature = "nearby")]
             DatagramInner::Nearby(s) => s.discard_received(),
@@ -381,6 +418,9 @@ impl Datagram {
 impl Ready for Datagram {
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
         match &mut self.0 {
+            DatagramInner::Wifi(link) => link
+                .udp()
+                .map_or(Poll::Pending, |s| s.clone().poll_ready(cx)),
             DatagramInner::Ip(s) => s.poll_ready(cx),
             #[cfg(feature = "nearby")]
             DatagramInner::Nearby(s) => s.poll_ready(cx),

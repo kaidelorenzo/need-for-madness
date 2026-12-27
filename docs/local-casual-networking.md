@@ -47,6 +47,23 @@ details; Back from the host picker returns to the browser. Re-entering the picke
 restores its first choice. Setup snapshots belong to individual attempts so a
 canceled task cannot overwrite a newer attempt's progress.
 
+## Hosting and discovery boundaries
+
+The browser combines supported discovery sources. A public room advertises
+only through its hosting mode. The visibility toggle and room-control transfers
+preserve that choice. Only ordinary IP rooms publish LAN records. A Bluetooth
+hotspot listing is a setup offer and is hidden on platforms without a hotspot
+client.
+
+For hotspot and Wi-Fi Direct rooms, the lobby can open before the OS supplies
+a group address. The host reserves TCP and UDP together on that address when
+the hotspot starts or Windows accepts a Wi-Fi Direct session. Pending
+or failed setup never opens wildcard sockets. Subsequent Direct sessions must
+use the same local group address. Guests bind outgoing control connections,
+standby listeners and race sockets to the local address provided by the adapter.
+Rejoining requires that address to remain available. These are address bindings,
+so ordinary IP routing and firewall rules still apply to the group address.
+
 ## Connection ownership and adapter boundaries
 
 The Windows Direct and desktop hotspot paths share one connection
@@ -161,10 +178,10 @@ of external changes.
 ## Implemented LAN discovery
 
 `nfm-nearby::lan` uses `mdns-sd` 0.21.7 for `_nfm._tcp.local.` discovery.
-The game advertises visible casual rooms from their physical TCP listener, even
+The game advertises visible LAN rooms from their physical TCP listener, even
 when room-controls ownership transfers or a race temporarily owns the UDP socket.
 It withdraws private/closed rooms. Existing direct-host rooms start private;
-“Host public LAN game” explicitly opts into discovery. Listings contain a protocol
+“On this network (LAN)” explicitly opts into discovery. Listings contain a protocol
 version, public title, player count, capacity and race status, not credentials.
 
 Discovery resolves IPv4/IPv6 endpoints (including receiving-interface IPv6 scope),

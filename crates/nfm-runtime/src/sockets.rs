@@ -179,6 +179,34 @@ pub async fn connect(address: SocketAddr, retry: bool) -> io::Result<TcpStream> 
     .await
 }
 
+/// # Errors
+/// Reports unavailable source addresses or connection failures on the selected network.
+pub async fn connect_from(
+    mut local: SocketAddr,
+    address: SocketAddr,
+    retry: bool,
+) -> io::Result<TcpStream> {
+    local.set_port(0);
+    if local.ip().is_unspecified() || local.is_ipv4() != address.is_ipv4() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    nfm_io::connect(
+        address,
+        retry,
+        |address| async move {
+            let socket = if local.is_ipv4() {
+                tokio::net::TcpSocket::new_v4()?
+            } else {
+                tokio::net::TcpSocket::new_v6()?
+            };
+            socket.bind(local)?;
+            adapt_stream(socket.connect(address).await?)
+        },
+        super::sleep,
+    )
+    .await
+}
+
 /// Let Tokio resolve the hostname and try the returned addresses in order.
 /// # Errors
 /// Reports resolution/connection errors or expiration of the overall deadline.

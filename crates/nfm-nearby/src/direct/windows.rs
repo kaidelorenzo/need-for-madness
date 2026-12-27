@@ -45,7 +45,10 @@ pub struct Host {
 impl Host {
     /// # Errors
     /// Reports absent hardware, denied Wi-Fi Direct capability or native setup failure.
-    pub fn start(advertisement: &Advertisement) -> io::Result<Self> {
+    pub fn start(
+        advertisement: &Advertisement,
+        activate: impl Fn(SocketAddr) -> io::Result<()> + Send + Sync + 'static,
+    ) -> io::Result<Self> {
         let metadata = advertisement.service_info()?;
         let advertiser = WiFiDirectServiceAdvertiser::CreateWiFiDirectServiceAdvertiser(
             &HSTRING::from(service_name(advertisement.protocol)),
@@ -66,6 +69,7 @@ impl Host {
         let accepted = Arc::new(Mutex::new(Vec::<WiFiDirectServiceSession>::new()));
         let (errors, incoming) = async_channel::bounded(1);
         let sessions = accepted.clone();
+        let setup_errors = errors.clone();
         let connected = advertiser
             .AutoAcceptSessionConnected(&TypedEventHandler::<
                 WiFiDirectServiceAdvertiser,
@@ -83,7 +87,13 @@ impl Host {
                             .is_ok_and(|s| s == WiFiDirectServiceSessionStatus::Open)
                     });
                     if sessions.len() < 32 {
-                        sessions.push(session);
+                        match endpoints(&session, 0).and_then(|(local, _)| activate(local)) {
+                            Ok(()) => sessions.push(session),
+                            Err(error) => {
+                                let _ = setup_errors.force_send(error.to_string());
+                                session.Close()?;
+                            }
+                        }
                     } else {
                         session.Close()?;
                     }
@@ -208,6 +218,7 @@ pub async fn discover(protocol: u8) -> io::Result<Vec<Peer>> {
 }
 pub struct Lease {
     session: WiFiDirectServiceSession,
+    pub local: SocketAddr,
     pub addresses: Vec<SocketAddr>,
 }
 impl Drop for Lease {
@@ -235,41 +246,61 @@ pub async fn connect(peer: &Peer) -> io::Result<Lease> {
     let pending = Cancel(operation.clone());
     let session = operation.await.map_err(io::Error::other)?;
     drop(pending);
-    let mut lease = Lease {
+    let (local, addresses) = endpoints(&session, peer.advertisement.port).inspect_err(|_| {
+        let _ = session.Close();
+    })?;
+    Ok(Lease {
         session,
-        addresses: Vec::new(),
-    };
-    for pair in lease
-        .session
+        local,
+        addresses,
+    })
+}
+
+// Both ends use the OS-negotiated group adapter. Keep address pairs together
+// so a failed connection can never fall back to an unrelated local interface.
+fn endpoints(
+    session: &WiFiDirectServiceSession,
+    port: u16,
+) -> io::Result<(SocketAddr, Vec<SocketAddr>)> {
+    let mut pairs = Vec::new();
+    for pair in session
         .GetConnectionEndpointPairs()
         .map_err(io::Error::other)?
     {
-        let address = pair
-            .RemoteHostName()
-            .map_err(io::Error::other)?
-            .CanonicalName()
+        let local = pair
+            .LocalHostName()
+            .and_then(|n| n.CanonicalName())
             .map_err(io::Error::other)?;
-        let text = address.to_string();
-        let endpoint = format!("[{text}]:{}", peer.advertisement.port)
-            .parse::<SocketAddr>()
-            .or_else(|_| {
-                text.parse::<IpAddr>()
-                    .map(|ip| SocketAddr::new(ip, peer.advertisement.port))
-            });
-        if let Ok(endpoint) = endpoint
+        let remote = pair
+            .RemoteHostName()
+            .and_then(|n| n.CanonicalName())
+            .map_err(io::Error::other)?;
+        let parse = |text: String, port| {
+            format!("[{text}]:{port}")
+                .parse::<SocketAddr>()
+                .or_else(|_| text.parse::<IpAddr>().map(|ip| SocketAddr::new(ip, port)))
+        };
+        if let (Ok(local), Ok(endpoint)) =
+            (parse(local.to_string(), 0), parse(remote.to_string(), port))
+            && endpoint.is_ipv4() == local.is_ipv4()
+            && !local.ip().is_unspecified()
+            && !local.ip().is_multicast()
             && !endpoint.ip().is_unspecified()
             && !endpoint.ip().is_multicast()
         {
-            lease.addresses.push(endpoint);
+            pairs.push((local, endpoint));
         }
     }
-    lease.addresses.sort_unstable_by_key(|a| (a.is_ipv6(), *a));
-    lease.addresses.dedup();
-    lease.addresses.truncate(16);
-    if lease.addresses.is_empty() {
-        return Err(io::Error::other(
-            "Wi-Fi Direct supplied no usable IP endpoint",
-        ));
-    }
-    Ok(lease)
+    pairs.sort_unstable_by_key(|(local, remote)| (local.is_ipv6(), *local, *remote));
+    pairs.dedup();
+    let local = pairs
+        .first()
+        .ok_or_else(|| io::Error::other("Wi-Fi Direct supplied no usable IP endpoint"))?
+        .0;
+    let addresses = pairs
+        .into_iter()
+        .filter_map(|(source, remote)| (source == local).then_some(remote))
+        .take(16)
+        .collect();
+    Ok((local, addresses))
 }

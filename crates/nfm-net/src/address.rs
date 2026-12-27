@@ -95,6 +95,11 @@ impl Connecting {
     /// # Errors
     /// Rejects empty/oversized lists, invalid endpoints or executor failure.
     pub fn candidates(addresses: Vec<SocketAddr>) -> Result<Self> {
+        Self::candidates_from(addresses, None)
+    }
+    /// # Errors
+    /// Rejects invalid endpoints or failure to start the connection task.
+    pub fn candidates_from(addresses: Vec<SocketAddr>, local: Option<SocketAddr>) -> Result<Self> {
         if addresses.is_empty()
             || addresses.len() > 16
             || addresses.iter().any(|a| !crate::config::reachable(*a))
@@ -102,10 +107,14 @@ impl Connecting {
             return Err(Error::Setup("invalid discovered endpoints"));
         }
         Ok(Self(nfm_runtime::spawn(async move {
+            let network = match local {
+                Some(ip) => crate::link::Network::Wifi(crate::link::Wifi::client(ip)?),
+                None => crate::link::Network::Ip,
+            };
             let mut last = std::io::ErrorKind::NotFound.into();
             for address in addresses {
-                match nfm_runtime::connect(address, false).await {
-                    Ok(stream) => return Ok(stream.into()),
+                match network.connect(address.into(), local.is_some()).await {
+                    Ok(stream) => return Ok(stream),
                     Err(error) => last = error,
                 }
             }

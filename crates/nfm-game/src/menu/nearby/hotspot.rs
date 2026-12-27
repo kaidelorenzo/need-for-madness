@@ -21,6 +21,10 @@ pub(super) async fn connect(
     let details =
         nfm_net::nearby::bootstrap::request(&hub, address, nfm_net::protocol::VERSION).await?;
     let _ = progress.force_send(Stage::JoiningWifi);
-    let lease = nfm_nearby::bootstrap::join(&details).await?;
-    Established::new(lease, vec![details.endpoint])
+    let (lease, local) = nfm_nearby::bootstrap::join(&details).await?;
+    Established::new(
+        lease,
+        vec![details.endpoint],
+        std::net::SocketAddr::new(local, 0),
+    )
 }
