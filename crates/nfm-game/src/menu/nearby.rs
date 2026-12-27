@@ -88,7 +88,7 @@ pub(super) struct Nearby {
     discovery: Option<Discovery>,
     radios: std::collections::BTreeMap<NativeKind, Radio>,
     active_radio: Option<NativeKind>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub hotspot: hotspot::Controller,
     radio_error: Option<String>,
     native_room: bool,
@@ -246,9 +246,9 @@ pub(super) fn host_help(action: super::Action) -> Option<&'static str> {
             "Windows, Linux and macOS. Use a network everyone is already connected to. No internet required.",
         ),
         Action::HostBluetooth => Some(bluetooth_help()),
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         Action::HostHotspot => Some(
-            "Host on Linux. Windows, macOS and Linux players can join via Bluetooth and Wi-Fi. Your current Wi-Fi connection may be interrupted.",
+            "Host on Windows or Linux. Windows, macOS and Linux players can join via Bluetooth and Wi-Fi. Your current Wi-Fi connection may be interrupted.",
         ),
         #[cfg(target_os = "macos")]
         Action::HostApple => Some(
@@ -289,7 +289,7 @@ fn poll_ip(
             .is_some_and(|s| s.rejoin_context().is_some());
     if page.as_deref() != Some(&Page::NearbyConnecting) && !in_room {
         nearby.connection.cancel();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         nearby.hotspot.stop_host();
         #[cfg(target_os = "windows")]
         nearby.direct.stop_host();
@@ -307,10 +307,10 @@ fn poll_ip(
             Err(error) => network.error = Some(format!("Cannot establish nearby Wi-Fi: {error}")),
         }
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     let error = nearby.hotspot.error();
     #[cfg(target_os = "windows")]
-    let error = nearby.direct.error();
+    let error = error.or_else(|| nearby.direct.error());
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     if let Some(error) = error {
         nearby.error = Some(error);
@@ -362,9 +362,9 @@ fn update(
     let hosted = active.and_then(|(l, racing)| announcement(l, racing));
     let native = active.and_then(|(l, racing)| metadata(l, racing));
     let native_room = active.is_some_and(|(l, _)| l.host_addr().native());
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     let bootstrap = nearby.hotspot.ready();
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     let bootstrap = false;
     let native_listener = bootstrap
         || active.is_some_and(|(l, _)| l.listener_addr().is_some_and(nfm_net::link::Route::native));

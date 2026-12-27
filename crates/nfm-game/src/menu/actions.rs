@@ -290,7 +290,7 @@ impl Control<'_> {
                 self.host_public_nearby(selection)?;
                 *page = Page::Lobby;
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             Action::HostHotspot if *page == Page::NearbyHost => {
                 let hub = self.nearby.bluetooth()?;
                 self.host_public_nearby(selection)?;

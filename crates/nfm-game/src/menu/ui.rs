@@ -718,7 +718,7 @@ fn nearby_text(
     network: &super::network::NetworkMenu,
 ) -> Option<String> {
     if !page.is_nearby() {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         if page == Page::Lobby && matches!(label, Label::Hint) {
             return nearby.hotspot.host_notice();
         }

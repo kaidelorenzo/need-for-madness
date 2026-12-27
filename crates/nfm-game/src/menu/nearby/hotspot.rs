@@ -1,8 +1,8 @@
 //! Bluetooth supplies setup details before the native Wi-Fi adapter joins.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod host;
 use super::connection::{Established, Progress, Stage};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(in crate::menu) use host::Controller;
 use std::io;
 

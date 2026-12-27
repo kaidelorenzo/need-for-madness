@@ -6,14 +6,16 @@ Updated: 2026-11-13. Native adapters and physical-radio qualification are separa
 | --- | --- | --- |
 | LAN with discovery | `mdns-sd`, TCP/UDP | Windows, Linux, macOS |
 | Bluetooth-only | Shared BLE GATT service with acknowledged writes | Windows, Linux, macOS adapters; physical interoperability and capacity need qualification |
-| Bluetooth discovery for hotspot | BLE setup, WPA2 association, TCP/UDP | Linux host, Linux/Windows/macOS clients |
+| Bluetooth discovery for hotspot | BLE setup, WPA2 association, TCP/UDP | Windows/Linux hosts, Linux/Windows/macOS clients |
 | Wi-Fi Direct | Windows Services; Linux owned wpa_supplicant group | Windows menu; Linux native backend/probe, desktop permission service and menu integration pending |
 | Apple Multipeer | `multipeerconnectivity-rs` | macOS; native build and hardware qualification pending |
 
 [Windows–Linux Wi-Fi investigation](windows-linux-nearby-wifi.md) records why
 NetworkManager remains the ordinary Wi-Fi/hotspot backend while Linux Wi-Fi
-Direct uses a separate, exclusive wpa_supplicant owner. Windows still uses ASP;
-its native session protocol is not yet aligned with the Linux WPS backend.
+Direct uses a separate, exclusive wpa_supplicant owner. The Windows Wi-Fi
+Direct menu option uses ASP.
+Its native session protocol differs from the Linux WPS backend. The separate
+Windows hotspot option accepts ordinary Wi-Fi clients.
 Mobile game builds and adapters remain future work.
 
 [Wi-Fi Aware](wifi-aware.md) is an additional requested transport, not yet
@@ -29,7 +31,8 @@ a race is running. Choose a game, then Join or Spectate. Full/running games only
 allow spectating. Choose **Host a public nearby game** to open a separate
 connection picker; it shows only modes implemented for this operating system.
 The host picker and game details show which desktops support each option.
-Windows, Linux and macOS support LAN, Bluetooth and joining a Linux hotspot.
+Windows, Linux and macOS support LAN, Bluetooth and joining hotspots hosted
+by Linux or Windows.
 Windows also offers Wi-Fi Direct and macOS offers Apple nearby. Physical
 testing across hardware and operating systems is still pending.
 Descriptions follow keyboard/controller focus or mouse hover. LAN uses an
@@ -61,8 +64,8 @@ player identity, admission, content and race settings; physical group ownership
 does not transfer when lobby controls change. Releasing the session cancels the
 lease owner; platform-specific deactivation/restoration stays in the adapter.
 
-Host creation and discovery remain platform-specific. Linux hotspot host status
-is a single starting/ready/failed state. Windows discovery and host setup use
+Host creation and discovery remain platform-specific. Hotspot host status
+is a single starting/ready/failed state. Windows Direct discovery and host setup use
 independent snapshots, replaced on retry so old workers cannot publish into the
 new setup. There is no backend-inheritance framework or replacement networking
 runtime; futures orchestrate I/O and Bevy polls the resulting state.
@@ -112,10 +115,22 @@ The macOS `DOCS_RS=1` cross-check verifies Rust API use, not native linking.
 
 ## Bluetooth-assisted hotspot
 
-On Linux, choose **Host a public nearby game** → **Wi-Fi hotspot**. The host
-creates a local WPA2 network through NetworkManager. Windows, macOS and Linux
-clients select **Wi-Fi via Bluetooth** in **Nearby games** and choose **Join**
-or **Spectate**. The connected BLE setup channel supplies credentials and the
+On Windows or Linux, choose **Host a public nearby game** → **Wi-Fi hotspot**.
+Linux uses NetworkManager. Windows creates an autonomous Wi-Fi Direct group
+with [legacy client support](https://learn.microsoft.com/en-us/uwp/api/windows.devices.wifidirect.wifidirectlegacysettings)
+so ordinary WPA2 clients can join. Leave Windows Mobile Hotspot off because
+it takes precedence over Wi-Fi Direct. Windows hosts need a driver that
+supports Wi-Fi Direct. Both host platforms require Bluetooth LE peripheral
+support.
+
+The Windows host waits up to 20 seconds for the publisher to start and a
+single new wireless adapter to supply a private IPv4 address. It checks for
+changes against a snapshot taken before starting the publisher. Ambiguous
+addresses fail setup. Losing the publisher or its address closes the Bluetooth
+setup service. Leaving the session stops the game's publisher.
+
+Windows, macOS and Linux clients select **Wi-Fi via Bluetooth** in **Nearby
+games** and choose **Join** or **Spectate**. The connected BLE setup channel supplies credentials and the
 lobby endpoint. The client opens the TCP lobby after Wi-Fi association and IP
 configuration. BLE disconnects after setup or cancellation. Races and custom
 content use Wi-Fi.
@@ -129,10 +144,12 @@ and an IPv4 address on the selected interface in the host subnet. On exit they
 attempt to disconnect only if they joined the hotspot and the same network name
 is still active. The OS handles reconnection to other networks.
 
-For physical testing, try each guest OS with a Linux host without shared LAN
-access. Check Join and Spectate, cancel during setup, retry, play a race, return
-to the lobby and leave. Verify that switching to another network before leaving
-keeps that connection. Check permission denial and recovery on each guest.
+For physical testing, try each guest OS with both Windows and Linux hosts
+without shared LAN access. On Windows check the conflict with Mobile Hotspot
+and try stopping the hotspot while the game is open. Check Join and Spectate,
+cancel during setup, retry, play a race, return to the lobby and leave. Verify
+that switching to another network before leaving keeps that connection.
+Check permission denial and recovery on each guest.
 
 NetworkManager operations use zbus with volatile profiles and
 `bind-activation=dbus-client`. Setup and cleanup share an ownership guard with
@@ -266,7 +283,7 @@ with a private D-Bus service. Neither qualifies physical cross-OS hardware.
 
 ## Remaining platform adapters
 
-- Windows/macOS hotspot hosting and physical testing of desktop clients.
+- macOS hotspot creation would require a supported access point API.
 - Complete Linux Wi-Fi Direct game discovery, incoming admission and multi-client
   integration; the native NetworkManager connection foundation/probe is available.
 - Mobile game builds and Android/iOS native adapters.
@@ -349,6 +366,11 @@ computer-to-computer network is different from a normal hotspot and from Apple's
 peer-to-peer links. The public CoreWLAN `startIBSSModeWithSSID` method was deprecated
 in macOS 11. Do not base a current desktop/mobile feature on old Mac IBSS support;
 it does not establish a supported iOS hosting or joining path.
+
+CoreWLAN supports joining WPA2 hotspots. Its deprecated ad hoc API cannot
+create the infrastructure network expected by these clients. The game has
+no public API for starting and configuring macOS Internet Sharing. Macs can
+host mixed-platform games over LAN or Bluetooth.
 
 Apple devices **can host logical game rooms**. Multipeer Connectivity supplies
 advertising, invitations and reliable/unreliable messaging between Apple peers.

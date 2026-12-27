@@ -255,7 +255,7 @@ enum Action {
     JoinNearby(bool),
     HostNearby,
     HostBluetooth,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     HostHotspot,
     #[cfg(target_os = "macos")]
     HostApple,
@@ -313,7 +313,7 @@ impl Action {
         if self == Self::HostBluetooth {
             return true;
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         if self == Self::HostHotspot {
             return true;
         }

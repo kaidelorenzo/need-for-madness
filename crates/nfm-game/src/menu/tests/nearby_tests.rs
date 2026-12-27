@@ -146,7 +146,7 @@ fn nearby_host_choices_explain_connections_and_back_restores_initial_focus() {
     for platform in ["Windows", "Linux", "macOS"] {
         assert!(tip(&mut app).contains(platform));
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     {
         focus(&mut app, Intent::Menu(Action::HostHotspot));
         app.update();

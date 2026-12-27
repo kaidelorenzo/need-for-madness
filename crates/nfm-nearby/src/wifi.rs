@@ -290,13 +290,7 @@ impl Lease {
     /// # Errors
     /// Reports denied hotspot creation, incompatible hardware or address setup failure.
     pub async fn host(id: u64, port: u16) -> io::Result<(Self, Credentials, SocketAddr)> {
-        let mut entropy = [0; 16];
-        getrandom::fill(&mut entropy).map_err(failure)?;
-        let password = hex::encode(entropy);
-        let credentials = Credentials {
-            ssid: format!("NFM-{id:012x}"),
-            password,
-        };
+        let credentials = Credentials::generate(id)?;
         let lease = Self::activate(&credentials, true).await?;
         let address = lease.local_address().await?;
         Ok((lease, credentials, SocketAddr::new(address, port)))

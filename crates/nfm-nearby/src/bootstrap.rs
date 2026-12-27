@@ -51,6 +51,16 @@ impl Details {
     }
 }
 impl Credentials {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub(crate) fn generate(id: u64) -> io::Result<Self> {
+        let mut entropy = [0; 16];
+        getrandom::fill(&mut entropy).map_err(io::Error::other)?;
+        Ok(Self {
+            ssid: format!("NFM-{id:012x}"),
+            password: hex::encode(entropy),
+        })
+    }
+
     /// # Errors
     /// Requires a valid SSID and an ASCII WPA2 passphrase.
     pub fn validate(&self) -> io::Result<()> {
@@ -68,6 +78,43 @@ impl Credentials {
 }
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod client;
+
+#[cfg(any(target_os = "windows", all(test, target_os = "linux")))]
+mod publisher;
+
+/// Start a temporary hotspot. Poll the returned future while serving the
+/// details over Bluetooth. Dropping it releases the native hotspot.
+/// # Errors
+/// Reports unavailable hardware, denied activation or missing IP configuration.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub async fn host(
+    id: u64,
+    port: u16,
+    protocol: u8,
+) -> io::Result<(
+    Details,
+    impl Future<Output = io::Result<()>> + Send + 'static,
+)> {
+    #[cfg(target_os = "linux")]
+    let (lease, credentials, endpoint) = crate::wifi::Lease::host(id, port).await?;
+    #[cfg(target_os = "windows")]
+    let (lease, credentials, endpoint) = publisher::start(id, port).await?;
+    let details = Details {
+        protocol,
+        credentials,
+        endpoint,
+    };
+    details.validate()?;
+    Ok((details, async move {
+        #[cfg(target_os = "linux")]
+        {
+            let _lease = lease;
+            futures::future::pending().await
+        }
+        #[cfg(target_os = "windows")]
+        lease.monitor().await
+    }))
+}
 
 /// Keep the returned lease alive while the lobby or race uses this network.
 /// # Errors

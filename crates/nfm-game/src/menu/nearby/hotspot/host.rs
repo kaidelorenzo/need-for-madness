@@ -1,4 +1,3 @@
-use nfm_nearby::bootstrap::Details;
 use std::{
     io,
     sync::{Arc, Mutex},
@@ -39,18 +38,11 @@ impl Controller {
         let status = self.status.clone();
         self.host = Some(nfm_runtime::spawn(async move {
             let result = async {
-                let (lease, credentials, endpoint) =
-                    nfm_nearby::wifi::Lease::host(hub.id(), port).await?;
-                let details = Details {
-                    protocol: nfm_net::protocol::VERSION,
-                    credentials,
-                    endpoint,
-                };
-                let service = nfm_net::nearby::bootstrap::serve(&hub, &details)?;
+                let (details, running) =
+                    nfm_nearby::bootstrap::host(hub.id(), port, nfm_net::protocol::VERSION).await?;
+                let _service = nfm_net::nearby::bootstrap::serve(&hub, &details)?;
                 *status.lock().unwrap() = HostState::Ready;
-                let (_lease, _service) = (lease, service);
-                futures::future::pending::<()>().await;
-                Ok::<_, io::Error>(())
+                running.await
             }
             .await;
             if let Err(error) = result {

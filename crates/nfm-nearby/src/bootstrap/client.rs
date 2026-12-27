@@ -10,7 +10,7 @@ mod native;
 #[path = "windows.rs"]
 mod native;
 
-static ADAPTER: Mutex<()> = Mutex::new(());
+pub(super) static ADAPTER: Mutex<()> = Mutex::new(());
 
 struct Lease(Option<(native::Link, futures::lock::MutexGuard<'static, ()>)>);
 impl Drop for Lease {

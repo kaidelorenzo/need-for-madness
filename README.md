@@ -111,7 +111,9 @@ qualification and mobile adapters remain outstanding. See
 [offline wireless implementation status](docs/local-casual-networking.md) for
 native build/permission requirements and transport limits.
 
-Linux hosts can create a **Wi-Fi hotspot**. On Windows, macOS or Linux, enable
+Windows and Linux hosts can choose **Host a public nearby game → Wi-Fi hotspot**.
+On Windows, leave the system Mobile Hotspot off. The game uses Wi-Fi Direct
+hardware to create a temporary network. On Windows, macOS or Linux, enable
 Bluetooth and Wi-Fi, open **Nearby games**, select **Wi-Fi via Bluetooth** and
 choose **Join** or **Spectate**. Allow any requested network permissions. Joining
 can interrupt your current Wi-Fi connection. All three desktops also offer
