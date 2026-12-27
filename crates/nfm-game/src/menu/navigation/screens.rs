@@ -67,7 +67,7 @@ pub(super) struct Context<'w> {
     nearby: Res<'w, crate::menu::nearby::Nearby>,
     campaigns: Res<'w, Campaigns>,
     panel: Res<'w, settings::Panel>,
-    values: Res<'w, settings::Values>,
+    pub(super) values: Res<'w, settings::Values>,
     race: Option<Res<'w, crate::race::Race>>,
     pause: Res<'w, crate::race::RaceUi>,
     session: Option<Res<'w, crate::menu::LobbySession>>,
@@ -104,7 +104,9 @@ impl Context<'_> {
                 spec.enabled &= matches!(spec.intent, Intent::Menu(Action::Back));
             }
         }
-        if !self.discovery.ready && matches!(self.view(), Some(View::Screen(_))) {
+        if !self.discovery.ready
+            && matches!(self.view(), Some(View::Screen(page)) if !matches!(page, Page::Timing(_)))
+        {
             for spec in &mut specs {
                 let available = match spec.intent {
                     Intent::Choose(_) => self.page.as_deref() == Some(&Page::Home),
@@ -199,12 +201,8 @@ impl Context<'_> {
         if *page == Page::Paint {
             return self.paint_specs();
         }
-        if matches!(page, Page::Timing(_)) {
-            return vec![
-                Spec::new(&self.panel.timing, Intent::Entry),
-                Spec::new("Save", Intent::Menu(Action::Confirm)),
-                back,
-            ];
+        if let Page::Timing(timing) = page {
+            return self.timing_specs(*timing, back);
         }
         if page.accepts_text() {
             return text_specs(*page, network);
@@ -213,6 +211,24 @@ impl Context<'_> {
             return vec![back];
         }
         self.browser(*page, network, back)
+    }
+    fn timing_specs(&self, timing: settings::Timing, back: Spec) -> Vec<Spec> {
+        let entry = Spec::new(&self.panel.timing, Intent::Entry);
+        let save = Intent::Menu(Action::Confirm);
+        match timing {
+            settings::Timing::Physics => vec![entry, Spec::new("Save", save), back],
+            settings::Timing::Planning => {
+                let (auto, custom) = self.panel.planning_labels(&self.values);
+                vec![
+                    Spec::new(auto, Intent::Menu(Action::AutoPlanning)),
+                    entry,
+                    Spec::new("− 1 tick", Intent::Menu(Action::AdjustPlanning(false))),
+                    Spec::new("+ 1 tick", Intent::Menu(Action::AdjustPlanning(true))),
+                    Spec::new(custom, save),
+                    back,
+                ]
+            }
+        }
     }
     fn pool_specs(&self, back: Spec) -> Vec<Spec> {
         let mut specs = vec![

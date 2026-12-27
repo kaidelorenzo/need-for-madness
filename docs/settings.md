@@ -87,14 +87,17 @@ Saving validates a whole number from 20 to 240 Hz and persists it in `menu.toml`
 canceling leaves the saved value unchanged. There are no track-picker or lobby
 rate steppers. The default is 120 Hz.
 
-The adjacent **AI planning interval** editor accepts 1–240 physics ticks, or
-`auto`/an empty field to restore automatic planning at approximately 20 Hz. Its
-row shows the effective frequency for an explicit interval: at 120 Hz physics,
-6 ticks means 20 Hz planning. Changing physics frequency keeps an explicit
-interval unchanged; Auto chooses the nearest whole-tick interval as physics rate
-changes, independently of CPU performance. Interval 1
-plans synchronously every tick. The saved field is `ai_planning_interval_ticks`;
-automatic mode omits it rather than saving the string `auto`.
+Open **AI planning interval** to choose how often the AI updates its plans.
+**Auto** targets about 20 updates per second and adjusts the tick count when
+the simulation rate changes. The Auto button shows the current calculation.
+At 120 Hz, for example, Auto plans every 6 ticks.
+
+For a fixed interval, type 1–240 physics ticks or use the + and − buttons.
+**Save custom** previews the resulting frequency. Choosing it or pressing Enter
+in the field saves the tick count, which stays fixed even if the simulation
+rate changes. An interval of 1 plans synchronously on every tick. **Back**
+discards edits. Choose **Use Auto** to remove the saved
+`ai_planning_interval_ticks` override.
 
 Explicit launch files retain their `race.tick_hz` (including its default when
 omitted), and their `race.ai_planning_interval_ticks`. Editing either preference

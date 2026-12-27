@@ -272,6 +272,8 @@ enum Action {
     Laps,
     Capacity,
     EditTiming(settings::Timing),
+    AutoPlanning,
+    AdjustPlanning(bool),
     Nickname,
     Controls,
     Paint(paint::Channel),

@@ -203,8 +203,9 @@ fn planning_interval_editor_validates_persists_cancels_and_restores_auto() {
     let edit = Intent::Menu(Action::EditTiming(settings::Timing::Planning));
     activate(&mut app, Intent::Settings);
     activate(&mut app, edit);
-    assert_eq!(app.world().resource::<settings::Panel>().timing, "auto");
-    for invalid in ["0", "241", "1.5"] {
+    assert_eq!(app.world().resource::<settings::Panel>().timing, "6");
+    tap(&mut app, KeyCode::ArrowDown, Key::ArrowDown, None);
+    for invalid in ["0", "241", "1.5", "auto"] {
         type_value(&mut app, invalid);
         tap(&mut app, KeyCode::Enter, Key::Enter, None);
         assert_eq!(
@@ -253,8 +254,7 @@ fn planning_interval_editor_validates_persists_cancels_and_restores_auto() {
         Some(6)
     );
     activate(&mut app, edit);
-    type_value(&mut app, "Auto");
-    tap(&mut app, KeyCode::Enter, Key::Enter, None);
+    activate(&mut app, Intent::Menu(Action::AutoPlanning));
     preferences_saved(&mut app);
     assert_eq!(
         settings::Store::open(path.clone())
@@ -270,8 +270,10 @@ fn planning_interval_editor_validates_persists_cancels_and_restores_auto() {
         None
     );
     activate(&mut app, edit);
+    focus(&mut app, Intent::Entry);
     type_value(&mut app, "6");
     tap(&mut app, KeyCode::Enter, Key::Enter, None);
+    preferences_saved(&mut app);
     drop(app);
     let (_, preferences) = settings::Store::open(path);
     let mut reopened = app_with_preferences(
@@ -411,4 +413,61 @@ fn resolution_uses_physical_pixels_and_restores_the_preference_after_resize() {
     activate(&mut app, Intent::CloseSettings);
     preferences_saved(&mut app);
     assert_eq!(settings::Store::open(path).1.display.render_divisor, 4);
+}
+
+#[test]
+fn planning_buttons_preview_the_rate_and_keep_auto_separate_from_custom_ticks() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = preferences_app(&directory.path().join("menu.toml"));
+    let edit = Intent::Menu(Action::EditTiming(settings::Timing::Planning));
+    let auto = Intent::Menu(Action::AutoPlanning);
+    let save = Intent::Menu(Action::Confirm);
+    activate(&mut app, Intent::Settings);
+    activate(&mut app, edit);
+    let auto_button = button(&mut app, auto);
+    assert_eq!(
+        app.world()
+            .resource::<bevy::input_focus::InputFocus>()
+            .get(),
+        Some(auto_button)
+    );
+    assert!(caption(&app, auto_button).contains("6 ticks (20.0 Hz)"));
+    activate(&mut app, Intent::Menu(Action::AdjustPlanning(true)));
+    assert_eq!(app.world().resource::<settings::Panel>().timing, "7");
+    let save_button = button(&mut app, save);
+    assert!(caption(&app, save_button).contains("17.1 Hz"));
+    assert_eq!(
+        app.world()
+            .resource::<settings::Values>()
+            .ai_planning_interval_ticks,
+        None
+    );
+    activate(&mut app, save);
+    assert_eq!(
+        app.world()
+            .resource::<settings::Values>()
+            .ai_planning_interval_ticks,
+        Some(7)
+    );
+    activate(&mut app, edit);
+    let entry = button(&mut app, Intent::Entry);
+    assert_eq!(
+        app.world()
+            .resource::<bevy::input_focus::InputFocus>()
+            .get(),
+        Some(entry)
+    );
+    for (value, increase) in [("1", false), ("240", true)] {
+        type_value(&mut app, value);
+        activate(&mut app, Intent::Menu(Action::AdjustPlanning(increase)));
+        assert_eq!(app.world().resource::<settings::Panel>().timing, value);
+    }
+    type_value(&mut app, "0");
+    activate(&mut app, auto);
+    assert_eq!(
+        app.world()
+            .resource::<settings::Values>()
+            .ai_planning_interval_ticks,
+        None
+    );
 }

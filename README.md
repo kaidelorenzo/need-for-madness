@@ -142,8 +142,9 @@ the host or resuming a disconnected driver in an active race is not supported.
 Choose **Settings** on the main menu. Buttons adjust
 fullscreen, HDR rendering, music volume and effects volume. **Default tick rate**
 opens a native text field accepting 20–240 Hz, with cursor editing and clipboard
-support. **AI planning interval** uses the same editor, accepting 1–240 physics
-ticks or **Auto**, and displays the resulting planning frequency. Display/audio
+support. In **AI planning interval**, choose **Auto** or set a fixed interval
+of 1–240 physics ticks by typing or using the + and − buttons. The editor
+previews the resulting update rate before you save. Display/audio
 changes apply immediately and stay local. Both timing defaults apply to new solo
 races and P2P rooms you host without a launch file.
 Dedicated rooms receive their initial rate from the server. Existing rooms retain

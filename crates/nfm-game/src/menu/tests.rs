@@ -4876,6 +4876,7 @@ fn configured_races_use_shared_preferences_and_settings_edits_persist() {
         &mut app,
         Intent::Menu(Action::EditTiming(settings::Timing::Planning)),
     );
+    focus(&mut app, Intent::Entry);
     settings_tests::type_value(&mut app, "12");
     activate(&mut app, Intent::Menu(Action::Confirm));
     assert_eq!(

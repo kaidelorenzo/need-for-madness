@@ -6,6 +6,15 @@ use crate::{
     roster::PlayerCount,
 };
 use std::sync::Arc;
+
+/// Whole physics ticks per AI update when targeting approximately 20 Hz.
+#[must_use]
+pub fn automatic_planning_interval(tick_hz: u32) -> u16 {
+    u16::try_from(tick_hz.saturating_add(10) / 20)
+        .unwrap_or(u16::MAX)
+        .max(1)
+}
+
 /// Humans occupy the first slots; deterministic bots follow them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Driver {
@@ -222,15 +231,10 @@ impl RaceDefinition {
     }
     /// Shared planning period in physics ticks; automatic targets approximately 20 Hz.
     /// A period of one plans synchronously; longer periods pipeline concurrent jobs.
-    /// # Panics
-    /// Only if the validated physics-rate bound is violated.
     #[must_use]
     pub fn ai_planning_interval_ticks(&self) -> u16 {
-        self.ai_planning_interval_ticks.unwrap_or_else(|| {
-            u16::try_from((self.tick_hz + 10) / 20)
-                .expect("bounded simulation rate")
-                .max(1)
-        })
+        self.ai_planning_interval_ticks
+            .unwrap_or_else(|| automatic_planning_interval(self.tick_hz))
     }
     /// # Errors
     /// Rejects zero or a period longer than 240 physics ticks.

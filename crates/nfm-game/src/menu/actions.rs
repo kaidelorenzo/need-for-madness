@@ -61,8 +61,7 @@ impl Control<'_> {
         self.network.error = None;
         *page = Page::Timing(timing);
     }
-    fn save_timing(&mut self, page: &mut Page, timing: super::settings::Timing) -> Result<()> {
-        timing.update(&self.settings_panel.timing, &mut self.preferences)?;
+    fn save_timing(&mut self, page: &mut Page, timing: super::settings::Timing) {
         if !self.configured_race.0 {
             timing.apply(&self.preferences, &mut self.defaults.race);
             if let nfm_config::LaunchMode::Offline { race } = &mut self.launch.launch {
@@ -73,7 +72,6 @@ impl Control<'_> {
         self.network.error = None;
         self.settings_panel.show();
         *page = self.network.modal_parent;
-        Ok(())
     }
     fn rejoin(&mut self, page: &mut Page, selection: &mut Selection) -> Result<()> {
         let saved = self.last_lobby.target.as_ref().ok_or("no previous lobby")?;
@@ -496,7 +494,10 @@ impl Control<'_> {
                 self.ready_or_start(selection, preview_ready)?;
             }
             Page::Nickname => self.save_nickname(page, selection)?,
-            Page::Timing(timing) => self.save_timing(page, timing)?,
+            Page::Timing(timing) => {
+                timing.update(&self.settings_panel.timing, &mut self.preferences)?;
+                self.save_timing(page, timing);
+            }
             Page::Paint => {
                 let color = self
                     .paint
@@ -788,7 +789,12 @@ pub(super) fn apply(
         if !(control.discovery.ready
             || matches!(
                 action,
-                Action::Back | Action::Controls | Action::Nickname | Action::EditTiming(_)
+                Action::Back
+                    | Action::Controls
+                    | Action::Nickname
+                    | Action::EditTiming(_)
+                    | Action::AutoPlanning
+                    | Action::AdjustPlanning(_)
             )
             || action == Action::Confirm
                 && matches!(*page, Page::Home | Page::Nickname | Page::Timing(_)))
@@ -864,6 +870,17 @@ pub(super) fn apply(
                 Action::Nickname if control.settings_panel.open => control.edit_nickname(&mut page),
                 Action::EditTiming(timing) if control.settings_panel.open => {
                     control.edit_timing(&mut page, timing);
+                }
+                Action::AutoPlanning
+                    if *page == Page::Timing(super::settings::Timing::Planning) =>
+                {
+                    control.preferences.ai_planning_interval_ticks = None;
+                    control.save_timing(&mut page, super::settings::Timing::Planning);
+                }
+                Action::AdjustPlanning(increase)
+                    if *page == Page::Timing(super::settings::Timing::Planning) =>
+                {
+                    control.settings_panel.adjust_planning(increase)?;
                 }
                 action if action.is_paint_action(*page) => {
                     control.paint_action(action, &mut page, &mut selection, scene.as_deref())?;

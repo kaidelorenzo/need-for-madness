@@ -184,6 +184,11 @@ fn sync(
     let mut entities = Vec::new();
     let mut desired = None;
     let preferred = same_screen_focus.or(match view {
+        Some(View::Screen(Page::Timing(settings::Timing::Planning)))
+            if context.values.ai_planning_interval_ticks.is_some() =>
+        {
+            Some(Intent::Entry)
+        }
         Some(View::Screen(Page::Tracks | Page::Cars | Page::Lobby)) => {
             Some(Intent::Menu(Action::Confirm))
         }
