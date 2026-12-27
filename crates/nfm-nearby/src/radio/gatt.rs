@@ -149,6 +149,8 @@ async fn start_scan(adapter: &Adapter) -> io::Result<LocalBoxStream<'_, Advertis
         .scan(&[])
         .await
         .map_err(|e| io::Error::other(format!("starting LE scan: {e}")))?;
+    #[cfg(target_os = "linux")]
+    let stream = futures::stream::select(stream, discovery::connected_games(adapter));
     Ok(stream.boxed_local())
 }
 
@@ -196,6 +198,8 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
     let mut server = server::Server::new()
         .await
         .map_err(|e| io::Error::other(format!("starting GATT server: {e}")))?;
+    #[cfg(target_os = "linux")]
+    let mut pairing_window = None;
     // Service data and local-name scan responses need not carry a separate
     // service UUID list. Validate both formats in Beacon::from_scan.
     let mut scan: Option<LocalBoxStream<'_, AdvertisingDevice>> = None;
@@ -333,12 +337,24 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                         })?;
                         tracing::info!("Bluetooth advertising started with scanning paused");
                     }
+                    #[cfg(target_os = "linux")]
+                    if !listed {
+                        pairing_window = None;
+                    } else if pairing_window.is_none() {
+                        pairing_window = Some(server.host_pairing(driver.events.clone())?);
+                    }
                 }
                 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
                 server
                     .advertise(announcement)
                     .await
                     .map_err(|e| io::Error::other(format!("updating LE advertisement: {e}")))?;
+            }
+            #[cfg(target_os = "linux")]
+            Next::Command(Command::AllowPairing(allow)) => {
+                if let Some(window) = &pairing_window {
+                    let _ = window.force_send(allow);
+                }
             }
             Next::Command(Command::PairOnJoin { peer, options }) => {
                 pairing_ui = Some((peer, options));
@@ -685,5 +701,29 @@ fn bluez_scans_while_updating_hidden_presence() {
         }
         server.advertise(None).await.unwrap();
     })
+    .unwrap();
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+#[ignore = "requires a nearby listed Bluetooth host and NFM_TEST_PROTOCOL"]
+fn bluez_finds_live_game() {
+    let protocol = std::env::var("NFM_TEST_PROTOCOL").unwrap().parse().unwrap();
+    let node = super::bluetooth(1, protocol).unwrap();
+    node.commands.try_send(Command::Browse(true)).unwrap();
+    nfm_runtime::block_on(wire::bounded_for(Duration::from_secs(18), async {
+        loop {
+            match node.events.recv().await.map_err(io::Error::other)? {
+                Event::Found { properties, .. } => {
+                    let room = Advertisement::from_properties(&properties, protocol)?;
+                    assert!(room.players > 0);
+                    return Ok(());
+                }
+                Event::Failed(error) => return Err(io::Error::other(error)),
+                _ => {}
+            }
+        }
+    }))
+    .unwrap()
     .unwrap();
 }

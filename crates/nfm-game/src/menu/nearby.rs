@@ -90,6 +90,7 @@ struct Radio {
 fn bluetooth_help() -> &'static str {
     "Windows, Linux and macOS. Play directly over Bluetooth LE. No Wi-Fi needed."
 }
+
 #[derive(Resource, Default)]
 pub(super) struct Nearby {
     pub pairing: pairing::Pairing,
@@ -110,20 +111,70 @@ pub(super) struct Nearby {
     pub selected: Option<Game>,
 }
 impl Nearby {
-    pub fn lobby_radio_error(&self, lobby: &nfm_net::lobby::Lobby) -> Option<String> {
+    fn lobby_radio(&self, lobby: &nfm_net::lobby::Lobby) -> Option<nfm_net::nearby::Hub> {
         match lobby.network() {
-            nfm_net::link::Network::Nearby(hub) => hub.error(),
+            nfm_net::link::Network::Nearby(hub) => Some(hub),
             nfm_net::link::Network::Wifi(_)
                 if matches!(self.wifi_mode, Some(WifiMode::Hotspot)) =>
             {
-                self.radios
-                    .get(&NativeKind::Bluetooth)?
-                    .hub
-                    .as_ref()?
-                    .error()
+                self.radios.get(&NativeKind::Bluetooth)?.hub.clone()
             }
             _ => None,
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn pairing_action(&self, lobby: &nfm_net::lobby::Lobby) -> Option<bool> {
+        use nfm_nearby::radio::HostPairing;
+        if !lobby.is_host() {
+            return None;
+        }
+        let hub = self.lobby_radio(lobby)?;
+        if hub.error().is_some() {
+            return None;
+        }
+        match hub.host_pairing()? {
+            HostPairing::Blocked | HostPairing::Failed => Some(true),
+            HostPairing::Temporary => Some(false),
+            HostPairing::Allowed => None,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn allow_pairing(&self, lobby: &nfm_net::lobby::Lobby, allow: bool) -> std::io::Result<()> {
+        if self.pairing_action(lobby) == Some(allow)
+            && let Some(hub) = self.lobby_radio(lobby)
+        {
+            hub.command(nfm_nearby::radio::Command::AllowPairing(allow))?;
+        }
+        Ok(())
+    }
+
+    pub fn lobby_radio_notice(&self, lobby: &nfm_net::lobby::Lobby) -> Option<String> {
+        let hub = self.lobby_radio(lobby)?;
+        if let Some(error) = hub.error() {
+            return Some(error);
+        }
+        #[cfg(target_os = "linux")]
+        if lobby.is_host() {
+            use nfm_nearby::radio::HostPairing;
+            return Some(
+                match hub.host_pairing()? {
+                    HostPairing::Blocked => {
+                        "New guests need pairing. Allowing it affects the whole Bluetooth adapter."
+                    }
+                    HostPairing::Temporary => {
+                        "Pairing open for this adapter. Confirm only matching guest codes."
+                    }
+                    HostPairing::Failed => {
+                        "Couldn't change pairing. Check Bluetooth permissions and try again."
+                    }
+                    HostPairing::Allowed => return None,
+                }
+                .into(),
+            );
+        }
+        None
     }
 
     pub fn lobby_transport(&self, lobby: &nfm_net::lobby::Lobby) -> Option<String> {

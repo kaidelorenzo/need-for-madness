@@ -114,6 +114,11 @@ pub(super) async fn run(
                 }
             }
             Input::Event(Event::Failed(error)) => return Err(io::Error::other(error)),
+            #[cfg(target_os = "linux")]
+            Input::Event(Event::HostPairing(policy)) => {
+                state.lock().unwrap().host_pairing = Some(policy);
+                None
+            }
             Input::Event(Event::Found { peer, properties }) => {
                 if let Ok(info) = Advertisement::from_properties(&properties, protocol) {
                     let mut state = state.lock().unwrap();

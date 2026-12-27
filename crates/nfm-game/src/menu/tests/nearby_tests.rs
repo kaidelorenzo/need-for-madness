@@ -357,6 +357,59 @@ fn backing_out_of_native_setup_disconnects_the_carrier_before_late_completion() 
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn bluetooth_host_notice_clears_when_bluez_allows_pairing() {
+    use nfm_nearby::radio::{Command, Event, HostPairing, Node};
+    let (commands, input) = async_channel::bounded(32);
+    let (events, output) = async_channel::bounded(32);
+    let hub = nfm_net::nearby::Hub::new(
+        Node {
+            id: 10,
+            commands,
+            events: output,
+        },
+        nfm_net::protocol::VERSION,
+    )
+    .unwrap();
+    let mut app = home_app();
+    app.world_mut()
+        .resource_mut::<nearby::Nearby>()
+        .inject_radio(nearby::NativeKind::Bluetooth, hub.clone());
+    *app.world_mut().resource_mut::<Page>() = Page::NearbyHost;
+    app.update();
+    activate(&mut app, navigation::Intent::Menu(Action::HostBluetooth));
+    for (policy, action) in [
+        (HostPairing::Blocked, Some(true)),
+        (HostPairing::Temporary, Some(false)),
+        (HostPairing::Allowed, None),
+    ] {
+        events.try_send(Event::HostPairing(policy)).unwrap();
+        pump_apps(&mut [&mut app], |_| hub.host_pairing() == Some(policy));
+        app.update();
+        let lobby = app
+            .world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .unwrap();
+        let nearby = app.world().resource::<nearby::Nearby>();
+        assert_eq!(nearby.lobby_radio_notice(lobby).is_some(), action.is_some());
+        assert_eq!(nearby.pairing_action(lobby), action);
+        if let Some(allow) = action {
+            activate(
+                &mut app,
+                navigation::Intent::Menu(Action::AllowPairing(allow)),
+            );
+            pump_apps(&mut [&mut app], |_| {
+                std::iter::from_fn(|| input.try_recv().ok())
+                    .any(|cmd| matches!(cmd, Command::AllowPairing(val) if val == allow))
+            });
+        }
+        assert!(hub.error().is_none());
+    }
+}
+
 fn native_message_hubs() -> (
     nfm_net::nearby::Hub,
     nfm_net::nearby::Hub,

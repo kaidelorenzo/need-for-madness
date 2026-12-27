@@ -41,6 +41,8 @@ pub(super) enum Out {
 }
 #[derive(Default)]
 struct State {
+    #[cfg(target_os = "linux")]
+    host_pairing: Option<radio::HostPairing>,
     error: Option<String>,
     listeners: BTreeMap<u16, Weak<ListenerState>>,
     datagrams: BTreeMap<u16, Weak<DatagramState>>,
@@ -57,6 +59,14 @@ struct Context {
 #[derive(Clone)]
 pub struct Hub(Arc<Context>);
 impl Hub {
+    /// # Panics
+    /// Panics if an I/O worker panicked while holding shared transport state.
+    #[cfg(target_os = "linux")]
+    #[must_use]
+    pub fn host_pairing(&self) -> Option<radio::HostPairing> {
+        self.0.state.lock().unwrap().host_pairing
+    }
+
     /// # Errors
     /// Reports failure to start the native I/O driver.
     /// # Panics

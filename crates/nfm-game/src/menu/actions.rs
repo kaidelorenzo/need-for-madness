@@ -611,6 +611,12 @@ impl Control<'_> {
     }
     fn room(&mut self, action: Action, page: &mut Page, selection: Selection) -> Result<()> {
         match action {
+            #[cfg(target_os = "linux")]
+            Action::AllowPairing(allow) => {
+                if let Some(lobby) = self.network.lobby.as_ref() {
+                    self.nearby.allow_pairing(lobby, allow)?;
+                }
+            }
             Action::Bots | Action::Laps | Action::Capacity => {
                 self.network.edit_settings(action)?;
             }

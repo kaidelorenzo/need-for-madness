@@ -9,8 +9,19 @@ pub const MAX_DISCOVERED: usize = 64;
 // inside this callback queue even before its background consumer is scheduled.
 const QUEUE: usize = 1024;
 
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostPairing {
+    Blocked,
+    Allowed,
+    Temporary,
+    Failed,
+}
+
 #[derive(Clone, Debug)]
 pub enum Event {
+    #[cfg(target_os = "linux")]
+    HostPairing(HostPairing),
     Found {
         peer: u64,
         properties: BTreeMap<String, String>,
@@ -30,6 +41,8 @@ pub enum Event {
 }
 #[derive(Debug)]
 pub enum Command {
+    #[cfg(target_os = "linux")]
+    AllowPairing(bool),
     PairOnJoin {
         peer: u64,
         options: PairingOptions,

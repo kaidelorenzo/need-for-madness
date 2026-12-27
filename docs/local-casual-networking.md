@@ -130,16 +130,23 @@ retries once with scanning paused and resumes scanning after hosting.
 Browsers read the same nine bytes from a public GATT presence characteristic
 when only the game UUID is advertised. This can connect
 the devices while browsing, before joining a room. Each browser tracks up to
-eight such probes and refreshes successful reads every two seconds. If a host
+eight such probes and refreshes successful reads every two seconds. On Linux,
+the browser also checks already connected devices for the game service every
+four seconds. BlueZ links can outlive the browser that first read them, and
+the scan stream skips connected devices. If a host
 missed the advertisement before the link opened, it can identify the incoming
 OPEN writer by BlueZ address on Linux or by Bluetooth device ID on Windows.
 Beacons contain no SSID, Wi-Fi password or private room key. Hidden presence keeps
 peer addressing available without listing a public room.
 
 Linux requests LE discoverability on the listed game's advertisement only.
-The adapter's system-wide pairing policy stays unchanged. If new pairings
-are disabled, open Bluetooth settings on the host and allow pairing before
-joining from Windows. Confirm the matching code on both devices.
+When BlueZ blocks new pairings, the Linux host can choose **Allow pairing for
+2 minutes** in a Bluetooth or hotspot lobby. This allows incoming requests
+across the whole adapter. Confirm only matching guest codes in the desktop
+prompt. **Stop allowing new pairings** closes the window early. Leaving the
+listed game also closes it. The game leaves previously enabled pairing alone.
+BlueZ enforces the timeout even if the game exits unexpectedly. A crash can
+leave the timeout setting at 120 seconds instead of its previous value.
 
 If BlueZ rejects the full advertisement, Linux retries without the local name
 and then with just the service UUID. With the UUID alone, browsers read room
@@ -193,10 +200,15 @@ The [mobile adapter notes](../packaging/mobile-bluetooth.md) describe how to
 embed the Bluetooth library. The game currently ships desktop targets only.
 
 To check local BlueZ registration with a powered adapter, run
-`cargo test -p nfm-nearby --lib -- radio::gatt:: --ignored --test-threads=1`.
+`cargo test -p nfm-nearby --lib -- bluez_ --ignored --skip bluez_finds_live_game --skip bluez_pairing_window --test-threads=1`.
 These checks scan and register unlisted test beacons in all three formats. Confirm actual discovery
 with two machines by hosting a listed Bluetooth game on each in turn and
 checking that the other sees it appear and disappear.
+For live Linux discovery, set `NFM_TEST_PROTOCOL` to the current game protocol
+and run `cargo test -p nfm-nearby --lib -- bluez_finds_live_game --ignored`.
+The separate `bluez_pairing_window_restores_policy_on_lobby_exit` test requires
+`NFM_TEST_ALLOW_PAIRING=1`. It briefly enables incoming pairing on a
+non-pairable adapter and verifies that the original settings return.
 
 ## Bluetooth-assisted hotspot
 

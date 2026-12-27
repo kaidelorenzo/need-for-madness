@@ -675,7 +675,7 @@ fn room_text(
                 network
                     .lobby
                     .as_ref()
-                    .and_then(|l| nearby.lobby_radio_error(l))
+                    .and_then(|l| nearby.lobby_radio_notice(l))
             });
             format!(
                 "{}{}{}",

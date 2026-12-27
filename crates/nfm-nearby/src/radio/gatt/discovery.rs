@@ -7,6 +7,45 @@ type DeviceId = String;
 use futures::{FutureExt, StreamExt, future::LocalBoxFuture, stream::FuturesUnordered};
 use std::{collections::BTreeSet, io, time::Duration};
 
+// bluest excludes connected BlueZ devices from scan results. A public presence
+// read can leave the link connected even after the browser has been reopened.
+// Feed matching services into the same bounded, deduplicated presence probes.
+#[cfg(target_os = "linux")]
+pub(super) fn connected_games(
+    adapter: &Adapter,
+) -> impl futures::Stream<Item = super::AdvertisingDevice> {
+    futures::stream::unfold(false, move |delay| async move {
+        if delay {
+            nfm_runtime::sleep(Duration::from_secs(4)).await;
+        }
+        let devices = wire::bounded(async {
+            adapter
+                .connected_devices_with_services(&[GAME])
+                .await
+                .map_err(io::Error::other)
+        })
+        .await
+        .unwrap_or_else(|error| {
+            tracing::debug!(%error, "Could not enumerate connected Bluetooth games");
+            Vec::new()
+        });
+        Some((futures::stream::iter(devices), true))
+    })
+    .flatten()
+    .map(|device| super::AdvertisingDevice {
+        device,
+        rssi: None,
+        adv_data: AdvertisementData {
+            services: vec![GAME],
+            service_data: std::collections::HashMap::new(),
+            local_name: None,
+            manufacturer_data: None,
+            tx_power_level: None,
+            is_connectable: true,
+        },
+    })
+}
+
 #[test]
 fn only_probe_game_uuid_without_a_beacon() {
     let mut data = AdvertisementData {

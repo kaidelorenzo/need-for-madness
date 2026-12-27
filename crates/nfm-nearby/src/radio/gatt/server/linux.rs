@@ -1,4 +1,6 @@
+mod pairing;
 use super::{ATTRIBUTES, Request, answer};
+use crate::radio::Event;
 use crate::radio::beacon::{Beacon, GAME};
 use bluer::{
     Adapter, adv,
@@ -21,8 +23,7 @@ impl Format {
     fn packet(self, beacon: &Beacon, title: &str) -> adv::Advertisement {
         let mut packet = adv::Advertisement {
             advertisement_type: adv::Type::Peripheral,
-            // Windows needs the LE discoverable flag for a new pairing.
-            // Scope it to the listed game, leaving adapter policy alone.
+            // Scope LE discovery to the listed game.
             discoverable: beacon.listed.then_some(true),
             ..Default::default()
         };
@@ -59,6 +60,13 @@ pub(in crate::radio::gatt) struct Server {
     requests: async_channel::Receiver<Request>,
 }
 impl Server {
+    pub fn host_pairing(
+        &self,
+        events: async_channel::Sender<Event>,
+    ) -> io::Result<async_channel::Sender<bool>> {
+        pairing::start(self.adapter.clone(), events)
+    }
+
     pub async fn new() -> io::Result<Self> {
         let session = bluer::Session::new().await.map_err(io::Error::other)?;
         let adapter = session.default_adapter().await.map_err(io::Error::other)?;
@@ -151,14 +159,6 @@ impl Server {
         };
         // The GATT presence value changes independently of the static UUID.
         let previous = self.advertisement.as_ref().map(|(_, listed)| *listed);
-        if beacon.listed
-            && previous != Some(true)
-            && matches!(self.adapter.is_pairable().await, Ok(false))
-        {
-            tracing::warn!(
-                "BlueZ is blocking new pairings. Open Bluetooth settings on this host to allow pairing."
-            );
-        }
         if self.format == Format::ServiceOnly && previous == Some(beacon.listed) {
             return Ok(());
         }
