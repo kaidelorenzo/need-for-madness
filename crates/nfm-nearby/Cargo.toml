@@ -33,6 +33,7 @@ multipeerconnectivity = { package = "multipeerconnectivity-rs", version = "=0.5.
 corebluetooth = { package = "corebluetooth-rs", version = "=0.4.2", features = ["async"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+bluest = { version = "=0.7.0", features = ["serde"] }
 windows = { version = "=0.62.2", features = ["Devices_WiFi", "Networking_Connectivity", "Security_Credentials", "Devices_Enumeration", "Devices_WiFiDirect_Services", "Devices_Bluetooth_GenericAttributeProfile", "Foundation", "Storage_Streams", "Networking"] }
 windows-future = "=0.3.2"
 

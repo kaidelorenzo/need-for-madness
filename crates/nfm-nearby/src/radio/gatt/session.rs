@@ -85,7 +85,7 @@ impl AsyncWrite for Pipe {
 pub(super) struct Peer {
     pub own: u32,
     pub remote: Option<u32>,
-    client: Option<String>,
+    pub(super) client: Option<String>,
     input: async_channel::Sender<Vec<u8>>,
     output: Option<async_channel::Receiver<Vec<u8>>>,
 }
@@ -105,6 +105,7 @@ impl Peer {
     }
 }
 pub(super) struct Sessions {
+    pub presence: Option<[u8; 9]>,
     own_id: u64,
     protocol: u8,
     next: u32,
@@ -117,6 +118,7 @@ impl Sessions {
     pub fn new(own_id: u64, protocol: u8) -> Self {
         Self {
             own_id,
+            presence: None,
             protocol,
             next: 0,
             peers: BTreeMap::new(),
@@ -293,6 +295,11 @@ impl Request {
             } => {
                 let value = if characteristic == STATUS {
                     sessions.read_status(&client)
+                } else if characteristic == super::PRESENCE {
+                    sessions
+                        .presence
+                        .map(|bytes| bytes.to_vec())
+                        .ok_or_else(|| io::ErrorKind::NotFound.into())
                 } else {
                     Err(io::ErrorKind::PermissionDenied.into())
                 };

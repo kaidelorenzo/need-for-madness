@@ -1,9 +1,10 @@
-//! Platform adapters expose the same one read and two acknowledged-write attributes.
+//! Platform adapters expose status, public presence and two acknowledged writes.
 use super::session::Request;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::io;
 use uuid::Uuid;
-const ATTRIBUTES: [(Uuid, bool); 3] = [
+const ATTRIBUTES: [(Uuid, bool); 4] = [
+    (super::PRESENCE, true),
     (super::STATUS, true),
     (super::OPEN, false),
     (super::DATA, false),

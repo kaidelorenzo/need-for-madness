@@ -4,6 +4,27 @@ use futures::{
     io::{AsyncReadExt, AsyncWriteExt},
 };
 use std::{cell::RefCell, rc::Rc};
+
+#[test]
+fn public_presence_tracks_advertisement_without_opening_a_session() {
+    let mut sessions = Sessions::new(1, 7);
+    for presence in [None, Some([1; 9]), Some([2; 9]), None] {
+        sessions.presence = presence;
+        let (reply, mut response) = oneshot::channel();
+        Request::Read {
+            characteristic: super::super::PRESENCE,
+            client: "browser".into(),
+            offset: 0,
+            reply,
+        }
+        .handle(&mut sessions);
+        assert_eq!(
+            response.try_recv().unwrap().unwrap().ok(),
+            presence.map(|bytes| bytes.to_vec())
+        );
+        assert!(sessions.peers.is_empty());
+    }
+}
 fn pair() -> (Rc<RefCell<Sessions>>, Rc<RefCell<Sessions>>) {
     let a = Rc::new(RefCell::new(Sessions::new(1, 7)));
     let b = Rc::new(RefCell::new(Sessions::new(2, 7)));

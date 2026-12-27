@@ -18,6 +18,10 @@ pub enum Event {
     },
     Lost(u64),
     Connected(u64),
+    ConnectionFailed {
+        peer: u64,
+        reason: String,
+    },
     Disconnected(u64),
     Data {
         peer: u64,

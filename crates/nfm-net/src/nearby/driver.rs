@@ -159,6 +159,12 @@ pub(super) async fn run(
                 }
                 None
             }
+            Input::Event(Event::ConnectionFailed { peer, reason }) => {
+                for open in waiting.remove(&peer).unwrap_or_default() {
+                    let _ = open.reply.send(Err(io::Error::other(reason.clone())));
+                }
+                None
+            }
             Input::Event(Event::Disconnected(peer)) | Input::Out(Out::Disconnected(peer)) => {
                 peers.remove(&peer);
                 waiting.remove(&peer);

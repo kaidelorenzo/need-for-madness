@@ -9,6 +9,43 @@ struct Pair {
     b: Hub,
     _forward: Vec<nfm_runtime::Task<()>>,
 }
+
+#[test]
+fn failed_invite_reports_the_radio_error_and_allows_retry() {
+    let (commands, input) = async_channel::bounded(4);
+    let (events, output) = async_channel::bounded(4);
+    let hub = Hub::new(
+        radio::Node {
+            id: 1,
+            commands,
+            events: output,
+        },
+        42,
+    )
+    .unwrap();
+    run(async {
+        for reason in ["Bluetooth handshake timed out", "Check Bluetooth pairing"] {
+            let reply = async {
+                assert!(matches!(input.recv().await, Ok(radio::Command::Invite(2))));
+                events
+                    .send(radio::Event::ConnectionFailed {
+                        peer: 2,
+                        reason: reason.into(),
+                    })
+                    .await
+                    .unwrap();
+            };
+            let (result, ()) = futures::join!(
+                hub.connect(NativeAddress {
+                    node: 2,
+                    port: 7000
+                }),
+                reply
+            );
+            assert_eq!(result.err().unwrap().to_string(), reason);
+        }
+    });
+}
 fn pair() -> Pair {
     let (atx, arx) = async_channel::bounded(1024);
     let (btx, brx) = async_channel::bounded(1024);

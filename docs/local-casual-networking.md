@@ -93,7 +93,9 @@ not yet enable Linux Direct in the menu or replace Windows ASP with basic P2P.
 ## Shared Bluetooth bearer
 
 All three desktops publish the same BLE GATT service and use `bluest` 0.7.0 for
-central discovery, connecting and acknowledged writes. Small server adapters use
+connecting and acknowledged writes. Windows filters advertisements in a native
+watcher before opening devices so unrelated BLE traffic cannot fill the scan
+queue. Linux and macOS use `bluest` for scanning. Small server adapters use
 BlueR/BlueZ on Linux, `corebluetooth-rs` on macOS and generated Windows SDK
 bindings. There are no RFCOMM/L2CAP compatibility modes. Apple Multipeer remains
 an independent transport with independent discovery and session ownership.
@@ -113,7 +115,12 @@ local name. Discovery accepts either format without requiring a separate UUID
 list. Service data takes priority because BlueZ can cache a device alias.
 Windows starts advertising directly on first use and stops before replacing
 an active beacon only when its bytes change. A title change alone leaves the
-Windows advertisement running.
+Windows advertisement running. When only the game UUID fits, browsers can read
+the same nine bytes from a public GATT presence characteristic. This can connect
+the devices while browsing, before joining a room. Each browser tracks up to
+eight such probes and refreshes successful reads every two seconds. Linux can
+also match an incoming OPEN to its connected BlueZ device by address when it
+missed the advertisement before the link opened.
 Beacons contain no SSID, Wi-Fi password or private room key. Hidden presence keeps
 peer addressing available without listing a public room.
 

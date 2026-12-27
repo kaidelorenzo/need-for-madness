@@ -1,8 +1,11 @@
 //! One BLE GATT protocol on all desktops. Both directions use standard ATT write
 //! responses, avoiding a second notification/retransmission protocol. Each node
 //! provides a server and opens a client to its peer; the game sees one duplex stream.
+mod discovery;
 mod server;
 mod session;
+#[cfg(target_os = "windows")]
+mod windows_scan;
 use super::{
     Command, Driver, Event, MAX_DISCOVERED, MAX_PEERS,
     beacon::{Beacon, GAME},
@@ -26,6 +29,7 @@ use uuid::Uuid;
 const OPEN: Uuid = Uuid::from_u128(0x883291e3_f316_48df_921e_7b67118fead2);
 const STATUS: Uuid = Uuid::from_u128(0x883291e3_f316_48df_921e_7b67118fead3);
 const DATA: Uuid = Uuid::from_u128(0x883291e3_f316_48df_921e_7b67118fead4);
+const PRESENCE: Uuid = Uuid::from_u128(0x883291e3_f316_48df_921e_7b67118fead5);
 type Wire =
     Framed<tokio_util::compat::Compat<session::Pipe>, tokio_util::codec::LengthDelimitedCodec>;
 struct Remote {
@@ -33,11 +37,27 @@ struct Remote {
     seen: Instant,
 }
 struct Connected {
+    device: Device,
     peer: u64,
     own: u32,
     remote: u32,
     data: bluest::Characteristic,
     limit: usize,
+}
+async fn game_service(adapter: &Adapter, device: &Device) -> io::Result<bluest::Service> {
+    if !device.is_connected().await {
+        adapter
+            .connect_device(device)
+            .await
+            .map_err(io::Error::other)?;
+    }
+    device
+        .discover_services_with_uuid(GAME)
+        .await
+        .map_err(io::Error::other)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| io::Error::other("Bluetooth game service missing"))
 }
 async fn connect(
     adapter: Adapter,
@@ -46,17 +66,7 @@ async fn connect(
     own: u32,
     hello: Vec<u8>,
 ) -> io::Result<Connected> {
-    adapter
-        .connect_device(&device)
-        .await
-        .map_err(io::Error::other)?;
-    let service = device
-        .discover_services_with_uuid(GAME)
-        .await
-        .map_err(io::Error::other)?
-        .into_iter()
-        .next()
-        .ok_or(io::ErrorKind::NotFound)?;
+    let service = game_service(&adapter, &device).await?;
     let attributes = service
         .discover_characteristics()
         .await
@@ -68,8 +78,14 @@ async fn connect(
             .cloned()
             .ok_or(io::ErrorKind::NotFound)
     };
-    find(OPEN)?.write(&hello).await.map_err(io::Error::other)?;
-    let status = find(STATUS)?.read().await.map_err(io::Error::other)?;
+    find(OPEN)?
+        .write(&hello)
+        .await
+        .map_err(|e| io::Error::other(format!("opening encrypted link (check pairing): {e}")))?;
+    let status = find(STATUS)?
+        .read()
+        .await
+        .map_err(|e| io::Error::other(format!("reading peer status: {e}")))?;
     let remote = u32::from_le_bytes(status.try_into().map_err(|_| io::ErrorKind::InvalidData)?);
     let data = find(DATA)?;
     let limit = data
@@ -78,6 +94,7 @@ async fn connect(
         .unwrap_or(20)
         .clamp(20, 512);
     Ok(Connected {
+        device,
         peer,
         own,
         remote,
@@ -102,13 +119,11 @@ async fn disconnected(adapter: Adapter, device: Device) -> io::Result<bool> {
 }
 fn discover(
     driver: &Driver,
-    protocol: u8,
-    seen: AdvertisingDevice,
+    beacon: &Beacon,
+    device: Device,
+    name: Option<String>,
     remotes: &mut BTreeMap<u64, Remote>,
 ) {
-    let Some(beacon) = Beacon::from_scan(&seen.adv_data, protocol) else {
-        return;
-    };
     if beacon.id == driver.id
         || (!remotes.contains_key(&beacon.id) && remotes.len() >= MAX_DISCOVERED)
     {
@@ -117,7 +132,7 @@ fn discover(
     if beacon.listed {
         driver.publish(Event::Found {
             peer: beacon.id,
-            properties: beacon.properties(seen.adv_data.local_name),
+            properties: beacon.properties(name),
         });
     } else {
         driver.publish(Event::Lost(beacon.id));
@@ -125,7 +140,7 @@ fn discover(
     remotes.insert(
         beacon.id,
         Remote {
-            device: seen.device,
+            device,
             seen: Instant::now(),
         },
     );
@@ -150,6 +165,7 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
     // service UUID list. Validate both formats in Beacon::from_scan.
     let mut scan: Option<LocalBoxStream<'_, AdvertisingDevice>> = None;
     let mut remotes = BTreeMap::<u64, Remote>::new();
+    let mut probes = discovery::Probes::default();
     let mut sessions = session::Sessions::new(driver.id, protocol);
     let mut links = Links::default();
     let mut pending = BTreeSet::new();
@@ -167,6 +183,7 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
         enum Next {
             Command(Command),
             Found(AdvertisingDevice),
+            Presence(Option<(Beacon, Device)>),
             Request(session::Request),
             Connected(u64, u32, io::Result<Connected>),
             Handshake(u64, u32, u32, io::Result<wire::Opened<Wire>>),
@@ -212,6 +229,7 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
             futures::select! {
                 c = driver.commands.recv().fuse() => c.map_or(Next::Stop, Next::Command),
                 seen = sighting => seen.map_or(Next::Stop, Next::Found),
+                presence = probes.next().fuse() => Next::Presence(presence),
                 request = server.next().fuse() => request.map_or(Next::Stop, Next::Request),
                 c = connected => Next::Connected(c.0, c.1,c.2),
                 h = handshake => Next::Handshake(h.0,h.1,h.2,h.3),
@@ -223,16 +241,20 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
         match next {
             Next::Stop => return Ok(()),
             Next::Command(Command::Browse(true)) if scan.is_none() => {
-                scan = Some(
-                    adapter
-                        .scan(&[])
-                        .await
-                        .map_err(|e| io::Error::other(format!("starting LE scan: {e}")))?
-                        .boxed_local(),
-                );
+                #[cfg(target_os = "windows")]
+                let stream = windows_scan::scan(&adapter).map_err(io::Error::other)?;
+                #[cfg(not(target_os = "windows"))]
+                let stream = adapter
+                    .scan(&[])
+                    .await
+                    .map_err(|e| io::Error::other(format!("starting LE scan: {e}")))?;
+                scan = Some(stream.boxed_local());
             }
-            Next::Command(Command::Browse(false)) => scan = None,
-            Next::Command(Command::Browse(true)) => {}
+            Next::Command(Command::Browse(false)) => {
+                scan = None;
+                probes = discovery::Probes::default();
+            }
+            Next::Command(Command::Browse(true)) | Next::Presence(None) => {}
             Next::Command(Command::Advertise(props)) => {
                 let announcement = props.map(|props| {
                     let room = Advertisement::from_properties(&props, protocol).ok();
@@ -249,6 +271,7 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                         room.map_or_else(String::new, |r| r.title),
                     )
                 });
+                sessions.presence = announcement.as_ref().map(|(beacon, _)| beacon.encode());
                 server
                     .advertise(announcement)
                     .await
@@ -279,7 +302,22 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 connecting.clear();
                 handshakes.clear();
             }
-            Next::Found(seen) => discover(driver, protocol, seen, &mut remotes),
+            Next::Found(seen) => {
+                if let Some(beacon) = Beacon::from_scan(&seen.adv_data, protocol) {
+                    discover(
+                        driver,
+                        &beacon,
+                        seen.device,
+                        seen.adv_data.local_name,
+                        &mut remotes,
+                    );
+                } else if discovery::needs_probe(&seen.adv_data) {
+                    probes.start(&adapter, seen.device, protocol);
+                }
+            }
+            Next::Presence(Some((beacon, device))) => {
+                discover(driver, &beacon, device, None, &mut remotes);
+            }
             Next::Request(request) => {
                 if let Some((id, reset)) = request.handle(&mut sessions) {
                     if reset {
@@ -296,6 +334,7 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 }
                 pending.remove(&id);
                 if let Ok(Connected {
+                    device,
                     peer,
                     own,
                     remote,
@@ -309,6 +348,12 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                         .is_none_or(|p| p.own != own || p.remote.is_some_and(|r| r != remote))
                     {
                         continue;
+                    }
+                    if remotes.len() < MAX_DISCOVERED {
+                        remotes.entry(peer).or_insert_with(|| Remote {
+                            device,
+                            seen: Instant::now(),
+                        });
                     }
                     let io = sessions.pipe(
                         peer,
@@ -344,15 +389,16 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                             );
                         }
                         Ok(None) => {}
-                        Err(_) => {
+                        Err(error) => {
                             sessions.remove(peer);
-                            driver.publish(Event::Disconnected(peer));
+                            deadlines.remove(&peer);
+                            failed(driver, peer, "stream setup", &error);
                         }
                     }
-                } else {
+                } else if let Err(error) = result {
                     sessions.remove(id);
                     deadlines.remove(&id);
-                    driver.publish(Event::Disconnected(id));
+                    failed(driver, id, "connection", &error);
                 }
             }
             Next::Handshake(id, own, remote, result) => {
@@ -388,9 +434,9 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                         );
                     }
                     links.insert(driver, opened);
-                } else {
+                } else if let Err(error) = result {
                     sessions.remove(id);
-                    driver.publish(Event::Disconnected(id));
+                    failed(driver, id, "handshake", &error);
                 }
             }
             Next::Lost(id, own, remote, result) => {
@@ -434,7 +480,7 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                     sessions.remove(id);
                     deadlines.remove(&id);
                     pending.remove(&id);
-                    driver.publish(Event::Disconnected(id));
+                    failed(driver, id, "two-way setup", &io::ErrorKind::TimedOut.into());
                 }
                 let lost: Vec<_> = remotes
                     .iter()
@@ -454,13 +500,15 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
             if !links.contains(id)
                 && peer.output_available()
                 && !pending.contains(&id)
-                && let Some(remote) = remotes.get(&id)
+                && (remotes.contains_key(&id)
+                    || (cfg!(target_os = "linux") && peer.client.is_some()))
             {
                 if connecting.len() >= MAX_PEERS * 2 {
                     break;
                 }
                 let adapter = adapter.clone();
-                let device = remote.device.clone();
+                let device = remotes.get(&id).map(|remote| remote.device.clone());
+                let client = peer.client.clone();
                 let own = peer.own;
                 let hello = sessions.opening(id)?;
                 pending.insert(id);
@@ -469,7 +517,12 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                         (
                             id,
                             own,
-                            wire::bounded(connect(adapter, device, id, own, hello)).await,
+                            wire::bounded(async {
+                                let device =
+                                    discovery::resolve(&adapter, device, client.as_deref()).await?;
+                                connect(adapter, device, id, own, hello).await
+                            })
+                            .await,
                         )
                     }
                     .boxed_local(),
@@ -477,6 +530,13 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
             }
         }
     }
+}
+
+fn failed(driver: &Driver, peer: u64, stage: &str, error: &io::Error) {
+    driver.publish(Event::ConnectionFailed {
+        peer,
+        reason: format!("Bluetooth {stage} failed: {error}"),
+    });
 }
 
 #[cfg(all(test, target_os = "linux"))]
