@@ -1,18 +1,10 @@
 # Single-impact playtest
 
-Drive Dr Monstaa on stage 1 with Tornado Shark, Mighty Eight, Radical One
-and Masheen at 120 Hz. The three commands select the single-impact prototype,
-the regular game and the [approach guard](separating-car-contact.md), respectively.
-
-```sh
-cargo run --locked -p nfm-game --features nfm-sim/single-impact -- examples/races/car-impacts.toml
-cargo run --locked -p nfm-game -- examples/races/car-impacts.toml
-cargo run --locked -p nfm-game --features nfm-sim/approach-guard -- examples/races/car-impacts.toml
-```
-
-Each build uses a distinct race agreement hash. If both features are enabled,
-including with Cargo's `--all-features`, single impact takes precedence.
-The source reference step always retains the original response.
+The playtest builds are retired. Simulation unit tests still compare the
+single-impact prototype with the [approach guard](separating-car-contact.md)
+and original response. The scenario in `examples/races/car-impacts.toml`
+uses Dr Monstaa on stage 1 with Tornado Shark, Mighty Eight, Radical One
+and Masheen at 120 Hz.
 
 ## What counts as an impact
 

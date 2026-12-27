@@ -1,17 +1,9 @@
 # Separating car-contact transfers
 
-## Opt-in playtest
+## Retired playtest
 
-Run the same race with each build. The second command enables the per-wheel
-approach check independently of the race settings. Its race content hash
-differs so both peers must use the same build. Ordinary builds and the Java
-reference step keep the original response. The [single-impact prototype](single-impact.md) takes precedence when both
-features are enabled, including with Cargo's `--all-features`.
-
-```sh
-cargo run --locked -p nfm-game -- examples/races/hunters.toml
-cargo run --locked -p nfm-game --features nfm-sim/approach-guard -- examples/races/hunters.toml
-```
+The per-wheel approach check is now confined to simulation unit tests.
+The game and Java reference still allow transfers between separating cars.
 
 The prototype reuses the approach rule from `41a98e7` described below.
 Positive opening speed along the car center line suppresses that wheel
@@ -23,7 +15,7 @@ comparison of opening transfers and repeated closing impacts.
 
 ### Controlled approaches
 
-Run the diagnostic with either build. It evaluates both policies internally.
+The diagnostic evaluates both policies internally.
 
 ```sh
 cargo test --locked -p nfm-sim --lib report_approach_guard -- --ignored --nocapture

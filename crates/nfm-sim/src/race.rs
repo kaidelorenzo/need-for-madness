@@ -6,8 +6,10 @@ use crate::components::{
     FixedStep, IntegrationState, SimulationRandom, VehicleBody, VehiclePhysics,
 };
 use crate::input::Input;
+use crate::legacy_physics::PhysicsRandom;
 use crate::legacy_physics::{Body, Tracker, VehicleDynamics};
-use crate::legacy_physics::{CarContacts, CarImpact, PhysicsRandom};
+#[cfg(test)]
+use crate::legacy_physics::{CarContacts, CarImpact};
 pub use crate::rules::{Outcome, RaceState, RepairState, Victory};
 use bevy_ecs::prelude::*;
 use std::sync::Arc;
@@ -892,23 +894,20 @@ fn advance_frame(mut frame: ResMut<Frame>) {
     frame.0 += 1;
 }
 
+#[cfg(test)]
 fn tracks_car_contacts(policy: CarImpact) -> bool {
-    let track_contacts = matches!(
+    matches!(
         policy,
-        CarImpact::Single | CarImpact::Outward | CarImpact::Relative
-    );
-    #[cfg(test)]
-    let track_contacts = track_contacts
-        || matches!(
-            policy,
-            CarImpact::Share(_)
-                | CarImpact::Encounter(_)
-                | CarImpact::Ramp {
-                    follow_only: true,
-                    ..
-                }
-        );
-    track_contacts
+        CarImpact::Single
+            | CarImpact::Outward
+            | CarImpact::Relative
+            | CarImpact::Share(_)
+            | CarImpact::Encounter(_)
+            | CarImpact::Ramp {
+                follow_only: true,
+                ..
+            }
+    )
 }
 
 #[tracing::instrument(
@@ -922,7 +921,7 @@ fn collide(
     roster: Res<CarRoster>,
     timing: Res<FixedStep>,
     mut random: ResMut<SimulationRandom>,
-    mut current: Local<Vec<CarContacts>>,
+    #[cfg(test)] mut current: Local<Vec<CarContacts>>,
     mut cars: Query<(
         &PlayerId,
         &mut VehicleBody,
@@ -935,7 +934,9 @@ fn collide(
     ordered.sort_unstable_by_key(|(id, _, _, _, _)| **id);
     // Rebuild from both directed passes. Only the preceding tick's contacts
     // live in the snapshot. Scratch must start empty even during rollback.
+    #[cfg(test)]
     let track_contacts = tracks_car_contacts(timing.car_impact);
+    #[cfg(test)]
     if track_contacts {
         current.clear();
         current.resize(ordered.len(), CarContacts::default());
@@ -945,27 +946,29 @@ fn collide(
             if i == j {
                 continue;
             }
-            let mut response = timing.0;
-            let (lo, hi) = (i.min(j), i.max(j));
-            let held = track_contacts
-                && (ordered[lo].3.car_contacts.contains(hi) || current[lo].contains(hi));
-            response.car_impact = match (timing.car_impact, held) {
-                (CarImpact::Single, true) => CarImpact::Sustained,
-                #[cfg(test)]
-                (CarImpact::Encounter(method), true) => CarImpact::Fractional(method),
-                #[cfg(test)]
-                (CarImpact::Encounter(_), false) => CarImpact::Original,
-                #[cfg(test)]
-                (CarImpact::Share(_), true) => CarImpact::Original,
-                #[cfg(test)]
-                (
-                    CarImpact::Ramp {
-                        follow_only: true, ..
-                    },
-                    false,
-                ) => CarImpact::Original,
-                (CarImpact::Outward | CarImpact::Relative, false) => CarImpact::Original,
-                (policy, _) => policy,
+            let response = timing.0;
+            #[cfg(test)]
+            let (response, lo, hi, held) = {
+                let mut response = response;
+                let (lo, hi) = (i.min(j), i.max(j));
+                let held = track_contacts
+                    && (ordered[lo].3.car_contacts.contains(hi) || current[lo].contains(hi));
+                response.car_impact = match (timing.car_impact, held) {
+                    (CarImpact::Single, true) => CarImpact::Sustained,
+                    (CarImpact::Encounter(method), true) => CarImpact::Fractional(method),
+                    (CarImpact::Share(_), true)
+                    | (
+                        CarImpact::Encounter(_)
+                        | CarImpact::Ramp {
+                            follow_only: true, ..
+                        }
+                        | CarImpact::Outward
+                        | CarImpact::Relative,
+                        false,
+                    ) => CarImpact::Original,
+                    (policy, _) => policy,
+                };
+                (response, lo, hi, held)
             };
             let (a, b) = if i < j {
                 let (left, right) = ordered.split_at_mut(j);
@@ -994,7 +997,6 @@ fn collide(
                 #[cfg(test)]
                 &mut transferred,
             );
-            let remember_overlap = track_contacts && contact;
             #[cfg(test)]
             let remember_overlap = match timing.car_impact {
                 // Only a shove spends entry. Retain it through wheel gaps
@@ -1003,8 +1005,9 @@ fn collide(
                 CarImpact::Share(crate::legacy_physics::collision_trace::Reach::Encounter) => {
                     contact || (held && dynamics.caught[j])
                 }
-                _ => remember_overlap,
+                _ => track_contacts && contact,
             };
+            #[cfg(test)]
             if remember_overlap {
                 current[lo].insert(hi);
             }
@@ -1024,6 +1027,7 @@ fn collide(
             }
         }
     }
+    #[cfg(test)]
     if track_contacts {
         for (car, contacts) in ordered.iter_mut().zip(current.iter()) {
             car.3.car_contacts = *contacts;

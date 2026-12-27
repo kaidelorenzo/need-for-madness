@@ -1,19 +1,8 @@
 # Repeated car impact playtest
 
-Run the same offline race as Dr Monstaa with one policy at a time. The
-[first two experiments](#filtering-follow-up-transfers) after the regular
-build keep the original detection radius.
-
-```sh
-cargo run --locked -p nfm-game -- examples/races/car-impacts.toml
-cargo run --locked -p nfm-game --features nfm-sim/relative-impacts -- examples/races/car-impacts.toml
-cargo run --locked -p nfm-game --features nfm-sim/outward-impacts -- examples/races/car-impacts.toml
-cargo run --locked -p nfm-game --features nfm-sim/cap-contact-radius -- examples/races/car-impacts.toml
-cargo run --locked -p nfm-game --features nfm-sim/multi-impact -- examples/races/car-impacts.toml
-```
-
-The `multi-impact` feature enables all three switches. Any subset can be
-selected with comma-separated `nfm-sim/` feature names.
+The playtest builds are retired. Simulation unit tests still compare the
+relative and outward filters and combinations of the three switches below.
+The original offline scenario is available in `examples/races/car-impacts.toml`.
 
 - **Clear** (`clear-dominance`) clears the directed dominance flag on leaving
   the center-distance broad phase. The next entry recomputes dominance.
@@ -28,11 +17,7 @@ selected with comma-separated `nfm-sim/` feature names.
   indicate separation along the center line. Zero retains the original
   exchange. Overlap credit and sustained lift remain active.
 
-No damage coefficients or timers change. Each effective policy has its own
-race agreement hash. When multiple features are enabled, the first available
-policy wins in this order — [single-impact](single-impact.md),
-[approach guard](separating-car-contact.md), outward, relative, then the
-combination of switches above. The reference step remains unchanged.
+No damage coefficients or timers changed in these prototypes.
 
 ## Filtering follow-up transfers
 
@@ -148,12 +133,10 @@ same starts at the source step. This experiment leaves the default unchanged.
 
 ## Seven-car race openings
 
-Run the regular build and repeat with each feature listed above. The second
-command shows the radius cap example.
+The table records historical builds. To measure the current game physics, run
 
 ```sh
 cargo test --locked -p nfm-content --test impact_pack report_impact_minute -- --ignored --nocapture
-cargo test --locked -p nfm-content --test impact_pack --features nfm-sim/cap-contact-radius report_impact_minute -- --ignored --nocapture
 ```
 
 Each build runs 32 matched starts per rate. Stages 21 and 22 use their NFM2

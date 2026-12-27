@@ -23,7 +23,9 @@ mod stunts;
 mod trig;
 mod walls;
 pub use adaptation::Integration;
-pub(crate) use adaptation::{CarContacts, CarImpact, MotionStep, PhysicsOptions, Step};
+#[cfg(test)]
+pub(crate) use adaptation::{CarContacts, CarImpact};
+pub(crate) use adaptation::{MotionStep, PhysicsOptions, Step};
 #[cfg(test)]
 pub(crate) use collision::collide;
 pub(crate) use collision::collide_with_history;

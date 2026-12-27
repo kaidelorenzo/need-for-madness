@@ -5,9 +5,7 @@ fn settings() -> impl Iterator<Item = (&'static str, CarImpact)> {
     [("stock", CarImpact::Original)]
         .into_iter()
         .chain(super::super::sustained::WEAR)
-        .chain(
-            (CarImpact::BUILD == CarImpact::ImpactWear).then_some(("playable", CarImpact::BUILD)),
-        )
+        .chain([("playable", CarImpact::ImpactWear)])
 }
 
 #[derive(Default)]

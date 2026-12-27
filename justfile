@@ -30,9 +30,9 @@ update:
 
 # Physics regression checks, including checked-in Java fixtures and real assets.
 physics-check:
-    cargo test --locked -p nfm-sim -p nfm-content --all-features --no-fail-fast --quiet
+    cargo test --locked -p nfm-sim -p nfm-content --features nfm-sim/legacy-oracle --no-fail-fast --quiet
 
 # Optional measurements. A different endpoint across rates is not a test failure.
 # Pass an exact report/module name for an existing contact or rough-road investigation.
 physics-report filter="rate_reports":
-    cargo test --locked -p nfm-sim --all-features --lib {{quote(filter)}} -- --ignored --nocapture --test-threads=1
+    cargo test --locked -p nfm-sim --features nfm-sim/legacy-oracle --lib {{quote(filter)}} -- --ignored --nocapture --test-threads=1

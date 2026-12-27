@@ -197,12 +197,14 @@ fn digest_race(d: &mut Digest, race: &crate::race::RaceState) {
 pub(crate) fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integration) {
     // Preserve the existing encoding for an empty set. The next field is
     // a boolean, so 2 unambiguously introduces the extra contact words.
+    #[cfg(test)]
     if integration.car_contacts != crate::legacy_physics::CarContacts::default() {
         d.byte(2);
         for word in integration.car_contacts.0 {
             d.u64(word);
         }
     }
+    #[cfg(test)]
     if !integration.contact_speeds.is_empty() {
         d.byte(3);
         d.u64(integration.contact_speeds.len() as u64);
