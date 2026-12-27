@@ -414,7 +414,7 @@ fn spawn(mut commands: Commands) {
                 justify_content: JustifyContent::Center,
                 ..default()
             },
-            BackgroundColor(Color::srgb(0.01, 0.015, 0.025)),
+            crate::menu::theme::panel(Color::srgb(0.01, 0.015, 0.025)),
         ))
         .with_children(|root| {
             root.spawn(Node {
@@ -428,6 +428,7 @@ fn spawn(mut commands: Commands) {
                 panel.spawn((
                     Status,
                     Text::default(),
+                    crate::menu::theme::text(Color::WHITE),
                     TextFont {
                         font_size: bevy::text::FontSize::Px(22.0),
                         ..default()
@@ -438,11 +439,16 @@ fn spawn(mut commands: Commands) {
                         Button,
                         Node {
                             padding: UiRect::axes(px(16), px(10)),
+                            border: UiRect::all(px(1)),
                             ..default()
                         },
-                        BackgroundColor(Color::srgb(0.13, 0.17, 0.23)),
+                        BorderColor::all(Color::srgb(0.45, 0.48, 0.52)),
+                        crate::menu::theme::panel(Color::srgb(0.13, 0.17, 0.23)),
                     ))
-                    .with_child(Text::new("Back to menu"))
+                    .with_child((
+                        Text::new("Back to menu"),
+                        crate::menu::theme::text(Color::WHITE),
+                    ))
                     .observe(|_: On<Activate>, mut phase: ResMut<NextState<RacePhase>>| {
                         phase.set(RacePhase::Menu);
                     });

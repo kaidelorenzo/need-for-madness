@@ -11,6 +11,7 @@ pub(super) use stats::update as update_stats;
 pub(super) struct Overlay;
 
 pub(super) fn cover_preview(
+    theme: Res<super::theme::Theme>,
     scene: Option<Res<super::preview::Scene>>,
     selection: Res<Selection>,
     graphics: Option<Res<crate::presentation::PreviewGraphics>>,
@@ -19,7 +20,7 @@ pub(super) fn cover_preview(
     let covered =
         graphics.is_some() || scene.is_none_or(|scene| scene.selection.stage != selection.stage);
     let color = if covered {
-        PREVIEW_BACKGROUND
+        theme.surface(PREVIEW_BACKGROUND)
     } else {
         Color::NONE
     };
@@ -45,7 +46,7 @@ fn text(value: &str, size: f32, color: Color) -> impl Bundle {
             font_size: bevy::text::FontSize::Px(size),
             ..default()
         },
-        TextColor(color),
+        super::theme::text(color),
     )
 }
 #[derive(Component)]
@@ -76,7 +77,7 @@ pub(super) fn spawn(mut commands: Commands) {
                     row_gap: px(6),
                     ..default()
                 },
-                BackgroundColor(Color::srgba(0.02, 0.03, 0.04, 0.65)),
+                super::theme::panel(Color::srgba(0.02, 0.03, 0.04, 0.65)),
             ))
             .with_children(|header| {
                 header.spawn(text("NEED FOR MADNESS", 34.0, GOLD));
@@ -91,7 +92,7 @@ pub(super) fn spawn(mut commands: Commands) {
                     border_radius: BorderRadius::all(px(10)),
                     ..default()
                 },
-                BackgroundColor(Color::srgba(0.025, 0.035, 0.05, 0.92)),
+                super::theme::panel(Color::srgba(0.025, 0.035, 0.05, 0.92)),
             ))
             .with_children(|panel| {
                 panel.spawn((Label::Context, text("CHOOSE A TRACK", 14.0, GOLD)));

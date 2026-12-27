@@ -5,6 +5,8 @@ use crate::race::Race;
 use bevy::prelude::*;
 use nfm_sim::race::PlayerId;
 
+const BACKGROUND: Color = Color::srgba(0.01, 0.02, 0.03, 0.65);
+
 #[derive(Component)]
 pub(super) struct Nameplate {
     player: PlayerId,
@@ -47,7 +49,7 @@ pub(super) fn spawn(mut commands: Commands, race: Res<Race>, cars: Query<(Entity
                 ..default()
             },
             TextColor(Color::WHITE),
-            BackgroundColor(Color::srgba(0.01, 0.02, 0.03, 0.65)),
+            BackgroundColor(BACKGROUND),
             BorderColor::all(Color::srgb_u8(color[0], color[1], color[2])),
             TextShadow {
                 offset: Vec2::splat(1.5),
@@ -82,6 +84,7 @@ type Plates<'w, 's> = Query<
 pub(super) fn update(
     race: Res<Race>,
     settings: Res<CameraSettings>,
+    theme: Res<crate::menu::theme::Theme>,
     camera: Query<(&Camera, &Transform), With<RaceCamera>>,
     cars: Query<&Transform, With<CarVisual>>,
     mut labels: Plates,
@@ -121,13 +124,14 @@ pub(super) fn update(
         if node.top != px(point.y) {
             node.top = px(point.y);
         }
-        let desired = color.0.with_alpha(alpha);
+        let desired = theme.ink(Color::WHITE).with_alpha(alpha);
         color.set_if_neq(TextColor(desired));
-        let desired = shadow.color.with_alpha(alpha);
+        let desired = theme.shadow(Color::BLACK.with_alpha(alpha));
         shadow
             .map_unchanged(|shadow| &mut shadow.color)
             .set_if_neq(desired);
-        let desired = background.0.with_alpha(alpha * 0.65);
+        let surface = theme.surface(BACKGROUND);
+        let desired = surface.with_alpha(alpha * surface.alpha());
         background.set_if_neq(BackgroundColor(desired));
         let desired = border.bottom.with_alpha(alpha);
         border
@@ -216,6 +220,33 @@ mod tests {
             ))
             .id();
         (app, window, camera, plate)
+    }
+
+    #[test]
+    fn theme_changes_preserve_nameplate_fading() {
+        use crate::menu::theme::Theme;
+        let (mut app, window, _, plate) = scene();
+        let car = app.world().get::<Nameplate>(plate).unwrap().car;
+        app.world_mut()
+            .get_mut::<Transform>(car)
+            .unwrap()
+            .translation = Vec3::new(0.0, -1.0, -140.0);
+        app.world_mut().write_message(WindowCreated { window });
+        for (theme, ink, shadow) in [
+            (Theme::Light, Color::BLACK, Color::NONE),
+            (Theme::Dark, Color::WHITE, Color::BLACK.with_alpha(0.5)),
+        ] {
+            app.insert_resource(theme);
+            app.world_mut().run_schedule(PostUpdate);
+            let label = app.world().entity(plate);
+            assert_eq!(label.get::<TextColor>().unwrap().0, ink.with_alpha(0.5));
+            assert_eq!(label.get::<TextShadow>().unwrap().color, shadow);
+            let surface = theme.surface(BACKGROUND);
+            assert_eq!(
+                label.get::<BackgroundColor>().unwrap().0,
+                surface.with_alpha(surface.alpha() * 0.5)
+            );
+        }
     }
 
     #[test]

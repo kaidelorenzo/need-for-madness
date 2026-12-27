@@ -37,7 +37,7 @@ pub(super) fn spawn(
                 height: percent(100),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.01, 0.015, 0.025, 0.8)),
+            crate::menu::theme::panel(Color::srgba(0.01, 0.015, 0.025, 0.8)),
         ))
         .with_children(|root| {
             if let Some(fonts) = fonts.as_deref() {
@@ -108,11 +108,11 @@ pub(super) fn spawn(
         });
 }
 
-fn label(text: &str, size: f32) -> (Text, TextFont, TextColor) {
+fn label(text: &str, size: f32) -> impl Bundle {
     (
         Text::new(text),
         TextFont::from_font_size(size),
-        TextColor(Color::WHITE),
+        crate::menu::theme::text(Color::WHITE),
     )
 }
 
@@ -135,7 +135,7 @@ fn prompt_labels(
                     ..TextFont::from_font_size(16.0)
                 },
                 FixedInputIconText,
-                TextColor(color),
+                crate::menu::theme::text(color),
             ));
         }
     });

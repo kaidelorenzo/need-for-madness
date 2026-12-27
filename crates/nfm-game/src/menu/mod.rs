@@ -16,7 +16,7 @@ mod network;
 mod opponents;
 mod paint;
 mod text_entry;
-mod theme;
+pub(crate) mod theme;
 pub(crate) use network::{PreparedLobby, Session as LobbySession};
 #[cfg(feature = "performance-replay")]
 pub(crate) mod performance_replay;
@@ -132,7 +132,7 @@ impl Plugin for MenuPlugin {
                     preview::animate_arrival,
                     camera::update,
                     camera::atmosphere,
-                    ui::cover_preview,
+                    ui::cover_preview.after(theme::apply),
                     ui::update,
                     ui::update_tips,
                     ui::update_stats,

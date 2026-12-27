@@ -122,12 +122,12 @@ pub(super) fn spawn(parent: &mut ChildSpawnerCommands) {
             font_size: bevy::text::FontSize::Px(16.0),
             ..default()
         },
-        TextColor(Color::WHITE),
+        crate::menu::theme::text(Color::WHITE),
         Node {
             padding: UiRect::all(px(6)),
             ..default()
         },
-        BackgroundColor(Color::srgba(0.02, 0.03, 0.04, 0.65)),
+        crate::menu::theme::panel(Color::srgba(0.02, 0.03, 0.04, 0.65)),
     ));
 }
 

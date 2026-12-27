@@ -155,7 +155,7 @@ fn setup(mut commands: Commands) {
                 padding: UiRect::all(px(12)),
                 ..default()
             },
-            BackgroundColor(Color::BLACK),
+            crate::menu::theme::panel(Color::BLACK),
             GlobalZIndex(100),
         ))
         .with_children(|parent| {
@@ -165,7 +165,7 @@ fn setup(mut commands: Commands) {
                     font_size: bevy::text::FontSize::Px(24.0),
                     ..default()
                 },
-                TextColor(Color::WHITE),
+                crate::menu::theme::text(Color::WHITE),
                 TextLayout::justify(Justify::Center),
             ));
         });

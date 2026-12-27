@@ -120,6 +120,7 @@ pub(crate) const fn multisampling(samples: nfm_config::MsaaSamples) -> Msaa {
 
 impl Plugin for PresentationPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<crate::menu::theme::Theme>();
         app.init_resource::<crate::input::ControllerInput>();
         app.init_resource::<crate::input::Prompts>()
             .init_resource::<CameraSettings>();
@@ -154,7 +155,7 @@ impl Plugin for PresentationPlugin {
                 (camera::controls, camera::update).chain().after(present),
                 network::toggle,
                 (
-                    result::animate,
+                    result::animate.after(crate::menu::theme::apply),
                     standings::update,
                     power::update,
                     announcements::update.run_if(resource_exists::<announcements::Announcements>),

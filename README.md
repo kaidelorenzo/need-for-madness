@@ -648,7 +648,7 @@ final choices on Back. Keeping HDR and MSAA at their original values closes
 Settings without rebuilding the scene targets. On Linux, a loading cover
 keeps drawing while the game prepares replacement targets on a worker.
 The menu or race returns once the new view has rendered behind the cover.
-Settings and opaque menu buttons follow the desktop color scheme by default.
+Menus and race overlays follow the desktop color scheme by default.
 Choose System, Light or Dark under Theme. Modified settings are marked in the
 list, and the focused setting shows its default value.
 For an initial 2× or 4× HDR view on Linux, the renderer reserves the other

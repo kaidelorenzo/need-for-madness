@@ -57,7 +57,9 @@ loaded at startup. Runtime camera/navigation switches and mute hotkeys remain
 session controls.
 
 Theme applies immediately. System follows the desktop preference and falls back
-to Dark when the desktop reports none. Modified settings are marked in the
+to Dark when the desktop reports none. Light mode uses black text on light
+panels, including race overlays and driver names. Indicators drawn directly
+over the track keep their race colors. Modified settings are marked in the
 list. Focus or hover over a setting to see its default value.
 
 **Resolution** divides the physical width and height of the 3D scene by

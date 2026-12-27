@@ -40,8 +40,8 @@ pub(super) fn card(stack: &mut ChildSpawnerCommands, marker: impl Component, mes
         bevy::picking::Pickable::IGNORE,
         Text::new(message),
         TextFont::from_font_size(18.0),
-        TextColor(Color::srgb(1.0, 0.82, 0.2)),
-        BackgroundColor(Color::srgba(0.02, 0.025, 0.04, 0.92)),
+        crate::menu::theme::text(Color::srgb(1.0, 0.82, 0.2)),
+        crate::menu::theme::panel(Color::srgba(0.02, 0.025, 0.04, 0.92)),
         Node {
             display: Display::None,
             padding: UiRect::all(px(12)),

@@ -20,7 +20,7 @@ pub(crate) fn spawn(parent: &mut ChildSpawnerCommands) {
                 padding: UiRect::axes(px(6), px(2)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.02, 0.03, 0.04, 0.65)),
+            crate::menu::theme::panel(Color::srgba(0.02, 0.03, 0.04, 0.65)),
         ))
         .with_children(|parent| {
             parent.spawn((
@@ -32,7 +32,7 @@ pub(crate) fn spawn(parent: &mut ChildSpawnerCommands) {
                     font_size: bevy::text::FontSize::Px(14.0),
                     ..default()
                 },
-                TextColor(Color::srgb(0.8, 0.84, 0.88)),
+                crate::menu::theme::text(Color::srgb(0.8, 0.84, 0.88)),
                 Visibility::Hidden,
             ));
             parent.spawn((
@@ -44,7 +44,7 @@ pub(crate) fn spawn(parent: &mut ChildSpawnerCommands) {
                     font_size: bevy::text::FontSize::Px(12.0),
                     ..default()
                 },
-                TextColor(Color::srgb(0.8, 0.84, 0.88)),
+                crate::menu::theme::text(Color::srgb(0.8, 0.84, 0.88)),
             ));
         });
 }

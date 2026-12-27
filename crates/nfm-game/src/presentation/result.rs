@@ -132,7 +132,11 @@ type OverlayQuery<'w, 's> = Query<
 type TitleQuery<'w, 's> = Query<
     'w,
     's,
-    (&'static mut Text, &'static mut TextColor),
+    (
+        &'static mut Text,
+        &'static mut TextColor,
+        &'static mut TextShadow,
+    ),
     (With<ResultTitle>, Without<ResultDetail>),
 >;
 type DetailQuery<'w, 's> = Query<
@@ -251,7 +255,11 @@ pub(super) fn animate(
         Option<Res<crate::menu::ActiveCampaign>>,
         Option<Res<crate::menu::LobbySession>>,
     ),
-    (time, prompts): (Res<Time>, Res<crate::input::Prompts>),
+    (time, prompts, theme): (
+        Res<Time>,
+        Res<crate::input::Prompts>,
+        Res<crate::menu::theme::Theme>,
+    ),
     mut overlays: OverlayQuery,
     mut titles: TitleQuery,
     mut details: DetailQuery,
@@ -265,7 +273,7 @@ pub(super) fn animate(
         overlay.elapsed = 0.0;
         return;
     };
-    let Ok((mut title, mut title_color)) = titles.single_mut() else {
+    let Ok((mut title, mut title_color, mut shadow)) = titles.single_mut() else {
         return;
     };
     let Ok((mut detail, mut detail_color)) = details.single_mut() else {
@@ -338,17 +346,15 @@ pub(super) fn animate(
         || result_detail.clone(),
         |timing| format!("{result_detail}\n{timing}"),
     )));
+    let accent = message.accent;
     overlay.elapsed += time.delta_secs().min(0.05);
     let fade = smoothstep((overlay.elapsed / 0.35).clamp(0.0, 1.0));
-    let accent = overlay
-        .state
-        .message()
-        .expect("visible result has a message")
-        .accent;
     node.display = Display::Flex;
-    background.0 = Color::srgba(0.015, 0.02, 0.035, 0.68 * fade);
-    title_color.0 = accent.with_alpha(fade);
-    detail_color.0 = Color::WHITE.with_alpha(fade * 0.95);
+    let surface = theme.surface(Color::srgba(0.015, 0.02, 0.035, 0.68));
+    background.0 = surface.with_alpha(surface.alpha() * fade);
+    title_color.0 = theme.ink(accent).with_alpha(fade);
+    shadow.color = theme.shadow(Color::BLACK.with_alpha(0.85 * fade));
+    detail_color.0 = theme.ink(Color::WHITE).with_alpha(fade * 0.95);
     let pulse = if fade < 1.0 {
         1.0 + (1.0 - fade) * 0.2
     } else {

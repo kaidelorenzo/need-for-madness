@@ -40,7 +40,7 @@ pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
                     font_size: bevy::text::FontSize::Px(18.0),
                     ..default()
                 },
-                TextColor(Color::WHITE),
+                crate::menu::theme::text(Color::WHITE),
             ));
         });
     panel.spawn((
@@ -58,7 +58,7 @@ pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
             font_size: bevy::text::FontSize::Px(18.0),
             ..default()
         },
-        TextColor(Color::WHITE),
+        crate::menu::theme::text(Color::WHITE),
     ));
 }
 pub(super) fn classification(

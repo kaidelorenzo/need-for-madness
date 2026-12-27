@@ -36,8 +36,8 @@ pub(super) fn spawn(commands: &mut ChildSpawnerCommands) {
             font_size: bevy::text::FontSize::Px(18.0),
             ..default()
         },
-        TextColor(Color::WHITE),
-        BackgroundColor(Color::srgba(0.02, 0.025, 0.04, 0.92)),
+        crate::menu::theme::text(Color::WHITE),
+        crate::menu::theme::panel(Color::srgba(0.02, 0.025, 0.04, 0.92)),
         Visibility::Hidden,
         // Diagnostics remain usable over the end-of-race panel.
         GlobalZIndex(30),

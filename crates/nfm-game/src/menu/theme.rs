@@ -1,15 +1,15 @@
-//! System colors for opaque menu controls and settings surfaces.
+//! Shared menu and HUD colors. Only text with a matching surface opts in.
 use bevy::prelude::*;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Resource)]
-pub(super) enum Theme {
+pub(crate) enum Theme {
     #[default]
     Dark,
     Light,
 }
 
 #[derive(Default, PartialEq, Eq, Resource)]
-pub(super) struct SystemTheme(pub(super) Theme);
+pub(crate) struct SystemTheme(pub(super) Theme);
 
 pub(super) struct Palette {
     pub panel: Color,
@@ -37,17 +37,39 @@ const DARK: Palette = Palette {
 
 const LIGHT: Palette = Palette {
     panel: Color::srgb(0.96, 0.97, 0.98),
-    text: Color::srgb(0.10, 0.13, 0.19),
+    text: Color::BLACK,
     accent: Color::srgb(0.52, 0.34, 0.04),
     button: Color::srgb(0.87, 0.9, 0.94),
     hovered: Color::srgb(0.78, 0.84, 0.91),
     focused: Color::srgb(1.0, 0.83, 0.46),
     pressed: Color::srgb(0.91, 0.70, 0.33),
-    disabled: Color::srgb(0.91, 0.92, 0.93),
-    disabled_text: Color::srgb(0.38, 0.41, 0.46),
+    disabled: Color::srgb(0.73, 0.74, 0.76),
+    disabled_text: Color::BLACK,
 };
 
 impl Theme {
+    pub(crate) fn ink(self, dark: Color) -> Color {
+        match self {
+            Self::Dark => dark,
+            Self::Light => Color::BLACK,
+        }
+    }
+
+    /// Apply animation opacity after choosing the readable base surface.
+    pub(crate) fn surface(self, dark: Color) -> Color {
+        match self {
+            Self::Dark => dark,
+            Self::Light => LIGHT.panel.with_alpha(dark.alpha().max(0.82)),
+        }
+    }
+
+    pub(crate) fn shadow(self, dark: Color) -> Color {
+        match self {
+            Self::Dark => dark,
+            Self::Light => Color::NONE,
+        }
+    }
+
     pub(super) fn palette(self) -> &'static Palette {
         match self {
             Self::Dark => &DARK,
@@ -56,8 +78,43 @@ impl Theme {
     }
 }
 
+#[derive(Component)]
+struct OverlayText(Color);
+#[derive(Component)]
+struct OverlayPanel(Color);
+
+pub(crate) fn text(dark: Color) -> impl Bundle {
+    (OverlayText(dark), TextColor(dark))
+}
+
+pub(crate) fn panel(dark: Color) -> impl Bundle {
+    (OverlayPanel(dark), BackgroundColor(dark))
+}
+
+fn style_overlays(
+    theme: Res<Theme>,
+    mut labels: Query<(Ref<OverlayText>, &mut TextColor)>,
+    mut panels: Query<(Ref<OverlayPanel>, &mut BackgroundColor)>,
+) {
+    for (dark, mut color) in &mut labels {
+        if theme.is_changed() || dark.is_added() {
+            color.set_if_neq(TextColor(theme.ink(dark.0)));
+        }
+    }
+    for (dark, mut color) in &mut panels {
+        if theme.is_changed() || dark.is_added() {
+            color.set_if_neq(BackgroundColor(theme.surface(dark.0)));
+        }
+    }
+}
+
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<Theme>().init_resource::<SystemTheme>();
+    app.init_resource::<Theme>()
+        .init_resource::<SystemTheme>()
+        .add_systems(
+            PostUpdate,
+            style_overlays.before(bevy::ui::UiSystems::Prepare),
+        );
     #[cfg(target_os = "linux")]
     portal::install(app);
     #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -65,7 +122,7 @@ pub(super) fn install(app: &mut App) {
         .add_systems(PreUpdate, window_theme);
 }
 
-pub(super) fn apply(
+pub(crate) fn apply(
     values: Res<super::settings::Values>,
     system: Res<SystemTheme>,
     mut theme: ResMut<Theme>,
@@ -194,5 +251,43 @@ mod portal {
         } else {
             Theme::Dark
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_restyles_fps_and_music_and_restores_original_colors() {
+        let mut app = App::new();
+        install(&mut app);
+        app.add_systems(Startup, crate::display::status_hud);
+        app.update();
+        let mut text = app
+            .world_mut()
+            .query_filtered::<&TextColor, With<OverlayText>>();
+        let mut panels = app
+            .world_mut()
+            .query_filtered::<&BackgroundColor, With<OverlayPanel>>();
+        let original = text.iter(app.world()).copied().collect::<Vec<_>>();
+        assert_eq!(original.len(), 3);
+        assert_eq!(panels.iter(app.world()).count(), 2);
+        app.insert_resource(Theme::Light);
+        app.update();
+        assert!(text.iter(app.world()).all(|color| color.0 == Color::BLACK));
+        assert!(
+            panels
+                .iter(app.world())
+                .all(|color| color.0 == LIGHT.panel.with_alpha(0.82))
+        );
+        app.insert_resource(Theme::Dark);
+        app.update();
+        assert!(text.iter(app.world()).copied().eq(original));
+        assert!(
+            panels
+                .iter(app.world())
+                .all(|color| color.0 == Color::srgba(0.02, 0.03, 0.04, 0.65))
+        );
     }
 }

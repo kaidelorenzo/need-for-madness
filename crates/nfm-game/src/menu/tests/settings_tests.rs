@@ -471,3 +471,31 @@ fn planning_buttons_preview_the_rate_and_keep_auto_separate_from_custom_ticks() 
         None
     );
 }
+
+#[test]
+fn theme_styles_new_fields_and_updates_the_cursor_in_place() {
+    use crate::menu::theme::{SystemTheme, Theme};
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = preferences_app(&directory.path().join("menu.toml"));
+    app.insert_resource(SystemTheme(Theme::Light));
+    activate(&mut app, Intent::Settings);
+    activate(
+        &mut app,
+        Intent::Menu(Action::EditTiming(settings::Timing::Physics)),
+    );
+    let field = button(&mut app, Intent::Entry);
+    for (theme, ink) in [(Theme::Light, Color::BLACK), (Theme::Dark, Color::WHITE)] {
+        app.insert_resource(SystemTheme(theme));
+        app.update();
+        let entity = app.world().entity(field);
+        assert_eq!(entity.get::<TextColor>().unwrap().0, ink);
+        assert_eq!(
+            entity.get::<bevy::text::TextCursorStyle>().unwrap().color,
+            ink
+        );
+        assert_eq!(
+            entity.get::<BackgroundColor>().unwrap().0.to_srgba().red > 0.9,
+            theme == Theme::Light
+        );
+    }
+}

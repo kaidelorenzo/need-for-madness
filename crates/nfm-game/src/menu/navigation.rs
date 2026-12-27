@@ -301,6 +301,7 @@ fn player_parent(
         .id();
     commands.spawn((
         Text::new(label),
+        super::theme::text(Color::WHITE),
         TextFont {
             font_size: bevy::text::FontSize::Px(18.0),
             ..default()
@@ -410,7 +411,12 @@ fn entry_label(commands: &mut Commands, root: Entity, context: &Context) {
             font_size: bevy::text::FontSize::Px(14.0),
             ..default()
         },
-        TextColor(Color::srgb(0.75, 0.79, 0.85)),
+        super::theme::text(Color::srgb(0.75, 0.79, 0.85)),
+        super::theme::panel(Color::srgba(0.02, 0.03, 0.05, 0.92)),
+        Node {
+            padding: UiRect::axes(px(12), px(4)),
+            ..default()
+        },
         ChildOf(root),
     ));
 }
@@ -510,7 +516,7 @@ fn captions(
         .flatten();
     for (caption, mut text, mut color) in &mut labels {
         if let Ok(control) = controls.get(caption.button) {
-            let colors = control_theme(control, *theme).palette();
+            let colors = theme.palette();
             color.set_if_neq(TextColor(if control.enabled {
                 colors.text
             } else {
@@ -547,7 +553,7 @@ fn style(
         if control.intent == Intent::Entry {
             continue;
         }
-        let colors = control_theme(control, *theme).palette();
+        let colors = theme.palette();
         let color_value = if !control.enabled {
             colors.disabled
         } else if pressed {
@@ -563,26 +569,36 @@ fn style(
     }
 }
 
-fn control_theme(control: &Control, theme: Theme) -> Theme {
-    if matches!(control.view, View::Pause(_)) {
-        Theme::Dark
-    } else {
-        theme
-    }
-}
-
-fn entry_style(
-    focus: Res<InputFocus>,
-    mut controls: Query<(Entity, &Control, &mut BackgroundColor, &mut BorderColor)>,
-) {
-    for (entity, control, mut color, mut border) in &mut controls {
-        if control.intent == Intent::Entry {
-            color.set_if_neq(BackgroundColor(Color::srgb(0.02, 0.03, 0.05)));
-            border.set_if_neq(BorderColor::all(if focus.get() == Some(entity) {
-                Color::srgb(0.55, 0.75, 1.0)
-            } else {
-                Color::srgb(0.35, 0.4, 0.48)
-            }));
-        }
+type EntryStyle<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut BackgroundColor,
+        &'static mut BorderColor,
+        &'static mut TextColor,
+        &'static mut bevy::text::TextCursorStyle,
+    ),
+    With<super::text_entry::Field>,
+>;
+fn entry_style(focus: Res<InputFocus>, theme: Res<Theme>, mut controls: EntryStyle) {
+    let ink = theme.palette().text;
+    for (entity, mut background, mut border, mut text, mut cursor) in &mut controls {
+        background.set_if_neq(BackgroundColor(
+            theme.surface(Color::srgb(0.02, 0.03, 0.05)),
+        ));
+        text.set_if_neq(TextColor(ink));
+        cursor.set_if_neq(bevy::text::TextCursorStyle {
+            color: ink,
+            selected_text_color: Some(Color::BLACK),
+            ..default()
+        });
+        border.set_if_neq(BorderColor::all(
+            match (*theme, focus.get() == Some(entity)) {
+                (Theme::Light, true) => Color::srgb(0.06, 0.28, 0.60),
+                (Theme::Dark, true) => Color::srgb(0.55, 0.75, 1.0),
+                (_, false) => Color::srgb(0.35, 0.4, 0.48),
+            },
+        ));
     }
 }
