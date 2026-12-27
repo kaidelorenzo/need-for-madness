@@ -97,10 +97,14 @@ pub(crate) fn update(
         && (keys.just_pressed(KeyCode::Enter)
             || controller.just_pressed_action(crate::input::PromptAction::Select))
     {
+        time.unpause();
+        if let Some(lobby) = lobby.as_deref_mut().filter(|lobby| lobby.error().is_none()) {
+            lobby.request_return();
+            return;
+        }
         if matches!(race.mode, Mode::Offline(_)) {
             commands.insert_resource(crate::menu::ContinueSingleplayer);
         }
-        time.unpause();
         phase.set(RacePhase::Menu);
         return;
     }

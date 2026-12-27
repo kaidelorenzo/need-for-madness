@@ -2674,13 +2674,51 @@ fn empty_categories_hide_the_previous_preview_and_cannot_start_a_race() {
     wait(&mut app, ready);
 }
 
+fn continue_from_lobby_result(app: &mut App) {
+    use crate::race::Mode;
+    use nfm_sim::race::{Outcome, PlayerId, Victory};
+    let world = app.world_mut();
+    let (mode, outcome) = {
+        let mut race = world.resource_mut::<Race>();
+        // Inject a completed result while keeping the live lobby and race socket for the handoff.
+        let mode = std::mem::replace(
+            &mut race.mode,
+            Mode::Spectating {
+                received: Instant::now(),
+                interval: 0.05,
+            },
+        );
+        let outcome = std::mem::replace(
+            &mut race.current.race.outcome,
+            Outcome::Won {
+                player: PlayerId(0),
+                by: Victory::Race,
+            },
+        );
+        (mode, outcome)
+    };
+    world
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Enter);
+    world.run_system_once(crate::race::handle_controls).unwrap();
+    assert!(!matches!(
+        world.resource::<NextState<RacePhase>>(),
+        NextState::Pending(RacePhase::Menu)
+    ));
+    world
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset(KeyCode::Enter);
+    let mut race = world.resource_mut::<Race>();
+    race.mode = mode;
+    race.current.race.outcome = outcome;
+}
+
 // Exercise the actual game/menu lifecycle, including releasing and rebinding
 // gameplay UDP sockets while the reliable lobby session remains connected.
 fn return_group_and_race_again(host: &mut App, guest: &mut App) {
     let fingerprint = host.world().resource::<Race>().definition.fingerprint();
-    host.world_mut()
-        .resource_mut::<network::Session>()
-        .request_return();
+    continue_from_lobby_result(guest);
+    continue_from_lobby_result(host);
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         host.update();
@@ -3460,6 +3498,31 @@ fn casual_lobby_capacity_wraps_at_seven() {
     for expected in [2, 3, 4, 5, 6, 7, 2] {
         action(&mut host, Action::Capacity);
         assert_eq!(room_view(&host).unwrap().settings.capacity.get(), expected);
+    }
+}
+
+#[test]
+fn changing_lobby_tracks_restores_track_default_laps_for_everyone() {
+    let (mut host, mut guest, _) = casual_lobby();
+    let before = room_view(&host).unwrap().settings.clone();
+    action(&mut host, Action::Laps);
+    let override_laps = room_view(&host).unwrap().settings.laps;
+    assert!(override_laps.is_some());
+    let selection = *host.world().resource::<Selection>();
+    let library = host.world().resource::<library::Library>().clone();
+    host.world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .select_stage(selection.stage, &library)
+        .unwrap();
+    assert_eq!(room_view(&host).unwrap().settings.laps, override_laps);
+
+    action(&mut host, Action::Next);
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        apps.iter()
+            .all(|app| room_view(app).is_some_and(|view| view.settings.stage != before.stage))
+    });
+    for app in [&host, &guest] {
+        assert_eq!(room_view(app).unwrap().settings.laps, None);
     }
 }
 

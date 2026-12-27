@@ -584,8 +584,13 @@ impl NetworkMenu {
             return Ok(());
         };
         let mut settings = lobby.view().ok_or("missing lobby view")?.settings.clone();
-        settings.stage = u8::try_from(index.min(31) + 1)?;
-        settings.custom_stage = (index >= 32).then(|| library.stages[index].key.clone());
+        let stage = u8::try_from(index.min(31) + 1)?;
+        let custom_stage = (index >= 32).then(|| library.stages[index].key.clone());
+        if settings.stage != stage || settings.custom_stage != custom_stage {
+            settings.laps = None;
+        }
+        settings.stage = stage;
+        settings.custom_stage = custom_stage;
         lobby.settings(settings)?;
         if library.stages[index]
             .path

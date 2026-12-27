@@ -87,7 +87,7 @@ readiness, car and paint. Nickname and default tick-rate editing live in Setting
 New P2P rooms use the host's launch-file rate or main Settings preference.
 The shared rate is displayed to all room members. Capacity defaults to seven.
 The host starts once at least two humans are ready. Track, rules and membership changes clear
-readiness.
+readiness. Switching tracks also restores the new track's default lap count.
 
 P2P hosting defaults to `0.0.0.0:7000` (all IPv4 interfaces). An explicit host
 bind address overrides this. Other players connect to the host computer’s actual
@@ -1277,7 +1277,8 @@ Results show your fastest completed lap and total race time from simulation
 ticks. A wasted/unfinished run shows elapsed time as DNF instead. These stats
 reset on restart and are not added to saved campaign data. In singleplayer,
 Enter/controller confirm continues as soon as your own run ends, even if bots
-are still racing. The pause menu pauses soundtrack playback and resumes it
+are still racing. After a multiplayer race, the host can continue to return the
+group to the lobby. The pause menu pauses soundtrack playback and resumes it
 without restarting the song.
 
 Stunt power awards activate a gold **POWER TO THE MAX** duration bar and seconds

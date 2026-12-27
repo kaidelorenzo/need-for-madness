@@ -246,12 +246,12 @@ pub(super) fn reset(mut overlays: Query<&mut ResultOverlay>) {
 
 pub(super) fn animate(
     race: Res<Race>,
-    (roster, campaign): (
-        Option<Res<RaceSettings>>,
+    roster: Option<Res<RaceSettings>>,
+    (campaign, lobby): (
         Option<Res<crate::menu::ActiveCampaign>>,
+        Option<Res<crate::menu::LobbySession>>,
     ),
-    time: Res<Time>,
-    prompts: Res<crate::input::Prompts>,
+    (time, prompts): (Res<Time>, Res<crate::input::Prompts>),
     mut overlays: OverlayQuery,
     mut titles: TitleQuery,
     mut details: DetailQuery,
@@ -303,11 +303,14 @@ pub(super) fn animate(
                 }
             })
             .filter(|s| !s.is_empty());
-        format!(
-            "{}\n{}",
-            custom.unwrap_or(&message.detail),
-            continue_hint(*prompts)
-        )
+        let hint = match lobby.as_deref().filter(|lobby| lobby.error().is_none()) {
+            Some(lobby) if lobby.is_host() => {
+                format!("{}: return to lobby", prompts.action(PromptAction::Select))
+            }
+            Some(_) => "Waiting for the host to return to the lobby".into(),
+            None => continue_hint(*prompts),
+        };
+        format!("{}\n{hint}", custom.unwrap_or(&message.detail))
     } else {
         message.detail.clone()
     };
