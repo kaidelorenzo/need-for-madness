@@ -85,7 +85,7 @@ the right face button activates the current Back, Cancel or Leave button;
 Escape quits from the main menu. Lobby buttons change bots, laps, capacity,
 readiness, car and paint. Nickname and default tick-rate editing live in Settings.
 New P2P rooms use the host's launch-file rate or main Settings preference.
-The shared rate is displayed to all room members. Capacity defaults to seven.
+The shared rate is displayed to all room members. The racer limit defaults to seven.
 The host starts once at least two humans are ready. Track, rules and membership changes clear
 readiness. Switching tracks also restores the new track's default lap count.
 
@@ -889,11 +889,11 @@ For casual P2P, choose **Spectate** beside Join/Host and enter the host's addres
 The host shares confirmed presentation state; spectators never join the input mesh.
 
 Each room has its own roster, settings, readiness, content agreement and authority; multiple rooms
-can race independently. The room creator chooses the stage, bots, laps and
-capacity, then starts when everyone is ready. Lobbies allow two to seven human
-slots, with a separate spectator limit. The bot setting defaults to **Fill remaining**,
-which keeps seven racers as people join or leave. The host can set a bot limit,
-including zero. Spectators do not count toward the race roster.
+can race independently. The room creator chooses the track and race rules, then
+starts when everyone is ready. **Racer limit** caps the combined
+human and bot roster at two to seven. Humans take slots first. **Fill with bots**
+is on by default and fills vacant slots up to that limit. Spectators have a
+separate limit.
 Dedicated rooms use the server’s
 configured `[race].tick_hz`; room owners cannot change it. Server rooms can also start
 with one human and bots. Other players choose their car, paint and nickname.

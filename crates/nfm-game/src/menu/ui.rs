@@ -629,12 +629,12 @@ fn room_text(
             },
             |v| {
                 format!(
-                    "{} | {}/{} players | {} spectators | {} bots | {} Hz | Laps: {}",
+                    "{} | {} drivers + {} bots / {} racers | {} spectators | {} Hz | Laps: {}",
                     title.unwrap_or("Track"),
                     v.members.len(),
+                    v.bot_count(),
                     v.settings.capacity.get(),
                     v.spectators.len(),
-                    v.bot_count(),
                     v.settings.tick_hz,
                     v.settings
                         .laps

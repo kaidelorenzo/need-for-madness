@@ -22,10 +22,10 @@ use std::{
 };
 
 pub const DEFAULT_PORT: u16 = 7000;
-/// Human racing slots. Spectators have their own limit.
+/// Racing slots. Spectators have their own limit.
 pub const MAX_DRIVERS: usize = 7;
 pub const CAPACITIES: std::ops::RangeInclusive<usize> = 2..=MAX_DRIVERS;
-/// A bot limit that fills every vacant racing slot, even with a single driver.
+/// Bot count for a full grid with a single human driver.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "the lobby roster caps out at seven"
@@ -45,8 +45,8 @@ pub enum Kind {
 pub struct Settings {
     pub stage: u8,
     pub custom_stage: Option<String>,
-    /// Requested maximum. The current roster determines how many bots race.
-    pub bots: u16,
+    /// Fill all vacant racing slots after the humans have joined.
+    pub fill_bots: bool,
     pub laps: Option<u8>,
     pub tick_hz: u32,
     /// Shared slow-loop period; omitted targets approximately 20 Hz.
@@ -62,7 +62,7 @@ impl Default for Settings {
         Self {
             stage: 1,
             custom_stage: None,
-            bots: FILL_BOTS,
+            fill_bots: true,
             laps: None,
             tick_hz: nfm_sim::race::TICK_HZ,
             ai_planning_interval_ticks: None,
@@ -75,11 +75,6 @@ impl Default for Settings {
     }
 }
 impl Settings {
-    #[must_use]
-    pub fn fills_bots(&self) -> bool {
-        self.bots >= FILL_BOTS
-    }
-
     fn validate_change(&self, view: &View) -> Result<()> {
         self.validate(view.members.len())?;
         if view.kind == Kind::Authoritative
@@ -125,7 +120,6 @@ impl Settings {
             || self.laps.is_some_and(|laps| !(1..=15).contains(&laps))
             || !CAPACITIES.contains(&self.capacity.get())
             || humans > self.capacity.get()
-            || usize::from(self.bots) >= nfm_sim::roster::MAX_PLAYERS
         {
             return Err(Error::Setup("invalid lobby settings"));
         }
@@ -193,15 +187,20 @@ impl View {
         }
         Ok(())
     }
-    /// Spectators and unoccupied human slots do not count toward the seven racers.
-    #[must_use]
-    pub fn bot_limit(&self) -> u16 {
-        u16::try_from(MAX_DRIVERS.saturating_sub(self.members.len())).unwrap_or_default()
-    }
-
+    /// Fill the grid up to capacity, excluding spectators from the racer count.
     #[must_use]
     pub fn bot_count(&self) -> u16 {
-        self.settings.bots.min(self.bot_limit())
+        if self.settings.fill_bots {
+            u16::try_from(
+                self.settings
+                    .capacity
+                    .get()
+                    .saturating_sub(self.members.len()),
+            )
+            .unwrap_or_default()
+        } else {
+            0
+        }
     }
 
     #[must_use]

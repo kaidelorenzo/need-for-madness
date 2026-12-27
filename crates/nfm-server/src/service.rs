@@ -147,7 +147,7 @@ impl Service {
         );
         let mut settings = Settings {
             capacity: self.config.capacity,
-            bots: self.defaults.bots,
+            fill_bots: self.defaults.bots > 0,
             laps: self.defaults.laps,
             ..Settings::default()
         };

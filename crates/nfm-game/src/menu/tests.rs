@@ -1429,6 +1429,13 @@ fn server_menu_browses_creates_and_joins_independent_rooms() {
                 && apps.iter().all(|a| ready(a.world()))
         },
     );
+    for limit in [2, 3, 4] {
+        action(&mut first, Action::Capacity);
+        server_wait(&mut service, &mut [&mut first, &mut second], |apps| {
+            apps.iter()
+                .all(|app| room_view(app).is_some_and(|view| view.settings.capacity.get() == limit))
+        });
+    }
     for app in [&mut first, &mut second, &mut other] {
         ready_player(app);
     }
@@ -1460,7 +1467,7 @@ fn server_menu_browses_creates_and_joins_independent_rooms() {
     assert_ne!(a.definition.fingerprint(), c.definition.fingerprint());
     assert_eq!(a.definition.humans().get(), 2);
     assert_eq!(c.definition.humans().get(), 1);
-    assert_eq!(a.definition.bot_count(), 5);
+    assert_eq!(a.definition.bot_count(), 2);
     assert_eq!(c.definition.bot_count(), 6);
     assert_eq!(a.definition.tick_hz(), 21);
     assert_eq!(
@@ -1728,7 +1735,7 @@ fn interactive_lobbies_share_content_and_return_in_both_modes() {
             action(&mut host, Action::Next);
         }
         for _ in 0..3 {
-            action(&mut host, Action::Bots);
+            action(&mut host, Action::Capacity);
         }
         action(&mut guest, Action::Confirm);
         action(
@@ -3503,21 +3510,49 @@ fn casual_lobby_capacity_wraps_at_seven() {
 }
 
 #[test]
-fn lobby_bots_cycle_from_fill_through_explicit_limits_and_back() {
-    use nfm_net::lobby::FILL_BOTS;
+fn lobby_bot_fill_toggles_and_uses_the_racer_limit() {
     let (mut host, mut guest, _) = casual_lobby();
     let control = navigation::Intent::Menu(Action::Bots);
     let entity = button(&mut host, control);
-    assert!(caption(&host, entity).contains("Fill remaining (5)"));
-    for expected in (0..=5).chain(std::iter::once(FILL_BOTS)) {
-        action(&mut host, Action::Bots);
+    assert!(caption(&host, entity).contains("Fill with bots: On"));
+    for (action_id, limit, fill, count) in [
+        (Action::Capacity, 2, true, 0),
+        (Action::Bots, 2, false, 0),
+        (Action::Capacity, 3, false, 0),
+        (Action::Capacity, 4, false, 0),
+        (Action::Bots, 4, true, 2),
+    ] {
+        action(&mut host, action_id);
         pump_apps(&mut [&mut host, &mut guest], |apps| {
-            apps.iter()
-                .all(|app| room_view(app).is_some_and(|view| view.settings.bots == expected))
+            apps.iter().all(|app| {
+                room_view(app).is_some_and(|view| {
+                    view.settings.capacity.get() == limit
+                        && view.settings.fill_bots == fill
+                        && view.bot_count() == count
+                })
+            })
         });
     }
     let entity = button(&mut host, control);
-    assert!(caption(&host, entity).contains("Fill remaining (5)"));
+    assert!(caption(&host, entity).contains("Fill with bots: On"));
+    let limit = button(&mut host, navigation::Intent::Menu(Action::Capacity));
+    assert!(caption(&host, limit).contains("Racer limit: 4"));
+
+    ready_player(&mut host);
+    ready_player(&mut guest);
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        room_view(apps[0]).is_some_and(nfm_net::lobby::View::can_start)
+    });
+    action(&mut host, Action::Confirm);
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        apps.iter()
+            .all(|app| app.world().contains_resource::<Race>())
+    });
+    for app in [&host, &guest] {
+        let race = app.world().resource::<Race>();
+        assert_eq!(race.definition.humans().get(), 2);
+        assert_eq!(race.definition.bot_count(), 2);
+    }
 }
 
 #[test]

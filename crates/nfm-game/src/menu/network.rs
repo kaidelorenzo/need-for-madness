@@ -304,6 +304,7 @@ impl NetworkMenu {
                     ai_planning_interval_ticks: defaults.ai_planning_interval_ticks,
                     java_bug_fixes: defaults.java_bug_fixes,
                     laps: defaults.laps,
+                    fill_bots: defaults.bots > 0,
                     ..Default::default()
                 },
                 player,
@@ -611,19 +612,7 @@ impl NetworkMenu {
         let view = lobby.view().unwrap();
         let mut settings = view.settings.clone();
         match action {
-            Action::Bots => {
-                let limit = view.bot_limit();
-                if limit == 0 {
-                    return Ok(());
-                }
-                settings.bots = if settings.fills_bots() {
-                    0
-                } else if settings.bots >= limit {
-                    nfm_net::lobby::FILL_BOTS
-                } else {
-                    settings.bots + 1
-                };
-            }
+            Action::Bots => settings.fill_bots = !settings.fill_bots,
             Action::Laps => {
                 settings.laps = match settings.laps {
                     None => Some(1),

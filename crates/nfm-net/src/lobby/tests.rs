@@ -36,7 +36,7 @@ fn ready_all(host: &mut Lobby, guests: &mut [&mut Lobby]) {
 }
 
 #[test]
-fn bots_fill_only_vacant_racing_slots_up_to_the_requested_count() {
+fn bots_fill_only_vacant_racing_slots_up_to_the_racer_limit() {
     let host = Lobby::host(
         "127.0.0.1:0".parse().unwrap(),
         Kind::Casual,
@@ -45,16 +45,14 @@ fn bots_fill_only_vacant_racing_slots_up_to_the_requested_count() {
     )
     .unwrap();
     let mut view = host.view().unwrap().clone();
-    assert!(view.settings.fills_bots());
+    assert!(view.settings.fill_bots);
     view.spectators.push(999);
-    for (humans, bots) in [(1, 6), (2, 5), (6, 1), (7, 0), (3, 4)] {
+    for (limit, humans, bots) in [(7, 1, 6), (7, 2, 5), (4, 2, 2), (4, 4, 0), (4, 3, 1)] {
+        view.settings.capacity = PlayerCount::new(limit).unwrap();
         view.members.resize(humans, view.members[0].clone());
         assert_eq!(view.bot_count(), bots);
     }
-    view.settings.bots = 2;
-    assert!(!view.settings.fills_bots());
-    assert_eq!(view.bot_count(), 2);
-    view.settings.bots = 0;
+    view.settings.fill_bots = false;
     assert_eq!(view.bot_count(), 0);
 }
 
@@ -156,7 +154,7 @@ fn shares_all_peers_invalidates_readiness_and_commits_the_same_roster() {
         ready_all(&mut host, &mut [&mut a, &mut b]);
         // A ready roster must explicitly accept changed rules.
         let mut settings = host.view().unwrap().settings.clone();
-        settings.bots = 1;
+        settings.fill_bots = false;
         host.settings(settings).unwrap();
         pump(&mut host, &mut [&mut a, &mut b], |h, g| {
             g.iter().all(|g| g.view() == h.view())

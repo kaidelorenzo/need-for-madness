@@ -179,15 +179,16 @@ the complete roster, including UDP ports and process nonces, to every participan
 No guest configures the other peers manually. Endpoint sharing does not discover
 NAT mappings; casual participants still need mutually reachable UDP endpoints.
 
-The host owns the track, lap policy, bot count, simulation rate and maximum human
-capacity. Each participant owns their nickname, car and paint.
+The host owns the track, lap policy, bot fill, simulation rate and racer limit.
+Each participant owns their nickname, car and paint.
 New rooms take the host's launch-file simulation rate, or its saved main Settings
 default when launched without a config. Rate is not editable in the lobby;
 joiners and replacement hosts retain the agreed value.
-Rooms default to seven human slots and fill vacant racing slots with bots. The host
-can cap the bot count or set it to zero. An explicit server `[race].bots` sets the
-initial bot limit for its rooms. Changing settings or membership increments a
-generation and clears readiness. Ready updates
+Rooms default to a racer limit of seven and fill vacant racing slots with bots.
+The limit counts humans and bots together. Humans take slots first. For dedicated
+rooms, `[server].capacity` sets the initial racer limit. An explicit server
+`[race].bots = 0` starts rooms with bot fill off. Positive values enable fill.
+Changing settings or membership increments a generation and clears readiness. Ready updates
 for an older generation cannot approve new settings. Changing a player's own
 selection clears their readiness. Guests can leave and the host can remove peers
 through the lobby API without tearing down an open room. The current menu exposes
