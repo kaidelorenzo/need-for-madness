@@ -1,8 +1,17 @@
 use super::*;
 
+fn lobby_hint(app: &mut App) -> String {
+    app.world_mut()
+        .query::<(&ui::Label, &Text)>()
+        .iter(app.world())
+        .find_map(|(label, text)| matches!(label, ui::Label::Hint).then(|| text.0.clone()))
+        .unwrap()
+}
+
 #[test]
 fn lan_listing_uses_listener_identity_and_respects_visibility_after_controls_transfer() {
     let (mut host, mut guest, address) = casual_lobby();
+    assert!(lobby_hint(&mut host).contains(&format!("Local port {} | ", address.port())));
     let announcement = |app: &App| {
         nearby::announcement(
             app.world()
@@ -238,6 +247,11 @@ fn native_nearby_menu_connects_and_back_cancels_without_address_entry() {
             .all(|app| room_view(app).is_some_and(|v| v.members.len() == 2))
     });
     assert_eq!(*browser.world().resource::<Page>(), Page::Lobby);
+    for app in [&mut host, &mut browser] {
+        let hint = lobby_hint(app);
+        assert!(hint.contains("Bluetooth LE | "), "{hint}");
+        assert!(!hint.contains("Local port"), "{hint}");
+    }
     assert!(
         room_view(&browser)
             .unwrap()
@@ -435,6 +449,12 @@ fn wifi_visibility_never_publishes_a_lan_listing() {
     )
     .unwrap();
     assert!(lobby.view().unwrap().listed);
+    let mut nearby = nearby::Nearby::default();
+    nearby.wifi_mode = Some(nearby::WifiMode::Hotspot);
+    assert_eq!(
+        nearby.lobby_transport(&lobby).as_deref(),
+        Some("Wi-Fi hotspot")
+    );
     assert!(nearby::announcement(&lobby, false).is_none());
     link.activate(([127, 0, 0, 1], 0).into()).unwrap();
     for listed in [false, true] {

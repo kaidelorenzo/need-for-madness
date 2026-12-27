@@ -286,6 +286,7 @@ impl Control<'_> {
             Action::HostDirect if *page == Page::NearbyHost => {
                 let link = self.host_wifi(selection)?;
                 self.nearby.direct.host(link);
+                self.nearby.wifi_mode = Some(super::nearby::WifiMode::Direct);
                 *page = Page::Lobby;
             }
             Action::HostBluetooth if *page == Page::NearbyHost => {
@@ -301,6 +302,7 @@ impl Control<'_> {
                     self.network.lobby = None;
                     return Err(error.into());
                 }
+                self.nearby.wifi_mode = Some(super::nearby::WifiMode::Hotspot);
                 *page = Page::Lobby;
             }
             Action::HostNearby if *page == Page::NearbyHost => {

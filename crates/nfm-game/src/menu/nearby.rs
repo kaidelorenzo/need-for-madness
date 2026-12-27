@@ -74,6 +74,12 @@ pub(super) enum NativeKind {
     #[cfg(target_os = "macos")]
     Apple,
 }
+#[derive(Clone, Copy)]
+pub(super) enum WifiMode {
+    Hotspot,
+    #[cfg(target_os = "windows")]
+    Direct,
+}
 #[derive(Default)]
 struct Radio {
     hub: Option<nfm_net::nearby::Hub>,
@@ -88,6 +94,7 @@ pub(super) struct Nearby {
     discovery: Option<Discovery>,
     radios: std::collections::BTreeMap<NativeKind, Radio>,
     active_radio: Option<NativeKind>,
+    pub wifi_mode: Option<WifiMode>,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub hotspot: hotspot::Controller,
     radio_error: Option<String>,
@@ -101,6 +108,33 @@ pub(super) struct Nearby {
     pub selected: Option<Game>,
 }
 impl Nearby {
+    pub fn lobby_transport(&self, lobby: &nfm_net::lobby::Lobby) -> Option<String> {
+        use nfm_net::link::Network;
+        // Wi-Fi guests use an IP socket after joining the host's network.
+        // The lease outlives the discovery listing that identified the mode.
+        match lobby.network() {
+            Network::Nearby(_) => Some(
+                match self.active_radio? {
+                    NativeKind::Bluetooth => "Bluetooth LE",
+                    #[cfg(target_os = "macos")]
+                    NativeKind::Apple => "Apple nearby",
+                }
+                .into(),
+            ),
+            Network::Ip if self.wifi_mode.is_none() => lobby
+                .local_addr()
+                .ok()
+                .map(|a| format!("Local port {}", a.port())),
+            Network::Wifi(_) | Network::Ip => Some(
+                match self.wifi_mode? {
+                    WifiMode::Hotspot => "Wi-Fi hotspot",
+                    #[cfg(target_os = "windows")]
+                    WifiMode::Direct => "Wi-Fi Direct",
+                }
+                .into(),
+            ),
+        }
+    }
     #[cfg(test)]
     pub(super) fn inject_radio(&mut self, kind: NativeKind, hub: nfm_net::nearby::Hub) {
         self.radios.insert(
@@ -222,7 +256,9 @@ impl Nearby {
             connection::Stage::RequestingWifiDetails,
             std::time::Duration::from_secs(30),
             move |progress| hotspot::connect(hub, address, progress),
-        )
+        )?;
+        self.wifi_mode = Some(WifiMode::Hotspot);
+        Ok(())
     }
     #[cfg(target_os = "windows")]
     pub fn connect_direct(
@@ -235,7 +271,9 @@ impl Nearby {
             connection::Stage::ConnectingDirect,
             std::time::Duration::from_secs(20),
             move |_| direct::connect(peer),
-        )
+        )?;
+        self.wifi_mode = Some(WifiMode::Direct);
+        Ok(())
     }
 }
 
@@ -289,6 +327,7 @@ fn poll_ip(
             .is_some_and(|s| s.rejoin_context().is_some());
     if page.as_deref() != Some(&Page::NearbyConnecting) && !in_room {
         nearby.connection.cancel();
+        nearby.wifi_mode = None;
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         nearby.hotspot.stop_host();
         #[cfg(target_os = "windows")]

@@ -279,6 +279,7 @@ pub(super) fn update(
             *page,
             label,
             &network,
+            &nearby,
             Some(library.stage_label(selection.stage)),
             *prompts,
         ) {
@@ -438,6 +439,7 @@ fn lobby_text(
     page: Page,
     label: &Label,
     network: &super::network::NetworkMenu,
+    nearby: &super::nearby::Nearby,
     title: Option<&str>,
     prompts: crate::input::Prompts,
 ) -> Option<String> {
@@ -537,7 +539,7 @@ fn lobby_text(
                 )
             }),
         },
-        Page::Lobby => room_text(label, network, title, prompts),
+        Page::Lobby => room_text(label, network, nearby, title, prompts),
         _ => return None,
     };
     Some(content)
@@ -602,6 +604,7 @@ fn room_entry_text(page: Page, label: &Label, network: &super::network::NetworkM
 fn room_text(
     label: &Label,
     network: &super::network::NetworkMenu,
+    nearby: &super::nearby::Nearby,
     title: Option<&str>,
     prompts: crate::input::Prompts,
 ) -> String {
@@ -662,11 +665,11 @@ fn room_text(
             if network.loading_content() && network.error.is_none() {
                 return "Preparing race content...".into();
             }
-            let address = network
+            let transport = network
                 .lobby
                 .as_ref()
-                .and_then(|l| l.local_addr().ok())
-                .map_or_else(String::new, |a| format!("Local port {} | ", a.port()));
+                .and_then(|l| nearby.lobby_transport(l))
+                .map_or_else(String::new, |label| format!("{label} | "));
             let controls = prompts.navigation(false, "leave");
             format!(
                 "{}{}{}",
@@ -679,7 +682,9 @@ fn room_text(
                     .as_ref()
                     .and_then(|l| l.view())
                     .and_then(|v| v.room_key.as_ref())
-                    .map_or(address.clone(), |key| format!("Room key: {key}\n{address}")),
+                    .map_or(transport.clone(), |key| format!(
+                        "Room key: {key}\n{transport}"
+                    )),
                 controls
             )
         }
