@@ -117,8 +117,16 @@ local name. Discovery accepts either format without requiring a separate UUID
 list. Service data takes priority because BlueZ can cache a device alias.
 Windows advertises the game UUID alone and checks that advertising starts.
 This avoids repeating the 128-bit UUID in an additional service data section
-and keeps the advertisement running as the lobby changes. Browsers read
-the same nine bytes from a public GATT presence characteristic. This can connect
+and keeps the advertisement running as the lobby changes. Windows checks
+peripheral support and reports the Bluetooth error from the advertising
+status event. If the unlisted beacon fails, it tries publishing only the
+GATT service for connections the browser initiates. Scanning remains
+available even if publication fails. Joining requires a working return path.
+Hosting requires a discoverable advertisement. For a busy adapter, Windows
+retries once with scanning paused and resumes scanning after hosting.
+
+Browsers read the same nine bytes from a public GATT presence characteristic
+when only the game UUID is advertised. This can connect
 the devices while browsing, before joining a room. Each browser tracks up to
 eight such probes and refreshes successful reads every two seconds. If a host
 missed the advertisement before the link opened, it can identify the incoming

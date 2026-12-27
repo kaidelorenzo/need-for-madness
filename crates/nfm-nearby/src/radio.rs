@@ -156,6 +156,7 @@ pub fn bluetooth(id: u64, protocol: u8) -> std::io::Result<Node> {
         .spawn(move || {
             let result = nfm_runtime::block_on(gatt::run(&driver, protocol)).and_then(|r| r);
             if let Err(error) = result {
+                tracing::error!(%error, "Bluetooth transport stopped");
                 let _ = driver
                     .events
                     .force_send(Event::Failed(format!("Bluetooth unavailable: {error}")));

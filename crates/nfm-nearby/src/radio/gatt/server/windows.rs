@@ -1,3 +1,4 @@
+mod publication;
 use super::{ATTRIBUTES, Request, answer};
 use futures::channel::oneshot;
 use std::io;
@@ -7,8 +8,7 @@ use windows::{
         GenericAttributeProfile::{
             GattCharacteristicProperties, GattLocalCharacteristic,
             GattLocalCharacteristicParameters, GattProtectionLevel, GattReadRequestedEventArgs,
-            GattServiceProvider, GattServiceProviderAdvertisementStatus as Status,
-            GattServiceProviderAdvertisingParameters, GattWriteRequestedEventArgs,
+            GattServiceProvider, GattWriteRequestedEventArgs,
         },
     },
     Foundation::{Deferral, TypedEventHandler},
@@ -38,7 +38,7 @@ impl Drop for Attribute {
 }
 pub(in crate::radio::gatt) struct Server {
     provider: GattServiceProvider,
-    advertised: bool,
+    publication: Option<publication::Mode>,
     attributes: Vec<Attribute>,
     requests: async_channel::Receiver<Request>,
 }
@@ -50,14 +50,15 @@ impl Server {
         .map_err(io::Error::other)?
         .await
         .map_err(io::Error::other)?;
-        if result.Error().map_err(io::Error::other)? != BluetoothError::Success {
-            return Err(io::Error::other("Bluetooth peripheral mode is unavailable"));
+        let error = result.Error().map_err(io::Error::other)?;
+        if error != BluetoothError::Success {
+            return Err(publication::failure(error));
         }
         let provider = result.ServiceProvider().map_err(io::Error::other)?;
         let (events, requests) = async_channel::bounded(256);
         let mut server = Self {
             provider,
-            advertised: false,
+            publication: None,
             attributes: Vec::new(),
             requests,
         };
@@ -121,48 +122,8 @@ impl Server {
         &mut self,
         announcement: Option<(super::super::super::beacon::Beacon, String)>,
     ) -> io::Result<()> {
-        // Advertising the 128-bit service UUID and a second copy in a service
-        // data section exceeds a legacy packet. Keep the UUID stable and let
-        // browsers read current room details from public PRESENCE.
-        if announcement.is_none() {
-            if self.advertised {
-                self.provider.StopAdvertising().map_err(io::Error::other)?;
-                self.advertised = false;
-            }
-            return Ok(());
-        }
-        if self.advertised
-            && started(
-                self.provider
-                    .AdvertisementStatus()
-                    .map_err(io::Error::other)?,
-            )?
-        {
-            return Ok(());
-        }
-        let parameters =
-            GattServiceProviderAdvertisingParameters::new().map_err(io::Error::other)?;
-        parameters
-            .SetIsConnectable(true)
-            .map_err(io::Error::other)?;
-        parameters
-            .SetIsDiscoverable(true)
-            .map_err(io::Error::other)?;
-        self.provider
-            .StartAdvertisingWithParameters(&parameters)
-            .map_err(io::Error::other)?;
-        self.advertised = true;
-        super::super::wire::bounded_for(std::time::Duration::from_secs(3), async {
-            while !started(
-                self.provider
-                    .AdvertisementStatus()
-                    .map_err(io::Error::other)?,
-            )? {
-                nfm_runtime::sleep(std::time::Duration::from_millis(50)).await;
-            }
-            Ok(())
-        })
-        .await
+        let listed = announcement.map(|(beacon, _)| beacon.listed);
+        publication::update(&self.provider, &mut self.publication, listed).await
     }
     pub async fn next(&mut self) -> Option<Request> {
         self.requests.recv().await.ok()
@@ -170,21 +131,11 @@ impl Server {
 }
 impl Drop for Server {
     fn drop(&mut self) {
-        if self.advertised {
+        if self.publication.is_some() {
             let _ = self.provider.StopAdvertising();
         }
         self.requests.close();
         while self.requests.try_recv().is_ok() {}
-    }
-}
-
-fn started(status: Status) -> io::Result<bool> {
-    match status {
-        Status::Started | Status::StartedWithoutAllAdvertisementData => Ok(true),
-        Status::Created | Status::Stopped => Ok(false),
-        _ => Err(io::Error::other(
-            "Windows stopped Bluetooth advertising. Check peripheral support and close other Bluetooth hosts.",
-        )),
     }
 }
 
@@ -324,14 +275,4 @@ fn write_handler(
             Ok(())
         },
     )
-}
-
-#[test]
-fn advertising_must_start_before_windows_reports_success() {
-    for pending in [Status::Created, Status::Stopped] {
-        assert!(!started(pending).unwrap());
-    }
-    assert!(started(Status::Started).unwrap());
-    assert!(started(Status::StartedWithoutAllAdvertisementData).unwrap());
-    assert!(started(Status::Aborted).is_err());
 }

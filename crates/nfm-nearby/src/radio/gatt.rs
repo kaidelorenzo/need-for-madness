@@ -133,6 +133,25 @@ async fn disconnected(adapter: Adapter, device: Device) -> io::Result<bool> {
     }
     Ok(true)
 }
+
+#[cfg_attr(
+    target_os = "windows",
+    allow(
+        clippy::unused_async,
+        reason = "WinRT starts synchronously while the other platforms await scan setup"
+    )
+)]
+async fn start_scan(adapter: &Adapter) -> io::Result<LocalBoxStream<'_, AdvertisingDevice>> {
+    #[cfg(target_os = "windows")]
+    let stream = windows_scan::scan(adapter).map_err(io::Error::other)?;
+    #[cfg(not(target_os = "windows"))]
+    let stream = adapter
+        .scan(&[])
+        .await
+        .map_err(|e| io::Error::other(format!("starting LE scan: {e}")))?;
+    Ok(stream.boxed_local())
+}
+
 fn discover(
     driver: &Driver,
     beacon: &Beacon,
@@ -180,7 +199,7 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
     // Service data and local-name scan responses need not carry a separate
     // service UUID list. Validate both formats in Beacon::from_scan.
     let mut scan: Option<LocalBoxStream<'_, AdvertisingDevice>> = None;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     let mut paused_for_host = false;
     let mut remotes = BTreeMap::<u64, Remote>::new();
     let mut probes = discovery::Probes::default();
@@ -260,17 +279,10 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
         match next {
             Next::Stop => return Ok(()),
             Next::Command(Command::Browse(true)) if scan.is_none() => {
-                #[cfg(target_os = "windows")]
-                let stream = windows_scan::scan(&adapter).map_err(io::Error::other)?;
-                #[cfg(not(target_os = "windows"))]
-                let stream = adapter
-                    .scan(&[])
-                    .await
-                    .map_err(|e| io::Error::other(format!("starting LE scan: {e}")))?;
-                scan = Some(stream.boxed_local());
+                scan = Some(start_scan(&adapter).await?);
             }
             Next::Command(Command::Browse(false)) => {
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
                 {
                     paused_for_host = false;
                 }
@@ -295,27 +307,22 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                     )
                 });
                 sessions.presence = announcement.as_ref().map(|(beacon, _)| beacon.encode());
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
                 {
                     let listed = announcement.as_ref().is_some_and(|(b, _)| b.listed);
                     if !listed && paused_for_host {
                         server.advertise(None).await?;
-                        scan = Some(
-                            adapter
-                                .scan(&[])
-                                .await
-                                .map_err(io::Error::other)?
-                                .boxed_local(),
-                        );
+                        scan = Some(start_scan(&adapter).await?);
                         paused_for_host = false;
                     }
                     let registration = server.advertise(announcement.clone()).await;
                     if let Err(error) = advertisement_result(listed, registration) {
-                        if scan.take().is_none() {
+                        if !can_retry_publication(error.kind()) || scan.take().is_none() {
                             return Err(error);
                         }
                         // Some controllers cannot scan and advertise together.
-                        // Incoming OPENs still identify guests by BlueZ address.
+                        // Incoming OPENs identify guests by address or device ID.
+                        tracing::warn!(%error, "Retrying Bluetooth advertising with scanning paused");
                         paused_for_host = true;
                         probes = discovery::Probes::default();
                         nfm_runtime::sleep(Duration::from_millis(150)).await;
@@ -324,9 +331,10 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                                 "cannot advertise this game with scanning paused: {e}"
                             ))
                         })?;
+                        tracing::info!("Bluetooth advertising started with scanning paused");
                     }
                 }
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(not(any(target_os = "linux", target_os = "windows")))]
                 server
                     .advertise(announcement)
                     .await
@@ -610,7 +618,15 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn can_retry_publication(kind: io::ErrorKind) -> bool {
+    !matches!(
+        kind,
+        io::ErrorKind::PermissionDenied | io::ErrorKind::Unsupported | io::ErrorKind::NotConnected
+    )
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn advertisement_result(listed: bool, result: io::Result<()>) -> io::Result<()> {
     if listed {
         return result;
@@ -623,12 +639,15 @@ fn advertisement_result(listed: bool, result: io::Result<()>) -> io::Result<()> 
     Ok(())
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 #[test]
 fn advertising_failure_only_blocks_publication_of_a_listed_game() {
     let rejected = || Err(io::Error::other("Failed to register advertisement"));
     assert!(advertisement_result(false, rejected()).is_ok());
     assert!(advertisement_result(true, rejected()).is_err());
+    assert!(can_retry_publication(io::ErrorKind::ResourceBusy));
+    assert!(!can_retry_publication(io::ErrorKind::PermissionDenied));
+    assert!(!can_retry_publication(io::ErrorKind::Unsupported));
 }
 
 fn failed(driver: &Driver, peer: u64, stage: &str, error: &io::Error) {
