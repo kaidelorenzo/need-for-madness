@@ -30,9 +30,9 @@ fn pair() -> (Rc<RefCell<Sessions>>, Rc<RefCell<Sessions>>) {
     let b = Rc::new(RefCell::new(Sessions::new(2, 7)));
     a.borrow_mut().ensure(2).unwrap();
     b.borrow_mut().ensure(1).unwrap();
-    let hello = a.borrow().opening(2).unwrap();
+    let hello = a.borrow().peers[&2].opening(7, 1);
     b.borrow_mut().receive_open("a", &hello).unwrap();
-    let hello = b.borrow().opening(1).unwrap();
+    let hello = b.borrow().peers[&1].opening(7, 2);
     a.borrow_mut().receive_open("b", &hello).unwrap();
     (a, b)
 }
@@ -107,9 +107,9 @@ fn replacement_streams_reject_old_writes_in_both_directions() {
     let old_b = b.borrow().peers[&1].own;
     b.borrow_mut().remove(1);
     b.borrow_mut().ensure(1).unwrap();
-    let hello = a.borrow().opening(2).unwrap();
+    let hello = a.borrow().peers[&2].opening(7, 1);
     b.borrow_mut().receive_open("a", &hello).unwrap();
-    let hello = b.borrow().opening(1).unwrap();
+    let hello = b.borrow().peers[&1].opening(7, 2);
     assert!(a.borrow_mut().receive_open("b", &hello).unwrap().1);
     let bytes = |source: u32, destination: u32| {
         [
@@ -134,7 +134,7 @@ fn replacement_streams_reject_old_writes_in_both_directions() {
 #[test]
 fn stale_open_and_wrong_native_clients_cannot_resurrect_or_write_a_session() {
     let (a, b) = pair();
-    let old = a.borrow().opening(2).unwrap();
+    let old = a.borrow().peers[&2].opening(7, 1);
     assert!(b.borrow_mut().receive_open("impostor", &old).is_err());
     b.borrow_mut().remove(1);
     assert!(b.borrow_mut().receive_open("a", &old).is_err());
@@ -142,7 +142,7 @@ fn stale_open_and_wrong_native_clients_cannot_resurrect_or_write_a_session() {
     a.borrow_mut().remove(2);
     a.borrow_mut().ensure(2).unwrap();
     b.borrow_mut()
-        .receive_open("a", &a.borrow().opening(2).unwrap())
+        .receive_open("a", &a.borrow().peers[&2].opening(7, 1))
         .unwrap();
     assert_eq!(b.borrow().peers.len(), 1);
 }
@@ -182,7 +182,7 @@ fn a_restarted_node_replaces_its_old_native_client_binding() {
     let mut restarted = Sessions::new(3, 7);
     restarted.ensure(2).unwrap();
     b.borrow_mut()
-        .receive_open("a", &restarted.opening(2).unwrap())
+        .receive_open("a", &restarted.peers[&2].opening(7, 3))
         .unwrap();
     assert!(!b.borrow().peers.contains_key(&1));
     assert!(b.borrow().peers.contains_key(&3));
@@ -214,4 +214,35 @@ fn malformed_values_and_full_ingress_are_refused_before_att_success() {
     value.resize(513, 0);
     assert!(b.borrow().receive_data("a", &value).is_err());
     assert!(b.borrow().receive_data("a", &[0; 8]).is_err());
+}
+
+#[test]
+fn encrypted_opens_supply_both_epochs_without_status_reads() {
+    let mut guest = Sessions::new(1, 7);
+    let mut host = Sessions::new(2, 7);
+    host.ensure(3).unwrap();
+    let guest_open = guest.ensure(2).unwrap().opening(7, 1);
+    let mut waiting = guest.ensure(2).unwrap().remote_epoch();
+    host.receive_open("guest", &guest_open).unwrap();
+    let peer = host.ensure(1).unwrap();
+    assert_eq!(peer.remote_epoch().try_recv().unwrap(), Some(1));
+    let host_open = peer.opening(7, 2);
+    assert!(guest.receive_open("host", &host_open[..10]).is_err());
+    assert_eq!(waiting.try_recv().unwrap(), None);
+    guest.receive_open("host", &host_open).unwrap();
+    assert_eq!(waiting.try_recv().unwrap(), Some(2));
+    // Older clients may still read STATUS after their OPEN.
+    assert_eq!(host.read_status("guest").unwrap(), 2_u32.to_le_bytes());
+}
+
+#[test]
+fn a_cancelled_open_cannot_complete_from_a_later_session() {
+    let mut guest = Sessions::new(1, 7);
+    let mut waiting = guest.ensure(2).unwrap().remote_epoch();
+    guest.remove(2);
+    let mut host = Sessions::new(2, 7);
+    guest
+        .receive_open("host", &host.ensure(1).unwrap().opening(7, 2))
+        .unwrap();
+    assert!(waiting.try_recv().is_err());
 }

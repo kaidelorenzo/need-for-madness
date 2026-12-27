@@ -65,6 +65,7 @@ async fn connect(
     peer: u64,
     own: u32,
     hello: Vec<u8>,
+    remote_epoch: futures::channel::oneshot::Receiver<u32>,
 ) -> io::Result<Connected> {
     let service = game_service(&adapter, &device).await?;
     let attributes = service
@@ -82,11 +83,11 @@ async fn connect(
         .write(&hello)
         .await
         .map_err(|e| io::Error::other(format!("opening encrypted link (check pairing): {e}")))?;
-    let status = find(STATUS)?
-        .read()
+    // Both directions already send OPEN. A separate STATUS read can fail on
+    // Windows even after the encrypted write was acknowledged.
+    let remote = remote_epoch
         .await
-        .map_err(|e| io::Error::other(format!("reading peer status: {e}")))?;
-    let remote = u32::from_le_bytes(status.try_into().map_err(|_| io::ErrorKind::InvalidData)?);
+        .map_err(|_| io::ErrorKind::ConnectionAborted)?;
     let data = find(DATA)?;
     let limit = data
         .max_write_len_async()
@@ -496,12 +497,13 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 }
             }
         }
-        for (&id, peer) in &sessions.peers {
+        for (&id, peer) in &mut sessions.peers {
             if !links.contains(id)
                 && peer.output_available()
                 && !pending.contains(&id)
                 && (remotes.contains_key(&id)
-                    || (cfg!(target_os = "linux") && peer.client.is_some()))
+                    || (cfg!(any(target_os = "linux", target_os = "windows"))
+                        && peer.client.is_some()))
             {
                 if connecting.len() >= MAX_PEERS * 2 {
                     break;
@@ -510,7 +512,8 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 let device = remotes.get(&id).map(|remote| remote.device.clone());
                 let client = peer.client.clone();
                 let own = peer.own;
-                let hello = sessions.opening(id)?;
+                let hello = peer.opening(protocol, driver.id);
+                let remote_epoch = peer.remote_epoch();
                 pending.insert(id);
                 connecting.push(
                     async move {
@@ -520,7 +523,7 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                             wire::bounded(async {
                                 let device =
                                     discovery::resolve(&adapter, device, client.as_deref()).await?;
-                                connect(adapter, device, id, own, hello).await
+                                connect(adapter, device, id, own, hello, remote_epoch).await
                             })
                             .await,
                         )
@@ -533,6 +536,8 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
 }
 
 fn failed(driver: &Driver, peer: u64, stage: &str, error: &io::Error) {
+    // An inbound invitation has no local join dialog to receive the error.
+    tracing::warn!(stage, %error, "Bluetooth peer setup failed");
     driver.publish(Event::ConnectionFailed {
         peer,
         reason: format!("Bluetooth {stage} failed: {error}"),

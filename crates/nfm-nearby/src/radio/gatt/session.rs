@@ -86,10 +86,30 @@ pub(super) struct Peer {
     pub own: u32,
     pub remote: Option<u32>,
     pub(super) client: Option<String>,
+    waiting_for_open: Option<oneshot::Sender<u32>>,
     input: async_channel::Sender<Vec<u8>>,
     output: Option<async_channel::Receiver<Vec<u8>>>,
 }
 impl Peer {
+    pub fn opening(&self, protocol: u8, own_id: u64) -> Vec<u8> {
+        let mut bytes = vec![protocol];
+        bytes.extend_from_slice(&own_id.to_le_bytes()[..6]);
+        bytes.extend(self.own.to_le_bytes());
+        bytes
+    }
+
+    // The other side's encrypted OPEN may arrive before our write finishes.
+    // Dropping this peer also cancels any wait for its epoch.
+    pub fn remote_epoch(&mut self) -> oneshot::Receiver<u32> {
+        let (send, receive) = oneshot::channel();
+        if let Some(epoch) = self.remote {
+            let _ = send.send(epoch);
+        } else {
+            self.waiting_for_open = Some(send);
+        }
+        receive
+    }
+
     pub fn output_available(&self) -> bool {
         self.output.is_some()
     }
@@ -99,6 +119,7 @@ impl Peer {
             own,
             remote: None,
             client: None,
+            waiting_for_open: None,
             input,
             output: Some(output),
         }
@@ -143,13 +164,6 @@ impl Sessions {
             self.peers.insert(peer, Peer::new(self.next));
         }
         Ok(self.peers.get_mut(&peer).unwrap())
-    }
-    pub fn opening(&self, peer: u64) -> io::Result<Vec<u8>> {
-        let peer = self.peers.get(&peer).ok_or(io::ErrorKind::NotConnected)?;
-        let mut bytes = vec![self.protocol];
-        bytes.extend_from_slice(&self.own_id.to_le_bytes()[..6]);
-        bytes.extend(peer.own.to_le_bytes());
-        Ok(bytes)
     }
     /// Returns the peer and whether a previous byte stream must be replaced.
     pub fn receive_open(&mut self, client: &str, value: &[u8]) -> io::Result<(u64, bool)> {
@@ -196,6 +210,9 @@ impl Sessions {
         }
         peer.remote = Some(epoch);
         peer.client = Some(client.to_owned());
+        if let Some(send) = peer.waiting_for_open.take() {
+            let _ = send.send(epoch);
+        }
         Ok((id, reset))
     }
     pub fn read_status(&self, client: &str) -> io::Result<Vec<u8>> {
@@ -235,10 +252,9 @@ impl Sessions {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let peer = self.peers.get_mut(&id).ok_or(io::ErrorKind::NotConnected)?;
-        if peer.own != own || peer.remote.is_some_and(|old| old != remote) {
+        if peer.own != own || peer.remote != Some(remote) {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        peer.remote = Some(remote);
         let Some(read) = peer.output.take() else {
             return Ok(None);
         };

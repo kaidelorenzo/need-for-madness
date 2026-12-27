@@ -101,7 +101,9 @@ bindings. There are no RFCOMM/L2CAP compatibility modes. Apple Multipeer remains
 an independent transport with independent discovery and session ownership.
 
 Every node is a central and a peripheral. OPEN writes carry protocol, node ID
-and a local connection epoch. STATUS reads return the receiving epoch. DATA
+and a local connection epoch. Each side waits for its write acknowledgement
+and the other side's encrypted OPEN, in either order. The STATUS characteristic
+remains readable for older clients. DATA
 writes carry both epochs and a piece of the byte stream. Both directions use
 ATT Write With Response; the server acknowledges only after validating and
 queuing the value. This avoids a second notification/retransmission protocol.
@@ -118,9 +120,9 @@ an active beacon only when its bytes change. A title change alone leaves the
 Windows advertisement running. When only the game UUID fits, browsers can read
 the same nine bytes from a public GATT presence characteristic. This can connect
 the devices while browsing, before joining a room. Each browser tracks up to
-eight such probes and refreshes successful reads every two seconds. Linux can
-also match an incoming OPEN to its connected BlueZ device by address when it
-missed the advertisement before the link opened.
+eight such probes and refreshes successful reads every two seconds. If a host
+missed the advertisement before the link opened, it can identify the incoming
+OPEN writer by BlueZ address on Linux or by Bluetooth device ID on Windows.
 Beacons contain no SSID, Wi-Fi password or private room key. Hidden presence keeps
 peer addressing available without listing a public room.
 

@@ -100,8 +100,8 @@ impl Probes {
     }
 }
 
-// BlueZ identifies the writer by address and bluest skips connected devices
-// in its scan. Match the exact incoming OPEN writer on the existing link.
+// An inbound OPEN can arrive without a scan result. Resolve only the
+// connected writer using its BlueZ address or Windows device ID.
 pub(super) async fn resolve(
     adapter: &Adapter,
     device: Option<Device>,
@@ -110,11 +110,19 @@ pub(super) async fn resolve(
     if let Some(device) = device {
         return Ok(device);
     }
+    let client = client.ok_or(io::ErrorKind::NotConnected)?;
+    // Windows can deliver the write before its connected-device list updates.
+    #[cfg(target_os = "windows")]
+    if let Ok(id) = super::windows_scan::device_id(client.as_ref())
+        && let Ok(device) = adapter.open_device(&id).await
+    {
+        return Ok(device);
+    }
     adapter
         .connected_devices()
         .await
         .map_err(io::Error::other)?
         .into_iter()
-        .find(|device| Some(device.id().to_string().as_str()) == client)
+        .find(|device| device.id().to_string().eq_ignore_ascii_case(client))
         .ok_or_else(|| io::Error::other("Bluetooth return connection unavailable"))
 }

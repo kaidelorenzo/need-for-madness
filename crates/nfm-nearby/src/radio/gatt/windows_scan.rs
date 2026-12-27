@@ -138,7 +138,7 @@ pub(super) fn scan(
 }
 
 // bluest exposes the Windows OsString identifier through its serde feature.
-fn device_id(id: &std::ffi::OsStr) -> io::Result<DeviceId> {
+pub(super) fn device_id(id: &std::ffi::OsStr) -> io::Result<DeviceId> {
     postcard::from_bytes(&postcard::to_allocvec(id).map_err(io::Error::other)?)
         .map_err(io::Error::other)
 }
