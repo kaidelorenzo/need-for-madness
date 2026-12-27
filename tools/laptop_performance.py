@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run and compare the offline 2880×1920, 120 Hz Radeon laptop release replays."""
+"""Run and compare offline release replays on the active display."""
 import argparse
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -11,7 +11,6 @@ import re
 import subprocess
 from tempfile import TemporaryDirectory
 
-BUDGET = 1000 / 120
 AC_ONLINE = Path("/sys/class/power_supply/ACAD/online")
 PHASES = {
     "menu-ready": "menu",
@@ -48,14 +47,14 @@ PHASES = {
 SAMPLES = ("main_ms", "readiness_ms", "surface_ms", "gpu_ms")
 
 
-def summarize(values, seconds):
+def summarize(values, seconds, budget):
     values.sort()
     return {
         "samples": len(values),
         "samples_per_second": len(values) / seconds,
         "p99_9_ms": values[math.ceil(0.999 * len(values)) - 1],
         "peak_ms": values[-1],
-        "over_budget": sum(value > BUDGET for value in values),
+        "over_budget": sum(value > budget for value in values),
         "sampled_work_ms_per_second": sum(values) / seconds,
     }
 
@@ -64,13 +63,26 @@ def measurements(log, began):
     markers = []
     samples = []
     adapter = None
+    display = None
     for line in log.splitlines():
-        if "AdapterInfo" in line and "Radeon 780M" in line:
-            adapter = "Radeon 780M"
+        if "AdapterInfo" in line:
+            match = re.search(r'name: "([^"]+)"', line)
+            if match:
+                adapter = match.group(1)
         if " nfm_perf:" not in line:
             continue
-        when = datetime.fromisoformat(line.split()[0]).timestamp()
+        when = datetime.fromisoformat(line.split()[0].replace("Z", "+00:00")).timestamp()
         fields = dict(re.findall(r'(\w+)=("[^"]*"|\S+)', line))
+        if "refresh_millihertz" in fields:
+            detected = {
+                "width": int(fields["width"]),
+                "height": int(fields["height"]),
+                "scale": float(fields["scale"]),
+                "refresh_millihertz": int(fields["refresh_millihertz"]),
+            }
+            if display is not None and display != detected:
+                raise ValueError("Display changed during replay")
+            display = detected
         if "marker" in fields:
             markers.append((when, fields["marker"].strip('"')))
             continue
@@ -82,7 +94,10 @@ def measurements(log, began):
                 samples.append((when - age / 1000, key, float(fields[key])))
 
     if adapter is None:
-        raise ValueError("Expected the Radeon 780M adapter")
+        raise ValueError("Missing graphics adapter")
+    if not display or min(display.values()) <= 0:
+        raise ValueError("Missing or invalid display measurements")
+    budget = 1_000_000 / display["refresh_millihertz"]
     if not markers or markers[0][1] != "menu-ready" or markers[-1][1] != "complete":
         raise ValueError("Replay did not complete")
     phases = defaultdict(lambda: defaultdict(list))
@@ -110,12 +125,13 @@ def measurements(log, began):
     next_update = min(when for when, key, _ in samples if key == "main_ms" and when >= resume)
     return {
         "adapter": adapter,
+        "display": display,
         "menu_ready_ms": (markers[0][0] - began) * 1000,
         "resume_to_update_ms": (next_update - resume) * 1000,
         "return_to_menu_ms": (marker_times["returned"] - marker_times["return"]) * 1000,
         "phases": {
             phase: {
-                key: summarize(values, durations[phase])
+                key: summarize(values, durations[phase], budget)
                 for key, values in streams.items()
             } for phase, streams in phases.items()
         },
@@ -165,8 +181,16 @@ def regressions(baseline, current):
         or set(baseline["stages"]) != set(current["stages"])
     ):
         raise ValueError("Baseline must use the same cache policy, power source, and stages")
+    if baseline.get("display") != current["display"]:
+        raise ValueError("Baseline must use the same resolution, scale, and refresh rate")
+    budget = current["budget_ms"]
     for stage, result in current["stages"].items():
         previous = baseline["stages"][stage]
+        # The archived laptop report used the short model name.
+        if previous["adapter"] != result["adapter"] and not (
+            previous["adapter"] == "Radeon 780M" and "Radeon 780M" in result["adapter"]
+        ):
+            raise ValueError("Baseline must use the same graphics adapter")
         for phase in (
             "menu", "settings", "apply-2x", "apply-4x", "launch", "countdown",
             "driving", "menu-returned", "apply-sdr", "apply-hdr",
@@ -176,10 +200,10 @@ def regressions(baseline, current):
                 new = result["phases"].get(phase, {}).get(key)
                 if old is None or new is None:
                     continue
-                if new["p99_9_ms"] > max(BUDGET, old["p99_9_ms"] + 0.5):
+                if new["p99_9_ms"] > max(budget, old["p99_9_ms"] + 0.5):
                     yield f"Stage {stage} {phase} {key} p99.9 rose by {new['p99_9_ms'] - old['p99_9_ms']:.2f} ms"
         for key in ("resume_to_update_ms", "return_to_menu_ms"):
-            if result[key] > previous[key] + BUDGET:
+            if result[key] > previous[key] + budget:
                 yield f"Stage {stage} {key} rose by {result[key] - previous[key]:.2f} ms"
         old = previous["phases"]["paused"]["main_ms"]
         new = result["phases"]["paused"]["main_ms"]
@@ -211,15 +235,19 @@ def main():
     report = {
         "cold": options.cold,
         "power": options.power,
-        "budget_ms": BUDGET,
         "stages": {},
     }
     for stage in options.stage or [8, 24, 26]:
         check_power(options.power)
         print(f"Replaying Stage {stage}", flush=True)
-        report["stages"][str(stage)] = replay(
+        result = replay(
             options.binary.resolve(), stage, options.output, cache, options.cold,
         )
+        display = result.pop("display")
+        if report.setdefault("display", display) != display:
+            raise ValueError("Display changed between stages")
+        report["budget_ms"] = 1_000_000 / display["refresh_millihertz"]
+        report["stages"][str(stage)] = result
         check_power(options.power)
     (options.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     if options.baseline:

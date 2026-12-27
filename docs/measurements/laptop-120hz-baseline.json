@@ -2,6 +2,12 @@
   "cold": false,
   "power": "ac",
   "budget_ms": 8.333333333333334,
+  "display": {
+    "width": 2880,
+    "height": 1920,
+    "scale": 1.0,
+    "refresh_millihertz": 120000
+  },
   "stages": {
     "8": {
       "adapter": "Radeon 780M",

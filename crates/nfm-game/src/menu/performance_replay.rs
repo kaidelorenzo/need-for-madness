@@ -31,15 +31,19 @@ fn verify_display(world: &mut World, hdr_enabled: bool, msaa: Msaa) {
         .query_filtered::<(&Window, &OnMonitor), With<PrimaryWindow>>()
         .single(world)
         .unwrap();
-    assert_eq!(window.physical_size(), UVec2::new(2880, 1920));
-    assert_eq!(window.resolution.scale_factor(), 1.0);
     assert_eq!(window.present_mode, PresentMode::Fifo);
-    assert_eq!(
-        world
-            .get::<Monitor>(monitor.0)
-            .unwrap()
-            .refresh_rate_millihertz,
-        Some(120_000)
+    let refresh_millihertz = world
+        .get::<Monitor>(monitor.0)
+        .and_then(|monitor| monitor.refresh_rate_millihertz)
+        .filter(|rate| *rate > 0)
+        .expect("performance replay requires a reported display refresh rate");
+    info!(
+        target: "nfm_perf",
+        width = window.physical_width(),
+        height = window.physical_height(),
+        scale = window.resolution.scale_factor(),
+        refresh_millihertz,
+        "replay display"
     );
     let settings = &world.resource::<settings::Values>().display;
     assert!(settings.fullscreen);

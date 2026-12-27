@@ -715,8 +715,8 @@ RUST_LOG=warn,nfm_game::display::performance::cpu=debug,nfm_game::display::perfo
   cargo run --release -p nfm-game
 ```
 
-The laptop regression replay targets a Radeon 780M at 2880×1920, fixed
-120 Hz, and 100% display scale on AC power. It uses isolated preferences
+The laptop regression replay records the graphics adapter, physical window size,
+display scale and reported refresh rate. It uses isolated preferences
 and exercises live MSAA and HDR changes, race launch, driving, pause,
 resume, and return to the menu. Keep the game focused and run one replay
 at a time.
@@ -729,13 +729,14 @@ python3 tools/laptop_performance.py --output target/laptop-check \
 ```
 
 The [recorded laptop baseline](docs/measurements/laptop-120hz-baseline.json)
-can also be passed to `--baseline`.
+used a Radeon 780M at 2880×1920, 120 Hz and 100% scale on AC power.
+Use a matching adapter and display configuration for baseline comparisons.
 
 The two commands reuse a shader cache in the output parent directory.
 Use `--cold` for separate cold-cache comparisons and `--stage 26` for a
 focused replay. The report includes CPU work, render readiness, surface
 waits, GPU time, and idle pause work. GPU samples are associated with
-phases by collection time. The 120 Hz timing budget is 8.33 ms. A short
+phases by collection time. The timing budget is one refresh interval. A short
 phase may have too few samples for p99.9 to differ from its peak.
 The comparison flags p99.9 increases over budget, as well as increases in
 paused update rate, main-thread work, or the pause action timings.
