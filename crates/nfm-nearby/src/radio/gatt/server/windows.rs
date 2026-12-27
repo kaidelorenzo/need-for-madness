@@ -38,6 +38,7 @@ impl Drop for Attribute {
 }
 pub(in crate::radio::gatt) struct Server {
     provider: GattServiceProvider,
+    advertised: Option<[u8; 9]>,
     attributes: Vec<Attribute>,
     requests: async_channel::Receiver<Request>,
 }
@@ -56,6 +57,7 @@ impl Server {
         let (events, requests) = async_channel::bounded(256);
         let mut server = Self {
             provider,
+            advertised: None,
             attributes: Vec::new(),
             requests,
         };
@@ -120,8 +122,12 @@ impl Server {
         &mut self,
         announcement: Option<(super::super::super::beacon::Beacon, String)>,
     ) -> io::Result<()> {
-        self.provider.StopAdvertising().map_err(io::Error::other)?;
-        if let Some((beacon, _)) = announcement {
+        // Windows only publishes service data, so title changes need no restart.
+        let next = announcement.map(|(beacon, _)| beacon.encode());
+        update_advertisement(&mut self.advertised, next, |data| {
+            let Some(data) = data else {
+                return self.provider.StopAdvertising().map_err(io::Error::other);
+            };
             let parameters =
                 GattServiceProviderAdvertisingParameters::new().map_err(io::Error::other)?;
             parameters
@@ -131,17 +137,14 @@ impl Server {
                 .SetIsDiscoverable(true)
                 .map_err(io::Error::other)?;
             let writer = DataWriter::new().map_err(io::Error::other)?;
-            writer
-                .WriteBytes(&beacon.encode())
-                .map_err(io::Error::other)?;
+            writer.WriteBytes(&data).map_err(io::Error::other)?;
             parameters
                 .SetServiceData(&writer.DetachBuffer().map_err(io::Error::other)?)
                 .map_err(io::Error::other)?;
             self.provider
                 .StartAdvertisingWithParameters(&parameters)
-                .map_err(io::Error::other)?;
-        }
-        Ok(())
+                .map_err(io::Error::other)
+        })
     }
     pub async fn next(&mut self) -> Option<Request> {
         self.requests.recv().await.ok()
@@ -149,10 +152,31 @@ impl Server {
 }
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = self.provider.StopAdvertising();
+        if self.advertised.is_some() {
+            let _ = self.provider.StopAdvertising();
+        }
         self.requests.close();
         while self.requests.try_recv().is_ok() {}
     }
+}
+
+fn update_advertisement(
+    current: &mut Option<[u8; 9]>,
+    next: Option<[u8; 9]>,
+    mut apply: impl FnMut(Option<[u8; 9]>) -> io::Result<()>,
+) -> io::Result<()> {
+    if *current == next {
+        return Ok(());
+    }
+    if current.is_some() {
+        apply(None)?;
+        *current = None;
+    }
+    if next.is_some() {
+        apply(next)?;
+        *current = next;
+    }
+    Ok(())
 }
 
 fn read_handler(
@@ -288,4 +312,43 @@ fn write_handler(
             Ok(())
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_replacing_an_active_beacon_requires_a_restart() {
+        let mut current = None;
+        let mut calls = Vec::new();
+        let first = Some([1; 9]);
+        let second = Some([2; 9]);
+        for next in [None, first, first, second, None, None, first] {
+            update_advertisement(&mut current, next, |data| {
+                calls.push(data);
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(current, next);
+        }
+        assert_eq!(calls, [first, None, second, None, first]);
+    }
+
+    #[test]
+    fn failed_replacement_preserves_the_last_successful_state() {
+        let first = Some([1; 9]);
+        let second = Some([2; 9]);
+        let mut current = first;
+        for failure in [None, second] {
+            let result = update_advertisement(&mut current, second, |data| {
+                if data == failure {
+                    return Err(io::Error::other("injected failure"));
+                }
+                Ok(())
+            });
+            assert!(result.is_err());
+            assert_eq!(current, if failure.is_none() { first } else { None });
+        }
+    }
 }

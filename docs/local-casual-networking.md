@@ -90,6 +90,9 @@ The shared nine-byte beacon carries a 48-bit process identity, protocol and room
 flags/counts. Linux/macOS encode it in a bounded local-name scan response because
 CoreBluetooth cannot publish arbitrary service data. Windows advertises the same
 bytes as service data. A shared 128-bit service UUID identifies both forms.
+Windows starts advertising directly on first use and stops before replacing
+an active beacon only when its bytes change. A title change alone leaves the
+Windows advertisement running.
 Beacons contain no SSID, Wi-Fi password or private room key. Hidden presence keeps
 peer addressing available without listing a public room.
 

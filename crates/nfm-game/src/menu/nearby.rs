@@ -198,6 +198,7 @@ impl Nearby {
         hub.command(nfm_nearby::radio::Command::Advertise(Some(
             std::collections::BTreeMap::default(),
         )))?;
+        radio.advertisement = Some((None, false));
         radio.hub = Some(hub.clone());
         Ok(hub)
     }
