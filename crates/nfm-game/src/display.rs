@@ -301,7 +301,9 @@ fn preserve_minimized_surface(
 pub(crate) fn install_fullscreen(app: &mut App) {
     #[cfg(target_os = "windows")]
     app.add_message::<bevy::window::WindowFocused>()
-        .add_systems(PostUpdate, minimize_on_focus_loss.before(apply_fullscreen));
+        .add_message::<bevy::window::WindowCloseRequested>()
+        .add_systems(PostUpdate, minimize_on_focus_loss.before(apply_fullscreen))
+        .add_systems(PostUpdate, hide_on_exit.after(apply_fullscreen));
     // Let DX12 create its swap chain before showing the window.
     // The render app can run asynchronously, so wait for its first present.
     if cfg!(target_os = "windows")
@@ -327,6 +329,32 @@ pub(crate) fn install_fullscreen(app: &mut App) {
             .chain()
             .before(bevy::camera::CameraUpdateSystems),
     );
+}
+
+#[cfg(target_os = "windows")]
+fn hide_on_exit(
+    _: bevy::ecs::system::NonSendMarker,
+    exits: MessageReader<AppExit>,
+    mut close: MessageReader<bevy::window::WindowCloseRequested>,
+    mut windows: Query<(Entity, &mut Window), With<PrimaryWindow>>,
+) {
+    let Ok((entity, mut window)) = windows.single_mut() else {
+        return;
+    };
+    if (!exits.is_empty() || close.read().any(|event| event.window == entity))
+        && matches!(window.mode, WindowMode::Fullscreen(..))
+    {
+        window.visible = false;
+        // Dropping an exclusive winit window calls SetWindowPlacement, which
+        // shows it again even after hiding. Release the display while hidden
+        // without restoring the old placement. Bevy's mode stays unchanged.
+        bevy::winit::WINIT_WINDOWS.with_borrow(|native| {
+            if let Some(handle) = native.get_window(entity) {
+                handle.set_visible(false);
+                handle.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+            }
+        });
+    }
 }
 
 // winit makes exclusive windows topmost on Windows. Let the shell restore
@@ -552,6 +580,37 @@ mod tests {
             expected,
             "unrelated preferences must preserve the selected video mode"
         );
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn fullscreen_hides_before_teardown_for_quit_and_native_close() {
+        use bevy::window::WindowCloseRequested;
+        for quit in [true, false] {
+            let mut app = App::new();
+            app.add_message::<WindowCloseRequested>()
+                .add_systems(PostUpdate, hide_on_exit);
+            let mode = window_mode(true, MonitorSelection::Primary);
+            let window = app
+                .world_mut()
+                .spawn((Window { mode, ..default() }, PrimaryWindow))
+                .id();
+            let other = app.world_mut().spawn(Window::default()).id();
+            app.world_mut()
+                .write_message(WindowCloseRequested { window: other });
+            app.update();
+            assert!(app.world().get::<Window>(window).unwrap().visible);
+            if quit {
+                app.world_mut().write_message(AppExit::Success);
+            } else {
+                app.world_mut()
+                    .write_message(WindowCloseRequested { window });
+            }
+            app.update();
+            let win = app.world().get::<Window>(window).unwrap();
+            assert!(!win.visible);
+            assert_eq!(win.mode, mode);
+        }
     }
 
     #[test]
