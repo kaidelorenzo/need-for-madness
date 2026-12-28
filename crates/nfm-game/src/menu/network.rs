@@ -735,7 +735,7 @@ impl NetworkMenu {
         self.clear_lobby();
         Ok(true)
     }
-    fn clear_lobby(&mut self) {
+    pub(super) fn clear_lobby(&mut self) {
         self.lobby = None;
         self.installed = false;
         self.launch = None;

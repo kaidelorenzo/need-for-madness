@@ -88,23 +88,6 @@ fn comparison(passkey: u32) -> Result<PairingPrompt, ReqError> {
     Ok(PairingPrompt::Compare(format!("{passkey:06}")))
 }
 
-pub(in crate::radio::gatt) struct HostAgent {
-    _registration: bluer::agent::AgentHandle,
-    prompts: Sender<PairingRequest>,
-}
-
-impl HostAgent {
-    pub(in crate::radio::gatt) fn closed(&self) -> bool {
-        self.prompts.is_closed()
-    }
-}
-
-impl Drop for HostAgent {
-    fn drop(&mut self) {
-        self.prompts.close();
-    }
-}
-
 async fn ask_host(
     selected: bool,
     prompts: Sender<PairingRequest>,
@@ -155,7 +138,7 @@ fn host_confirmation_is_explicit_and_scoped_to_the_active_window() {
 pub(in crate::radio::gatt) async fn host_agent(
     adapter: &Adapter,
     prompts: Sender<PairingRequest>,
-) -> bluer::Result<HostAgent> {
+) -> bluer::Result<bluer::agent::AgentHandle> {
     // Incoming pairing precedes encrypted OPEN, so there is no game peer ID
     // yet. Require explicit approval for each request on this adapter.
     let name = adapter.name().to_owned();
@@ -179,11 +162,7 @@ pub(in crate::radio::gatt) async fn host_agent(
         ..Default::default()
     };
     let session = bluer::Session::new().await?;
-    let registration = session.register_agent(agent).await?;
-    Ok(HostAgent {
-        _registration: registration,
-        prompts,
-    })
+    session.register_agent(agent).await
 }
 
 pub(in crate::radio::gatt) async fn pair(

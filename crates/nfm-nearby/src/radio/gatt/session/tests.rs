@@ -103,6 +103,8 @@ fn all_platforms_use_identical_bidirectional_framing_at_minimum_and_larger_mtu()
 #[test]
 fn replacement_streams_reject_old_writes_in_both_directions() {
     let (a, b) = pair();
+    let (cancel, mut canceled) = oneshot::channel();
+    a.borrow_mut().peers.get_mut(&2).unwrap().pending = Some(cancel);
     let old_a = a.borrow().peers[&2].own;
     let old_b = b.borrow().peers[&1].own;
     b.borrow_mut().remove(1);
@@ -111,6 +113,8 @@ fn replacement_streams_reject_old_writes_in_both_directions() {
     b.borrow_mut().receive_open("a", &hello).unwrap();
     let hello = b.borrow().peers[&1].opening(7, 2);
     assert!(a.borrow_mut().receive_open("b", &hello).unwrap().1);
+    assert!(canceled.try_recv().is_err());
+    assert!(a.borrow().peers[&2].pending.is_none());
     let bytes = |source: u32, destination: u32| {
         [
             source.to_le_bytes().as_slice(),

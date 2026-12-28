@@ -37,3 +37,46 @@ async fn answer<T>(
     })
     .await
 }
+
+// Allow a transient interruption, restart once, then verify the restart.
+// A confirmed recovery gives a later interruption its own retry budget.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[derive(Default)]
+struct AdvertisingWatch {
+    misses: u8,
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+impl AdvertisingWatch {
+    fn restart(&mut self, active: bool, idle: bool) -> io::Result<bool> {
+        if active {
+            self.misses = 0;
+        } else if idle {
+            self.misses += 1;
+            match self.misses {
+                2 => return Ok(true),
+                4.. => {
+                    return Err(io::Error::other(
+                        "Bluetooth advertising did not recover after restart",
+                    ));
+                }
+                _ => {}
+            }
+        }
+        Ok(false)
+    }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
+#[test]
+fn advertising_recovery_requires_a_confirmed_restart() {
+    let mut watch = AdvertisingWatch::default();
+    for _ in 0..2 {
+        assert!(!watch.restart(true, true).unwrap());
+        assert!(!watch.restart(false, true).unwrap());
+        assert!(!watch.restart(false, false).unwrap());
+        assert!(watch.restart(false, true).unwrap());
+        assert!(!watch.restart(false, true).unwrap());
+    }
+    assert!(watch.restart(false, true).is_err());
+}

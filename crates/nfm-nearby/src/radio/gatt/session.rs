@@ -86,6 +86,9 @@ pub(super) struct Peer {
     pub own: u32,
     pub remote: Option<u32>,
     pub(super) client: Option<String>,
+    // A replacement OPEN keeps our wire epoch, but must cancel the old
+    // connection attempt, including a late failure from that attempt.
+    pub pending: Option<oneshot::Sender<()>>,
     waiting_for_open: Option<oneshot::Sender<u32>>,
     input: async_channel::Sender<Vec<u8>>,
     output: Option<async_channel::Receiver<Vec<u8>>>,
@@ -119,6 +122,7 @@ impl Peer {
             own,
             remote: None,
             client: None,
+            pending: None,
             waiting_for_open: None,
             input,
             output: Some(output),

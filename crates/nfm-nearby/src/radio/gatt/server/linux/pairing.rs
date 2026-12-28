@@ -1,8 +1,5 @@
 //! The host lobby owns a renewable, time-limited `BlueZ` pairing window.
-use crate::radio::{
-    Event, HostPairing, PairingRequest,
-    gatt::pairing::linux::{HostAgent, host_agent},
-};
+use crate::radio::{Event, HostPairing, PairingRequest, gatt::pairing::linux::host_agent};
 pub(in crate::radio::gatt) type HostCommand = Option<Sender<PairingRequest>>;
 use async_channel::{Receiver, Sender};
 use futures::FutureExt;
@@ -12,7 +9,8 @@ use std::{
 };
 
 const SECONDS: u32 = 120;
-const RENEW_AFTER: Duration = Duration::from_secs(90);
+const RENEW_MARGIN: u32 = 30;
+const RENEW_AFTER: Duration = Duration::from_secs((SECONDS - RENEW_MARGIN) as u64);
 
 trait Policy {
     async fn enabled(&self) -> bluer::Result<bool>;
@@ -76,8 +74,23 @@ async fn open<A>(
 
 impl Window {
     async fn renew(&mut self, adapter: &impl Policy, now: Instant) -> bluer::Result<bool> {
-        if adapter.timeout().await? != SECONDS || !adapter.enabled().await? {
+        if adapter.timeout().await? != SECONDS {
             return Ok(false);
+        }
+        if !adapter.enabled().await? {
+            // A suspended or delayed host can miss its renewal. Respect an
+            // early disable by the user, but reopen after the timer expired.
+            let expires = self.renew_at + Duration::from_secs(RENEW_MARGIN.into());
+            if now < expires {
+                return Ok(false);
+            }
+            tracing::warn!("Reopening expired Bluetooth pairing window");
+            adapter.set_timeout(SECONDS).await?;
+            adapter.set_enabled(true).await?;
+            if !adapter.enabled().await? {
+                return Ok(false);
+            }
+            self.renew_at = now + RENEW_AFTER;
         }
         if now >= self.renew_at {
             // BlueZ restarts its countdown on a PairableTimeout write, even
@@ -122,19 +135,90 @@ pub(super) fn start(
 }
 
 async fn monitor(adapter: bluer::Adapter, events: Sender<Event>, commands: Receiver<HostCommand>) {
-    let mut agent: Option<HostAgent> = None;
+    supervise(
+        &adapter,
+        events,
+        commands,
+        |prompts| host_agent(&adapter, prompts),
+        Duration::from_secs(1),
+    )
+    .await;
+}
+
+async fn supervise<A, F: Future<Output = bluer::Result<A>>>(
+    adapter: &impl Policy,
+    events: Sender<Event>,
+    commands: Receiver<HostCommand>,
+    register: impl Fn(Sender<PairingRequest>) -> F,
+    interval: Duration,
+) {
+    let mut agent = None;
+    let mut requested: HostCommand = None;
     let mut window: Option<Window> = None;
     let mut last = None;
-    let mut failed = false;
+    let mut failures = 0;
+    let mut release = false;
+    let mut external_timeout = None;
     loop {
-        let status = match adapter.enabled().await {
-            Ok(true) if window.is_some() => HostPairing::Temporary,
-            Ok(true) => HostPairing::Allowed,
-            Ok(false) if !failed => HostPairing::Blocked,
-            Ok(false) => HostPairing::Failed,
+        let active = requested.as_ref().filter(|p| !p.is_closed());
+        let result = async {
+            if release || active.is_none() {
+                close(adapter, &mut window).await?;
+                drop(agent.take());
+                external_timeout = None;
+                release = false;
+            }
+            let Some(prompts) = active else {
+                return Ok(if adapter.enabled().await? {
+                    HostPairing::Allowed
+                } else {
+                    HostPairing::Blocked
+                });
+            };
+            if let Some(current) = &mut window {
+                if !current.renew(adapter, Instant::now()).await? {
+                    return Err(io::Error::other(
+                        "Bluetooth pairing policy changed outside the game",
+                    ));
+                }
+            } else if external_timeout == Some(0) && !adapter.enabled().await? {
+                return Err(io::Error::other(
+                    "Bluetooth pairing was disabled outside the game",
+                ));
+            } else if let Some((new, handler)) = open(adapter, register(prompts.clone())).await? {
+                window = Some(new);
+                agent = Some(handler);
+            } else {
+                // Pairing was already allowed. Keep monitoring in case the
+                // desktop's own finite window expires while the lobby is open.
+                external_timeout = Some(adapter.timeout().await?);
+                return Ok(HostPairing::Allowed);
+            }
+            Ok::<_, io::Error>(HostPairing::Temporary)
+        }
+        .await;
+        let status = match result {
+            Ok(status) => {
+                if failures > 0 && active.is_some() {
+                    tracing::info!(failures, "Bluetooth pairing recovered");
+                }
+                failures = 0;
+                status
+            }
             Err(error) => {
-                if last != Some(HostPairing::Failed) {
-                    tracing::warn!(%error, "Cannot read BlueZ pairing policy");
+                if active.is_some_and(|p| !p.is_closed()) && !commands.is_closed() {
+                    failures += 1;
+                    tracing::warn!(%error, failures, "Cannot maintain Bluetooth pairing");
+                    if failures >= 3 {
+                        let reason = format!(
+                            "Could not maintain Bluetooth pairing after {failures} attempts. {error}"
+                        );
+                        tracing::error!(%reason, "Bluetooth host pairing failed");
+                        let _ = events.send(Event::Failed(reason)).await;
+                        break;
+                    }
+                } else if last != Some(HostPairing::Failed) {
+                    tracing::warn!(%error, "Cannot read or restore Bluetooth pairing policy");
                 }
                 HostPairing::Failed
             }
@@ -146,45 +230,28 @@ async fn monitor(adapter: bluer::Adapter, events: Sender<Event>, commands: Recei
             }
             last = Some(status);
         }
-        let command = futures::select! {
+        futures::select! {
             command = commands.recv().fuse() => match command {
-                Ok(value) if !commands.is_closed() => value,
+                Ok(value) if !commands.is_closed() => {
+                    if let Some(old) = requested.take() { old.close(); }
+                    requested = value;
+                    failures = 0;
+                    release = true;
+                }
                 _ => break,
             },
-            () = nfm_runtime::sleep(Duration::from_secs(1)).fuse() => {
-                let Some(active) = window.as_mut() else { continue };
-                if status == HostPairing::Temporary && agent.as_ref().is_some_and(|a| !a.closed()) {
-                    match active.renew(&adapter, Instant::now()).await {
-                        Ok(true) => continue,
-                        Ok(false) => {}
-                        Err(error) => tracing::warn!(%error, "Could not renew Bluetooth pairing"),
-                    }
-                }
-                None
-            }
-        };
-        // A fast return from a race can replace a closed prompt channel
-        // before the next policy tick. Release the old window first.
-        let result = async {
-            close(&adapter, &mut window).await?;
-            drop(agent.take());
-            if let Some(prompts) = command
-                && !prompts.is_closed()
-                && let Some((new, handler)) = open(&adapter, host_agent(&adapter, prompts)).await?
-            {
-                window = Some(new);
-                agent = Some(handler);
-            }
-            Ok::<_, bluer::Error>(())
-        }
-        .await;
-        failed = result.is_err();
-        if let Err(error) = result {
-            tracing::warn!(%error, "Cannot change Bluetooth pairing availability");
+            () = nfm_runtime::sleep(interval).fuse() => {}
         }
     }
+    if let Some(old) = requested {
+        old.close();
+    }
+    restore_on_exit(adapter, window).await;
+}
+
+async fn restore_on_exit(adapter: &impl Policy, mut window: Option<Window>) {
     if window.is_some() {
-        match close(&adapter, &mut window).await {
+        match close(adapter, &mut window).await {
             Ok(()) => tracing::info!("Released temporary Bluetooth pairing window"),
             Err(error) => {
                 tracing::warn!(%error, "Could not close temporary Bluetooth pairing window");
@@ -270,6 +337,63 @@ mod tests {
             assert!(!window.renew(&adapter, window.renew_at).await.unwrap());
             assert!(!adapter.enabled.get());
         });
+    }
+
+    #[test]
+    fn missed_renewal_reopens_after_expiry_and_restores_previous_timeout() {
+        futures::executor::block_on(async {
+            let adapter = Fake::default();
+            adapter.timeout.set(45);
+            let mut window = open_fake(&adapter).await.unwrap().unwrap();
+            adapter.enabled.set(false);
+            let later = window.renew_at + Duration::from_secs(600);
+            adapter.reject.set(true);
+            assert!(window.renew(&adapter, later).await.is_err());
+            adapter.reject.set(false);
+            assert!(window.renew(&adapter, later).await.unwrap());
+            assert!(adapter.enabled.get());
+            assert_eq!(window.renew_at, later + RENEW_AFTER);
+            close(&adapter, &mut Some(window)).await.unwrap();
+            assert_eq!(adapter.timeout.get(), 45);
+            assert!(!adapter.enabled.get());
+        });
+    }
+
+    #[test]
+    fn pairing_supervisor_retries_then_recovers_or_closes_host() {
+        for recover in [true, false] {
+            nfm_runtime::block_on(async {
+                let adapter = Fake::default();
+                adapter.reject.set(true);
+                let (tx, rx) = async_channel::bounded(8);
+                let (commands, input) = async_channel::bounded(1);
+                let (prompts, requests) = async_channel::bounded(1);
+                let attempts = Cell::new(0);
+                let register = |_| {
+                    attempts.set(attempts.get() + 1);
+                    adapter.reject.set(!recover || attempts.get() < 3);
+                    async { Ok(()) }
+                };
+                let observe = async {
+                    assert!(matches!(rx.recv().await, Ok(Event::HostPairing(HostPairing::Blocked))));
+                    commands.send(Some(prompts)).await.unwrap();
+                    assert!(matches!(rx.recv().await, Ok(Event::HostPairing(HostPairing::Failed))));
+                    let outcome = rx.recv().await.unwrap();
+                    if recover {
+                        assert!(matches!(outcome, Event::HostPairing(HostPairing::Temporary)));
+                        adapter.reject.set(false);
+                    } else {
+                        assert!(matches!(outcome, Event::Failed(reason) if reason.contains("3 attempts")));
+                    }
+                    drop(commands);
+                };
+                futures::join!(supervise(&adapter, tx, input, register, Duration::from_millis(1)), observe);
+                assert!(requests.is_closed());
+                assert_eq!(attempts.get(), 3);
+                assert!(!adapter.enabled.get());
+                assert_eq!(adapter.timeout.get(), 0);
+            }).unwrap();
+        }
     }
 
     #[test]

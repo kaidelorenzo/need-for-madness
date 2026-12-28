@@ -446,6 +446,58 @@ fn backing_out_of_native_setup_disconnects_the_carrier_before_late_completion() 
     );
 }
 
+#[test]
+fn bluetooth_host_closes_only_on_terminal_radio_failure() {
+    use nfm_nearby::radio::{Event, Node};
+    let (commands, _input) = async_channel::bounded(32);
+    let (events, output) = async_channel::bounded(32);
+    let hub = nfm_net::nearby::Hub::bluetooth(
+        Node {
+            id: 10,
+            commands,
+            events: output,
+        },
+        nfm_net::protocol::VERSION,
+    )
+    .unwrap();
+    let mut app = home_app();
+    app.world_mut()
+        .resource_mut::<nearby::Nearby>()
+        .inject_radio(nearby::NativeKind::Bluetooth, hub);
+    *app.world_mut().resource_mut::<Page>() = Page::NearbyHost;
+    app.update();
+    activate(&mut app, navigation::Intent::Menu(Action::HostBluetooth));
+    pump_apps(&mut [&mut app], |apps| {
+        *apps[0].world().resource::<Page>() == Page::Lobby
+    });
+    events
+        .try_send(Event::ConnectionFailed {
+            peer: 42,
+            reason: "guest left".into(),
+        })
+        .unwrap();
+    pump_apps(&mut [&mut app], |_| events.is_empty());
+    app.update();
+    assert!(
+        app.world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .is_some()
+    );
+    events
+        .try_send(Event::Failed("Pairing renewal failed".into()))
+        .unwrap();
+    pump_apps(&mut [&mut app], |apps| {
+        *apps[0].world().resource::<Page>() == Page::Nearby
+    });
+    app.update();
+    let menu = app.world().resource::<network::NetworkMenu>();
+    assert!(menu.lobby.is_none());
+    let message = "Bluetooth lobby closed. Pairing renewal failed";
+    assert_eq!(menu.error.as_deref(), Some(message));
+    assert_eq!(lobby_hint(&mut app), message);
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn bluetooth_lobby_automatically_requests_pairing_and_preserves_guest_consent() {

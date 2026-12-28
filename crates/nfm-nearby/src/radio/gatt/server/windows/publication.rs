@@ -28,11 +28,11 @@ impl Mode {
 #[derive(Default)]
 pub(super) struct Watch {
     last: Option<Status>,
-    retried: bool,
+    recovery: super::super::AdvertisingWatch,
 }
 
 impl Watch {
-    fn observe(&mut self, status: Status, idle: bool) -> bool {
+    fn observe(&mut self, status: Status, idle: bool) -> io::Result<bool> {
         let previous = self.last.replace(status);
         if previous != Some(status) {
             if status == Status::StartedWithoutAllAdvertisementData {
@@ -48,13 +48,7 @@ impl Watch {
                 );
             }
         }
-        // Give transient status changes a tick to settle. Never stall an
-        // existing stream or repeat a failed restart every second.
-        if idle && !self.retried && !active(status) && previous.is_some_and(|s| !active(s)) {
-            self.retried = true;
-            return true;
-        }
-        false
+        self.recovery.restart(active(status), idle)
     }
 
     pub(super) async fn check(
@@ -73,24 +67,12 @@ impl Watch {
             }
             Err(error) => return Err(io::Error::other(error)),
         };
-        if self.observe(status, idle) {
+        if self.observe(status, idle)? {
             tracing::info!("Restarting stopped Windows Bluetooth advertisement");
             update(provider, current, Some(true)).await?;
         }
         Ok(())
     }
-}
-
-#[test]
-fn only_restart_a_persistently_stopped_idle_lobby_once() {
-    let mut watch = Watch::default();
-    assert!(!watch.observe(Status::Aborted, true));
-    assert!(!watch.observe(Status::Started, true));
-    assert!(!watch.observe(Status::StartedWithoutAllAdvertisementData, true));
-    assert!(!watch.observe(Status::Stopped, true));
-    assert!(!watch.observe(Status::Stopped, false));
-    assert!(watch.observe(Status::Stopped, true));
-    assert!(!watch.observe(Status::Stopped, true));
 }
 
 pub(super) async fn update(

@@ -126,8 +126,13 @@ peripheral support and reports the Bluetooth error from the advertising
 status event. A transient Aborted event with error code zero can precede
 Started, so Windows keeps waiting within the three-second startup timeout.
 While hosting a listed room, Windows checks the advertising status once a
-second and logs partial advertisements and stops. After two consecutive
-inactive checks it tries one restart per listing when there are no game peers.
+second and logs partial advertisements and stops. On Linux, BlueZ reports the
+adapter's total active advertisements. A zero count detects a missing beacon,
+but another application's advertisement can mask a loss. On both platforms,
+two consecutive inactive checks while idle trigger a restart. A successful
+check resets the retry budget. If the restart fails or the next two checks
+still show no advertising, the host closes the lobby, logs the failure and
+shows the reason in Nearby. Refresh or host again to restart Bluetooth.
 If the unlisted beacon fails, it tries publishing only the GATT service for
 connections the browser initiates, without waiting for a beacon event. Scanning remains
 available even if publication fails. Joining requires a working return path.
@@ -165,8 +170,11 @@ game leaves the system settings and pairing handler alone.
 Starting a race, leaving the lobby or losing host status closes the temporary
 window and restores the previous settings. Returning to the host lobby opens
 a fresh window. The game renews the 120-second BlueZ timeout every 90 seconds
-while hosting. If you disable pairing or change the timeout in system settings,
-the game stops renewing it. Normal shutdown waits up to two seconds for
+while hosting. If a late renewal misses expiry, the game reopens its window.
+An early disable or timeout change stops renewal. After three consecutive
+failed checks or attempts to enable pairing, the game closes the lobby and
+reports the error. A guest's failed join alone does not close the lobby.
+Normal shutdown waits up to two seconds for
 cleanup. After a crash, BlueZ still expires the window, but the timeout setting
 may remain at 120 seconds.
 

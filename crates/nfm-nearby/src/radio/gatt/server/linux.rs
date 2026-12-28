@@ -55,7 +55,8 @@ impl Format {
 pub(in crate::radio::gatt) struct Server {
     adapter: Adapter,
     _application: ApplicationHandle,
-    advertisement: Option<(adv::AdvertisementHandle, bool)>,
+    advertisement: Option<(adv::AdvertisementHandle, Beacon, String)>,
+    watch: super::AdvertisingWatch,
     format: Format,
     requests: async_channel::Receiver<Request>,
 }
@@ -148,18 +149,54 @@ impl Server {
             adapter,
             _application: application,
             advertisement: None,
+            watch: super::AdvertisingWatch::default(),
             format: Format::Full,
             requests,
         })
     }
     pub async fn advertise(&mut self, announcement: Option<(Beacon, String)>) -> io::Result<()> {
+        self.watch = super::AdvertisingWatch::default();
+        self.publish(announcement, false).await
+    }
+    pub async fn check_advertising(&mut self, idle: bool) -> io::Result<()> {
+        let Some((_, beacon, title)) = &self.advertisement else {
+            return Ok(());
+        };
+        if !idle || !beacon.listed {
+            return Ok(());
+        }
+        // BlueZ reports an adapter-wide count. Zero proves the beacon was
+        // lost. A positive count alone cannot identify our advertisement.
+        let active = crate::radio::wire::bounded_for(Duration::from_millis(500), async {
+            self.adapter
+                .active_advertising_instances()
+                .await
+                .map_err(io::Error::other)
+        })
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "Cannot verify BlueZ advertising");
+            0
+        });
+        if self.watch.restart(active > 0, idle)? {
+            tracing::warn!("Restarting idle Bluetooth lobby advertisement on BlueZ");
+            self.publish(Some((beacon.clone(), title.clone())), true)
+                .await?;
+        }
+        Ok(())
+    }
+    async fn publish(
+        &mut self,
+        announcement: Option<(Beacon, String)>,
+        force: bool,
+    ) -> io::Result<()> {
         let Some((beacon, title)) = announcement else {
             self.advertisement = None;
             return Ok(());
         };
         // The GATT presence value changes independently of the static UUID.
-        let previous = self.advertisement.as_ref().map(|(_, listed)| *listed);
-        if self.format == Format::ServiceOnly && previous == Some(beacon.listed) {
+        let previous = self.advertisement.as_ref().map(|(_, b, _)| b.listed);
+        if !force && self.format == Format::ServiceOnly && previous == Some(beacon.listed) {
             return Ok(());
         }
         let replacing = self.advertisement.take().is_some();
@@ -180,7 +217,7 @@ impl Server {
             }
             match registration {
                 Ok(handle) => {
-                    self.advertisement = Some((handle, beacon.listed));
+                    self.advertisement = Some((handle, beacon, title));
                     self.format = format;
                     return Ok(());
                 }

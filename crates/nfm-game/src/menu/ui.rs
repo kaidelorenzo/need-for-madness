@@ -741,7 +741,8 @@ fn nearby_text(
     network: &super::network::NetworkMenu,
 ) -> Option<String> {
     #[cfg(target_os = "linux")]
-    if matches!(page, Page::Lobby | Page::Nearby)
+    if network.error.is_none()
+        && matches!(page, Page::Lobby | Page::Nearby)
         && matches!(label, Label::Hint)
         && let Some(notice) = nearby.direct.notice()
     {

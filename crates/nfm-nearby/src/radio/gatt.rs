@@ -32,7 +32,7 @@ use futures::{
     stream::{FuturesUnordered, LocalBoxStream},
 };
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     io,
     time::{Duration, Instant},
 };
@@ -243,9 +243,9 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
     let mut probes = discovery::Probes::default();
     let mut sessions = session::Sessions::new(driver.id, protocol);
     let mut links = Links::default();
-    let mut pending = BTreeSet::new();
-    let mut connecting =
-        FuturesUnordered::<LocalBoxFuture<'static, (u64, u32, io::Result<Connected>)>>::new();
+    let mut connecting = FuturesUnordered::<
+        LocalBoxFuture<'static, Option<(u64, u32, io::Result<Connected>)>>,
+    >::new();
     let mut handshakes = FuturesUnordered::<
         LocalBoxFuture<'static, (u64, u32, u32, io::Result<wire::Opened<Wire>>)>,
     >::new();
@@ -309,7 +309,7 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 seen = sighting => seen.map_or(Next::Stop, Next::Found),
                 presence = probes.next().fuse() => Next::Presence(presence),
                 request = server.next().fuse() => request.map_or(Next::Stop, Next::Request),
-                c = connected => Next::Connected(c.0, c.1,c.2),
+                c = connected => match c { Some((id, own, result)) => Next::Connected(id, own, result), None => continue },
                 h = handshake => Next::Handshake(h.0,h.1,h.2,h.3),
                 e = links.next().fuse() => Next::Event(e),
                 l = lost => Next::Lost(l.0,l.1,l.2,l.3),
@@ -388,8 +388,11 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
             }
             #[cfg(target_os = "linux")]
             Next::Command(Command::AllowPairing(allow)) => {
-                if let Some(window) = &pairing_window {
-                    let _ = window.force_send(allow);
+                if let Some(window) = &pairing_window
+                    && let Err(error) = window.force_send(allow)
+                    && error.into_inner().is_some_and(|tx| !tx.is_closed())
+                {
+                    return Err(io::Error::other("Bluetooth pairing monitor stopped"));
                 }
             }
             #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -420,7 +423,6 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                     watch.abort();
                 }
                 losses.clear();
-                pending.clear();
                 deadlines.clear();
                 connecting.clear();
                 handshakes.clear();
@@ -446,6 +448,15 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                     tracing::info!(reset, "Received encrypted Bluetooth OPEN");
                     if reset {
                         links.remove(driver, id);
+                        if let Some(watch) = watches.remove(&id) {
+                            watch.abort();
+                        }
+                        deadlines.remove(&id);
+                        #[cfg(any(target_os = "linux", target_os = "windows"))]
+                        remotes.remove(&id);
+                    }
+                    if links.contains(id) {
+                        continue;
                     }
                     deadlines
                         .entry(id)
@@ -453,10 +464,10 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 }
             }
             Next::Connected(id, stamp, result) => {
-                if sessions.peers.get(&id).is_none_or(|p| p.own != stamp) {
+                let Some(attempt) = sessions.peers.get_mut(&id).filter(|p| p.own == stamp) else {
                     continue;
-                }
-                pending.remove(&id);
+                };
+                attempt.pending = None;
                 if let Ok(Connected {
                     bond,
                     device,
@@ -600,18 +611,20 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 }
             }
             Next::Expire => {
-                #[cfg(target_os = "windows")]
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
                 server.check_advertising(sessions.peers.is_empty()).await?;
                 timer = Box::pin(nfm_runtime::sleep(Duration::from_secs(1)));
                 let expired: Vec<_> = deadlines
                     .iter()
-                    .filter(|(id, t)| **t <= Instant::now() && !pending.contains(*id))
+                    .filter(|(id, t)| {
+                        **t <= Instant::now()
+                            && sessions.peers.get(*id).is_none_or(|p| p.pending.is_none())
+                    })
                     .map(|(id, _)| *id)
                     .collect();
                 for id in expired {
                     sessions.remove(id);
                     deadlines.remove(&id);
-                    pending.remove(&id);
                     failed(driver, id, "two-way setup", &io::ErrorKind::TimedOut.into());
                 }
                 let lost: Vec<_> = remotes
@@ -631,7 +644,7 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
         for (&id, peer) in &mut sessions.peers {
             if !links.contains(id)
                 && peer.output_available()
-                && !pending.contains(&id)
+                && peer.pending.is_none()
                 && (remotes.contains_key(&id)
                     || (cfg!(any(
                         target_os = "linux",
@@ -657,49 +670,53 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                     .map(|(_, prompts)| prompts);
                 #[cfg(any(target_os = "linux", target_os = "windows"))]
                 let baseline = client.as_ref().and(host_pairings.clone());
-                pending.insert(id);
+                let (cancel, canceled) = futures::channel::oneshot::channel();
+                peer.pending = Some(cancel);
+                let setup = async move {
+                    let stage = std::cell::Cell::new("resolving the Bluetooth peer");
+                    (
+                        id,
+                        own,
+                        wire::bounded_for(
+                            deadline.saturating_duration_since(Instant::now()),
+                            async {
+                                let device =
+                                    discovery::resolve(&adapter, device, client.as_deref()).await?;
+                                // A validated encrypted OPEN identifies the guest even
+                                // if our return connection later fails or times out.
+                                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                                let guest = match baseline {
+                                    Some(previous) => pairing::guest_bond(&previous, &device).await,
+                                    None => None,
+                                };
+                                #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+                                let guest = None;
+                                let mut connected = connect(
+                                    adapter,
+                                    device,
+                                    (id, own),
+                                    hello,
+                                    remote_epoch,
+                                    prompts,
+                                    &stage,
+                                )
+                                .await?;
+                                connected.bond = connected.bond.or(guest);
+                                Ok(connected)
+                            },
+                        )
+                        .await
+                        .map_err(|error| {
+                            io::Error::new(error.kind(), format!("{}: {error}", stage.get()))
+                        }),
+                    )
+                };
                 connecting.push(
                     async move {
-                        let stage = std::cell::Cell::new("resolving the Bluetooth peer");
-                        (
-                            id,
-                            own,
-                            wire::bounded_for(
-                                deadline.saturating_duration_since(Instant::now()),
-                                async {
-                                    let device =
-                                        discovery::resolve(&adapter, device, client.as_deref())
-                                            .await?;
-                                    // A validated encrypted OPEN identifies the guest even
-                                    // if our return connection later fails or times out.
-                                    #[cfg(any(target_os = "linux", target_os = "windows"))]
-                                    let guest = match baseline {
-                                        Some(previous) => {
-                                            pairing::guest_bond(&previous, &device).await
-                                        }
-                                        None => None,
-                                    };
-                                    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-                                    let guest = None;
-                                    let mut connected = connect(
-                                        adapter,
-                                        device,
-                                        (id, own),
-                                        hello,
-                                        remote_epoch,
-                                        prompts,
-                                        &stage,
-                                    )
-                                    .await?;
-                                    connected.bond = connected.bond.or(guest);
-                                    Ok(connected)
-                                },
-                            )
-                            .await
-                            .map_err(|error| {
-                                io::Error::new(error.kind(), format!("{}: {error}", stage.get()))
-                            }),
-                        )
+                        futures::select_biased! {
+                            _ = canceled.fuse() => None,
+                            result = setup.fuse() => Some(result),
+                        }
                     }
                     .boxed_local(),
                 );

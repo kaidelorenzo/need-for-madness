@@ -163,7 +163,7 @@ impl Nearby {
                         "Pairing is open. Approve only expected guests and compare codes if shown."
                     }
                     HostPairing::Failed => {
-                        "Couldn't enable pairing. Check Bluetooth permissions and reopen the lobby."
+                        "Bluetooth pairing interrupted. Retrying..."
                     }
                     HostPairing::Allowed => return None,
                 }
@@ -416,7 +416,12 @@ pub(super) fn install(app: &mut App) {
             .in_set(bevy::app::OnAppExitSystems),
     );
     app.add_systems(Update, pairing::update.after(super::actions::apply));
-    app.add_systems(Update, poll_ip.before(super::network::poll));
+    app.add_systems(
+        Update,
+        (close_failed_host, poll_ip)
+            .chain()
+            .before(super::network::poll),
+    );
     app.init_resource::<Nearby>().add_systems(
         Update,
         update
@@ -424,6 +429,52 @@ pub(super) fn install(app: &mut App) {
             .after(super::network::poll_session)
             .after(super::actions::apply),
     );
+}
+
+// Handle terminal driver failures before lobby.poll can discard the transport
+// and its diagnostic. Individual guest failures never set the hub error.
+fn close_failed_host(
+    mut nearby: ResMut<Nearby>,
+    network: Option<ResMut<NetworkMenu>>,
+    page: Option<ResMut<Page>>,
+    last: Option<ResMut<super::rejoin::LastLobby>>,
+) {
+    let (Some(mut network), Some(mut page)) = (network, page) else {
+        return;
+    };
+    if *page != Page::Lobby
+        || network.launch.is_some()
+        || nearby.active_radio != Some(NativeKind::Bluetooth)
+    {
+        return;
+    }
+    let Some(reason) = network
+        .lobby
+        .as_ref()
+        .filter(|l| l.is_host())
+        .and_then(|l| nearby.lobby_radio(l))
+        .and_then(|hub| hub.error())
+    else {
+        return;
+    };
+    error!(%reason, "Closing lobby because the Bluetooth host failed");
+    #[cfg(target_os = "linux")]
+    nearby.host_pairing.cancel();
+    nearby.active_radio = None;
+    nearby.selected = None;
+    // Release the failed driver. Refresh or hosting again starts a new one.
+    if let Some(radio) = nearby.radios.get_mut(&NativeKind::Bluetooth) {
+        radio.hub = None;
+        radio.advertisement = None;
+        radio.started = true;
+    }
+    if let Some(mut last) = last {
+        last.clear();
+    }
+    network.clear_lobby();
+    network.choice = super::network::Choice::Nearby;
+    network.error = Some(format!("Bluetooth lobby closed. {reason}"));
+    *page = Page::Nearby;
 }
 
 /// A physical lease follows the lobby into the race and back, independently of

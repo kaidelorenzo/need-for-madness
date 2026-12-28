@@ -29,7 +29,10 @@ impl Pairing {
         };
         if self.requests.is_none() {
             let prompts = self.listen();
-            hub.command(Command::AllowPairing(Some(prompts)))?;
+            if let Err(error) = hub.command(Command::AllowPairing(Some(prompts))) {
+                self.cancel();
+                return Err(error);
+            }
         }
         Ok(())
     }
