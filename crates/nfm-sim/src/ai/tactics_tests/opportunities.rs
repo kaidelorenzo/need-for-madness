@@ -45,6 +45,7 @@ fn a_racing_attack_prefers_a_clear_contact_over_a_nearer_blocked_target() {
     for hz in [21, 120] {
         for rule in [
             TargetRule::Opportunity,
+            TargetRule::Finish,
             TargetRule::Nearest,
             TargetRule::RaceThreat,
         ] {
@@ -59,7 +60,7 @@ fn a_racing_attack_prefers_a_clear_contact_over_a_nearer_blocked_target() {
             assert_eq!(
                 goal(&sim),
                 Some(match rule {
-                    TargetRule::Opportunity => GoalKind::Combat(PlayerId(1)),
+                    TargetRule::Opportunity | TargetRule::Finish => GoalKind::Combat(PlayerId(1)),
                     TargetRule::Nearest => GoalKind::Combat(PlayerId(0)),
                     TargetRule::RaceThreat => GoalKind::Race,
                     _ => unreachable!(),
@@ -312,5 +313,56 @@ fn a_reachable_oncoming_attack_makes_physical_contact_and_replays() {
             "{hz} Hz: execute the attack, not just its goal label"
         );
         assert!(replay.state.rollbacks > 0);
+    }
+}
+
+#[test]
+fn wasters_finish_a_wounded_rival_before_chasing_a_closer_healthy_car() {
+    for hz in [21, 120] {
+        for profile in [
+            Profile::advanced_aggressor(),
+            Profile::advanced_hunter(),
+            Profile::advanced_ambusher(),
+        ] {
+            let def = definition(profile, 2, hz);
+            let mut sim = Simulation::from_definition(&def);
+            let mut state = sim.snapshot();
+            place(&mut state, 0, -900., 1500., 0.);
+            place(&mut state, 1, 850., 3200., 0.);
+            state.cars[1].physics.hitmag = def.cars()[1].spec().maxmag * 95 / 100;
+            place(&mut state, 2, 0., 0., 150.);
+            sim.restore(&state);
+            sim.step([Input::NEUTRAL; 2]);
+            assert_eq!(goal(&sim), Some(GoalKind::Combat(PlayerId(1))));
+            for _ in 0..hz * 4 {
+                sim.step([Input::NEUTRAL; 2]);
+            }
+            let end = sim.snapshot();
+            assert!(
+                end.cars[1].progress.eliminated_at.is_some(),
+                "{hz} Hz damage={} max={}",
+                end.cars[1].physics.hitmag,
+                def.cars()[1].spec().maxmag
+            );
+            assert_eq!(end.cars[1].progress.wasted_by, Some(PlayerId(2)));
+            assert!(end.cars[2].progress.eliminated_at.is_none());
+        }
+    }
+}
+
+#[test]
+fn hunters_can_turn_back_for_a_trailing_rival_while_aggressors_race_ahead() {
+    for (profile, expected) in [
+        (Profile::advanced_aggressor(), GoalKind::Race),
+        (Profile::advanced_hunter(), GoalKind::Combat(PlayerId(0))),
+    ] {
+        let def = definition(profile, 1, 120);
+        let mut sim = Simulation::from_definition(&def);
+        let mut state = sim.snapshot();
+        place(&mut state, 0, 0., 1000., 0.);
+        place(&mut state, 1, 0., 6000., 0.);
+        sim.restore(&state);
+        sim.step([Input::NEUTRAL]);
+        assert_eq!(goal(&sim), Some(expected));
     }
 }

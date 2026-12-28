@@ -1160,3 +1160,59 @@ fn racing_attacks_prefer_the_leader_over_a_closer_trailing_threat() {
     sim.step([Input::NEUTRAL; 2]);
     assert_eq!(goal(&sim), Some(GoalKind::Combat(PlayerId(1))));
 }
+
+#[test]
+fn overlapping_traps_follow_the_leaders_lane_and_ignore_trailing_rivals() {
+    use super::{Context, TrackIndex, ambush::AmbushMemory};
+    let def = definition(Profile::advanced_ambusher(), 2, 21);
+    let mut track = def.track().clone();
+    track.ambush_traps = [-3000, 3000]
+        .map(|x| AmbushTrap {
+            position: [x, 0, -1000],
+            setup_after: 0,
+            launch_after: 1,
+            launch_near: [x, -4000],
+            launch_radius: 500,
+        })
+        .to_vec();
+    let index = TrackIndex::new(&track);
+    let mut sim = Simulation::from_definition(&def);
+    sim.step([Input::NEUTRAL; 2]);
+    let mut snapshot = sim.snapshot();
+    let mut cars = sim.ai_observations().to_vec();
+    cars[2].position = [-2500., 44., 0.];
+    cars[2].contact.wheel_support = true;
+    cars[2].power = 98.;
+    cars[0].position = [-3000., 44., -4000.];
+    cars[1].position = [3000., 44., -4000.];
+    let mut memory = AmbushMemory::default();
+    let mut config = Ambush::default();
+    config.attack.target = TargetRule::Leader;
+    for (leader, x, progress, expected) in [
+        (1, 3000., 0, Some(3000)),
+        (1, -2700., 0, Some(-3000)),
+        (1, 3000., 0, Some(3000)),
+        (0, 3000., 0, Some(-3000)),
+        (1, 3000., 2, None),
+    ] {
+        cars[1].position[0] = x;
+        cars[1].progress = progress;
+        snapshot.race.standings = vec![PlayerId(leader), PlayerId(1 - leader), PlayerId(2)];
+        let ctx = Context {
+            planning_lead: 0,
+            prediction: None,
+            me: &cars[2],
+            cars: &cars,
+            track: &track,
+            index: &index,
+            progress: &snapshot.cars[2].progress,
+            race: &snapshot.race,
+            hz: 21,
+        };
+        let plan = memory.goal(&ctx, &config);
+        assert_eq!(
+            plan.map(|p| (p.kind, p.target[0])),
+            expected.map(|site| (GoalKind::Ambush(PlayerId(leader)), site))
+        );
+    }
+}

@@ -49,9 +49,9 @@ assignments excluded from automatic selection. Direct configuration launches
 retain their existing explicit/default profile behavior.
 
 Built-in cars use the same files in `assets/models/`, such as `formula7.rad`
-and `formula7.toml`. Formula 7 and La Vita Crab exclude automatic combat roles;
-Masheen strongly favors ambushing over chasing. These are initial authored
-preferences, not handling multipliers. Model/handling parsing is unchanged.
+and `formula7.toml`. Formula 7 and La Vita Crab exclude automatic combat roles.
+El King only hunts. Masheen hunts or ambushes. These preferences affect role
+assignment only. Model and handling parsing stays unchanged.
 
 The host resolves and shares complete profiles before simulation. Sidecars are
 not read during ticks. Custom sidecars are also validated, hashed, transferred

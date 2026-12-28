@@ -1,8 +1,8 @@
 //! Presets compose ordinary goals. No controller knows car IDs or stage numbers.
 use super::{
     Ambush, Combat, CombatTactic, Controller, Driving, DrivingPolicy, Goal, Lookahead, Maneuver,
-    ManeuverSelection, Obstacles, Power, Profile, Racing, Recovery, Repair, RouteGap, Stability,
-    Stunts, TargetGroup, TargetRule, Traffic,
+    ManeuverSelection, Obstacles, Power, Profile, Racing, Recovery, Repair, Stability, Stunts,
+    TargetGroup, TargetRule, Traffic,
 };
 impl Profile {
     /// Full racing stack used by the offline challenge's fast racer. This
@@ -78,25 +78,24 @@ impl Profile {
         }
     }
 
-    /// Race competitively and attack threats on the current racing line.
-    /// The last rival ahead may justify a pursuit to win by wasting.
+    /// Break off the racing line for a reachable target in front.
     #[must_use]
     pub fn advanced_aggressor() -> Self {
         let mut profile = Self::advanced_racer();
         profile.goals.insert(
-            2,
+            1,
             Goal::Combat(Combat {
                 tactic: CombatTactic::Intercept,
                 max_distance: 9000,
                 pursuit_ms: 4000,
-                cooldown_ms: 700,
+                cooldown_ms: 300,
                 lead_ms: 1000,
-                min_power: 85,
+                min_power: 55,
                 max_damage: 55,
-                attack_angle: 140,
-                target: TargetRule::RaceThreat,
+                attack_angle: 90,
+                target: TargetRule::Finish,
                 target_group: TargetGroup::Any,
-                max_intercept_ms: Some(5000),
+                max_intercept_ms: Some(4000),
                 no_progress_ms: 1500,
                 ..Combat::default()
             }),
@@ -129,8 +128,7 @@ impl Profile {
         profile
     }
 
-    /// Opportunistic hunting while not comfortably ahead; repairs and power
-    /// management retain the same ordinary driving/controller stack.
+    /// Hunt in any direction, even when leading the race.
     #[must_use]
     pub fn advanced_hunter() -> Self {
         let mut profile = Self::advanced_aggressor();
@@ -138,45 +136,30 @@ impl Profile {
             match goal {
                 Goal::Repair(repair) => repair.strategy = super::ResourceStrategy::Survival,
                 Goal::Power(power) => power.strategy = super::ResourceStrategy::Survival,
+                Goal::Combat(combat) => {
+                    combat.max_damage = 85;
+                    combat.max_distance = 14000;
+                    combat.pursuit_ms = 6000;
+                    combat.lead_ms = 1500;
+                    combat.attack_angle = 180;
+                    combat.min_power = 45;
+                    combat.max_intercept_ms = Some(6000);
+                    combat.no_progress_ms = 2500;
+                }
                 _ => {}
-            }
-        }
-        for goal in &mut profile.goals {
-            if let Goal::Combat(combat) = goal {
-                combat.target = TargetRule::Opportunity;
-                combat.target_group = TargetGroup::PreferHumans;
-                combat.max_damage = 85;
-                combat.max_distance = 14000;
-                combat.pursuit_ms = 6000;
-                combat.lead_ms = 1500;
-                combat.attack_angle = 180;
-                combat.min_power = 60;
-                combat.start_gap = Some(RouteGap {
-                    min: Some(-1500),
-                    max: None,
-                });
-                combat.max_intercept_ms = Some(6000);
             }
         }
         profile
     }
-    /// Set up an ambush while ahead; otherwise attack threats along the race route.
+    /// Set up an ambush while ahead; otherwise hunt normally.
     #[must_use]
     pub fn advanced_ambusher() -> Self {
         let mut profile = Self::advanced_hunter();
-        for goal in &mut profile.goals {
-            if let Goal::Combat(combat) = goal {
-                // Backward attacks belong to the prepared ambush. Falling
-                // back to unrestricted pursuit turns through nearby traffic
-                // before a useful ambush site has even been reached.
-                combat.target = TargetRule::RaceThreat;
-            }
-        }
         let mut ambush = Ambush::default();
         // Checkpoint traps can intercept rivals from the infield. Standings
         // rank the threat without requiring it to be ahead on our own leg.
         ambush.attack.target = TargetRule::Leader;
-        profile.goals.insert(2, Goal::Ambush(ambush));
+        profile.goals.insert(1, Goal::Ambush(ambush));
         profile
     }
 }

@@ -34,6 +34,33 @@ are optional reports, not acceptance gates. Their commands are documented in
 [tactical opportunity qualification](ai-tactical-opportunities.md). Controlled
 traffic, checkpoint, resource and physical contact tests remain active.
 
+## Wasting and ambush checks
+
+Driver 75 uses the same ordinary collision physics as driver 74. The
+`wasters_finish_a_wounded_rival_before_chasing_a_closer_healthy_car` test
+checks all three combat presets at 21 and 120 Hz. The attacker must select the
+off-line rival at 95% damage, receive credit for wasting it and survive.
+`overlapping_traps_follow_the_leaders_lane_and_ignore_trailing_rivals` moves
+the leader between lanes, swaps the standings and advances the leader past
+both windows while the trailing car still has a viable site.
+
+For a short campaign comparison, run the first 20 seconds of NFM2 stages
+17, 18, 21, 22 and 26 (combined numbering), seeds 0 through 2, with the
+human holding throttle in 2000 Tornados. Sum post-step ticks where a bot is
+still alive and its goal is combat or ambush. At 21 Hz the 15 openings gave
+the following totals.
+
+| Driver | El King | M A S H E E N | Other bots | All eliminations |
+| --- | ---: | ---: | ---: | ---: |
+| 74 | 1,279 | 144 | 1,584 | 12 |
+| 75 | 2,014 | 1,967 | 3,539 | 13 |
+
+At 120 Hz driver 75 recorded 22 eliminations in the same openings. The
+simulation credited five to El King and four to M A S H E E N using
+`wasted_by`. Collision credit includes incidental hits. These short runs
+measure combat activity and outcomes separately and do not establish a
+full-race kill rate.
+
 ## First-lap comparison
 
 Run `cargo test --locked -p nfm-content --test route_pace -- --ignored --nocapture`

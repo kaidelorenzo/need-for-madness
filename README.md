@@ -330,7 +330,7 @@ cars with their original colors. The no-config menu defaults to 120 Hz until
 changed on track selection. Config-file launches use their explicit `race.tick_hz`.
 Menu races use a random mix of advanced racers and aggressive wasters when
 `race.ai` is omitted.
-With two or more bots, both roles are present. Explicit profiles still override
+Track roles and car preferences determine the mix. Explicit profiles override
 that choice. Both roles share repair seeking, full-throttle
 driving, bend anticipation, traffic planning,
 ordinary steering with slip countersteering, wide-corner route recovery, bank-aware
@@ -359,8 +359,9 @@ and player-focused blocker. AI uses ordinary inputs; the physics port is unchang
 `preset = "hunter"` and `preset = "ambusher"` add opportunity-based pursuit and
 approach/wait/intercept tactics; try [the hunters setup](examples/races/hunters.toml).
 Track sidecars assign roles independently of car models and share ambush spots.
-`preset = "focused_racer"` prioritizes racing, power and clean landings; advanced
-aggressors prefer human opponents across all multiplayer human slots.
+`preset = "focused_racer"` prioritizes racing, power and clean landings.
+Aggressive drivers favor reachable, heavily damaged opponents. Ambushers
+choose their next trap around the leading rival, whether human or bot.
 
 ## Content and selection
 

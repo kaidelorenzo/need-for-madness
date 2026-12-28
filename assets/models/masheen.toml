@@ -1,7 +1,7 @@
 # Setup preferences only; explicit race/campaign profiles take precedence.
 [ai.role_weights]
-racer = 1
-focused_racer = 1
-aggressive = 8
-hunter = 1
+racer = 0
+focused_racer = 0
+aggressive = 0
+hunter = 14
 ambusher = 14

@@ -32,10 +32,7 @@ pub(super) fn viable_exchange(
     // A committed exchange can spend its configured damage budget without
     // cancelling after each small scratch.
     let damage = if starting { ctx.me.damage } else { 0 };
-    !matches!(
-        config.target,
-        TargetRule::Opportunity | TargetRule::RaceThreat
-    ) || exchange_with_damage(ctx.me, car, damage)
+    !config.target.evaluates_exchange() || exchange_with_damage(ctx.me, car, damage)
 }
 
 pub(super) fn in_reach(ctx: &Context<'_>, config: &Combat, car: &Observation) -> bool {
@@ -78,13 +75,7 @@ pub(super) fn interceptible(ctx: &Context<'_>, config: &Combat, car: &Observatio
         Some(time) => config.max_intercept_ms.is_none_or(|limit| {
             time / f64::from(LEGACY_UPDATES_PER_SECOND) * 1000.0 <= f64::from(limit)
         }),
-        None => {
-            config.max_intercept_ms.is_none()
-                && !matches!(
-                    config.target,
-                    TargetRule::Opportunity | TargetRule::RaceThreat
-                )
-        }
+        None => config.max_intercept_ms.is_none() && !config.target.evaluates_exchange(),
     }
 }
 pub(super) fn acquire(ctx: &Context<'_>, config: &Combat, car: &Observation) -> bool {
@@ -119,6 +110,14 @@ pub(super) fn rank(
         TargetRule::Leader => leader_order(ctx, a, b),
         TargetRule::RaceThreat => leader_order(ctx, a, b)
             .then_with(|| opportunity(ctx, a).total_cmp(&opportunity(ctx, b))),
+        TargetRule::Finish => {
+            // Prioritize a finishing blow without chasing every scratched car.
+            let priority = |car: &Observation| car.damage >= 60;
+            priority(b).cmp(&priority(a)).then_with(|| {
+                let cost = |car: &Observation| opportunity(ctx, car) - f64::from(car.damage) / 50.0;
+                cost(a).total_cmp(&cost(b))
+            })
+        }
         TargetRule::Weakest => b.damage.cmp(&a.damage),
         TargetRule::Opportunity => opportunity(ctx, a).total_cmp(&opportunity(ctx, b)),
     };

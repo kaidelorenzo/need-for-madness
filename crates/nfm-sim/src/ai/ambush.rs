@@ -6,7 +6,7 @@
 use super::{
     Context, DriveGoal, GoalKind, Observation,
     combat::{self, CombatMemory},
-    config::{Ambush, AmbushSite},
+    config::{Ambush, AmbushSite, TargetRule},
     distance, heading_error,
     perception::RoutePosition,
     prediction, targeting, ticks,
@@ -65,11 +65,17 @@ impl AmbushMemory {
             }
             return goal;
         }
+        let candidates = ambush_candidates(ctx, config);
+        if let Phase::Approach { target, .. } | Phase::Wait { target, .. } = self.phase
+            && !candidates.iter().any(|car| car.id == target)
+        {
+            self.phase = Phase::Idle;
+        }
         if matches!(config.site, AmbushSite::Track)
             && !ctx.track.ambush_traps.is_empty()
             && matches!(self.phase, Phase::Idle | Phase::Camp { .. })
         {
-            if let Some(goal) = self.camp(ctx, config) {
+            if let Some(goal) = self.camp(ctx, config, candidates) {
                 return Some(goal);
             }
             if ctx.track.ambush_spots.is_empty() {
@@ -80,7 +86,7 @@ impl AmbushMemory {
             if !self.attack.ready() || !ctx.grounded() {
                 return None;
             }
-            let (target, point) = choose(ctx, config)?;
+            let (target, point) = choose(ctx, config, candidates)?;
             self.phase = Phase::Approach { target, point };
             self.remaining = ticks(config.setup_ms, ctx.hz);
         }
@@ -117,17 +123,26 @@ impl AmbushMemory {
         ))
     }
 
-    fn camp(&mut self, ctx: &Context<'_>, config: &Ambush) -> Option<DriveGoal> {
-        if self.phase == Phase::Idle
+    fn camp(
+        &mut self,
+        ctx: &Context<'_>,
+        config: &Ambush,
+        candidates: &[Observation],
+    ) -> Option<DriveGoal> {
+        // Re-evaluate overlapping approach windows as the leader moves. A
+        // launched attack uses CombatMemory and no longer changes sites.
+        if (self.phase == Phase::Idle || config.attack.target == TargetRule::Leader)
             && self.attack.ready()
             && ctx.grounded()
-            && let Some((car, point, trap)) = choose_camp(ctx, config)
         {
-            self.phase = Phase::Camp {
-                target: car.id,
-                point,
-                trap,
-            };
+            self.phase =
+                choose_camp(ctx, config, candidates).map_or(Phase::Idle, |(car, point, trap)| {
+                    Phase::Camp {
+                        target: car.id,
+                        point,
+                        trap,
+                    }
+                });
         }
         let Phase::Camp {
             target,
@@ -138,8 +153,7 @@ impl AmbushMemory {
             return None;
         };
         let site = &ctx.track.ambush_traps[trap];
-        let launch = ctx
-            .cars
+        let launch = candidates
             .iter()
             .filter(|car| {
                 car.progress == usize::from(site.launch_after)
@@ -154,8 +168,7 @@ impl AmbushMemory {
             self.attack.engage(car.id, &config.attack, ctx.hz);
             return self.attack.goal(ctx, &config.attack);
         }
-        if !ctx
-            .cars
+        if !candidates
             .iter()
             .any(|car| car.id == target && camp_target(ctx, config, car, trap))
         {
@@ -172,6 +185,13 @@ impl AmbushMemory {
         config: &Ambush,
         car: &Observation,
     ) -> bool {
+        if config.attack.target == TargetRule::Leader
+            && !ambush_candidates(ctx, config)
+                .iter()
+                .any(|candidate| candidate.id == car.id)
+        {
+            return false;
+        }
         match self.phase {
             Phase::Camp { trap, .. } => camp_target(ctx, config, car, trap),
             _ => targeting::eligible(ctx, &config.attack, car),
@@ -204,22 +224,47 @@ impl AmbushMemory {
     }
 }
 
+// Select the leader before testing site feasibility. A straggler with an
+// open trap window must not pull the ambusher away from the leading rival.
+fn ambush_candidates<'a>(ctx: &Context<'a>, config: &Ambush) -> &'a [Observation] {
+    if config.attack.target != TargetRule::Leader {
+        return ctx.cars;
+    }
+    ctx.cars
+        .iter()
+        .filter(|car| targeting::opponent(ctx, &config.attack, car))
+        .min_by(|a, b| targeting::rank(ctx, &config.attack, a, b))
+        .map_or(&[], std::slice::from_ref)
+}
+
 fn choose_camp<'a>(
-    ctx: &Context<'a>,
+    ctx: &Context<'_>,
     config: &Ambush,
+    candidates: &'a [Observation],
 ) -> Option<(&'a Observation, [i32; 3], usize)> {
-    let mut best = None;
+    let mut best: Option<(&Observation, [i32; 3], usize)> = None;
     for (index, trap) in ctx.track.ambush_traps.iter().enumerate() {
-        let Some(car) = ctx
-            .cars
+        let Some(car) = candidates
             .iter()
             .filter(|car| camp_target(ctx, config, car, index))
             .min_by(|a, b| targeting::rank(ctx, &config.attack, a, b))
         else {
             continue;
         };
-        if best.is_none_or(|(previous, _, _)| {
-            targeting::rank(ctx, &config.attack, car, previous).is_lt()
+        if best.is_none_or(|(previous, _, old_index)| {
+            if config.attack.target == TargetRule::Leader {
+                // Cover a live launch first, then the closest approach lane.
+                let priority = |i: usize| {
+                    let site = &ctx.track.ambush_traps[i];
+                    let gap = distance(car.position, site.launch_near.map(|v| v as f32));
+                    let ready = car.progress == usize::from(site.launch_after)
+                        && gap <= f64::from(site.launch_radius);
+                    (!ready, gap)
+                };
+                priority(index) < priority(old_index)
+            } else {
+                targeting::rank(ctx, &config.attack, car, previous).is_lt()
+            }
         }) && let Some(point) = supported_site(ctx, trap.position.map(|v| v as f32), true)
         {
             best = Some((car, point, index));
@@ -255,8 +300,12 @@ fn stop_at(
         kind: GoalKind::Ambush(id),
     }
 }
-fn choose(ctx: &Context<'_>, config: &Ambush) -> Option<(PlayerId, [i32; 3])> {
-    ctx.cars
+fn choose(
+    ctx: &Context<'_>,
+    config: &Ambush,
+    candidates: &[Observation],
+) -> Option<(PlayerId, [i32; 3])> {
+    candidates
         .iter()
         .filter(|car| targeting::acquire(ctx, &config.attack, car))
         .filter_map(|car| site(ctx, config, car).map(|point| (car, point)))
@@ -271,8 +320,8 @@ fn site(ctx: &Context<'_>, config: &Ambush, target: &Observation) -> Option<[i32
             .iter()
             .filter_map(|spot| resolve_site(ctx, config, target, spot.map(|v| v as f32), true))
             .min_by(|a, b| {
-                distance(ctx.me.position, [a[0] as f32, a[2] as f32])
-                    .total_cmp(&distance(ctx.me.position, [b[0] as f32, b[2] as f32]))
+                distance(target.position, [a[0] as f32, a[2] as f32])
+                    .total_cmp(&distance(target.position, [b[0] as f32, b[2] as f32]))
             }),
         AmbushSite::Track => {
             let target_route = target.route?;

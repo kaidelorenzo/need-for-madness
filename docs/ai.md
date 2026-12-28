@@ -43,8 +43,10 @@ opportunistic aggressive racers, repeating for larger fields. Menu assignment is
 shuffled; campaign stages share the pattern when no encounter is authored.
 These roles share
 full-throttle driving, bend anticipation, recovery, repair seeking and stunt
-controllers. Aggressors attack reachable threats on their racing line and can
-pursue the last remaining rival when behind. A pool that excludes combat can
+controllers. Aggressors leave the racing line for reachable rivals ahead.
+El King only accepts hunter assignments. M A S H E E N accepts hunter and
+ambusher assignments. Both can add a specialist to a field whose requested
+roles would otherwise leave them racing. A pool that excludes combat can
 replace unfillable combat slots with allowed racing roles. Assignments are finalized
 once before launch, included in the host's shared configuration, and preserved
 on restart. This randomness is outside the deterministic simulation.
@@ -132,25 +134,18 @@ collision within the configured horizon. The bounded steering offset does not
 reduce throttle. Centered head-on encounters choose each driver’s own right.
 Deliberately selected combat targets remain exempt.
 
-`Profile::advanced_aggressor()` uses the same driving, recovery and power-seeking
-stunt controllers. Its goals prioritize strategic repairs and power, then an
-opportune attack, then racing. `target = "race_threat"` prefers better-placed
-rivals on the current checkpoint leg within contact reach of the racing path.
-Only when the sole remaining opponent is ahead may it leave the path to pursue
-a wasting win. Passing that opponent returns it to racing. These conditions are
-rechecked during the engagement without replacing profiles or clearing memory.
-It requires at least 85 power and at most 55% damage; its repair strategy remains
-race-aware. It deliberately collides with its selected target; traffic avoidance
-still dodges other oncoming cars. Blocking remains an optional tactic that can
-intentionally stop a car.
+`Profile::advanced_aggressor()` keeps repairs first, then attacks before
+seeking a power top-up or racing. It starts attacks within 90 degrees of
+its heading at 55 power or above and up to 55% damage. It can commit for
+four seconds even if the rival falls behind or moves off the racing line.
+A 1.5 second stall ends the chase early. After 300 ms it can attack again.
 
-`preset = "hunter"` extends these skills with wider acquisition and a longer
-interception budget. It hunts while no more than 1500 cm ahead of its target,
-then returns to racing between commitments. `preset = "ambusher"` first tries
-to set up ahead of an approaching opponent, otherwise using the hunter/racer
-stack. Both keep repairs and power-seeking stunts. These personalities work
-with any car. Encounter role lists live in track metadata; campaign code does
-not choose AI behavior by car model or stage-specific Rust branches.
+`preset = "hunter"` can turn back for a rival even while leading. It needs
+45 power, can pursue for six seconds and allows 2.5 seconds without closing
+distance to make the turn. Survival repairs still take priority.
+`preset = "ambusher"` first tries to set up a trap, then hunts if no ambush
+is available. All three presets use `target = "finish"` for open pursuits.
+Prepared traps keep their separate target rules and power requirements.
 
 `preset = "focused_racer"` is a race specialist with the same full-throttle
 steering, repair and airborne navigation skills. It replenishes power earlier
@@ -386,7 +381,7 @@ cargo test -p nfm-content --test ai_diagnostics report_damaged_driver_repair_att
 
 ### Combat
 
-Opportunistic and race-threat acquisition compare remaining damage capacity and
+Finish, opportunity and race-threat acquisition compare remaining damage capacity and
 car-specific push/momentum/damage coefficients before accepting an exchange.
 This is a symmetric risk estimate, not a damage forecast. It can reject a healthy
 heavy opponent and accept that same car when sufficiently damaged. Existing
@@ -406,13 +401,14 @@ they can be pushed. A matched following speed does not end that passing path;
 it remains until the lane is clear. Both sides are screened for additional
 traffic and walls; when neither has room the driver follows/brakes. This is
 bounded by the existing traffic horizon and uses no extra physics rollouts. Ordinary favorable contact remains allowed.
-Ambushers use racing-line attacks as fallback while a prepared ambush is
-unavailable, instead of immediately turning backward through the starting pack.
 These local improvements do not yet qualify dense multi-car pack navigation.
 
-`combat` selects `target = "nearest"`, `"leader"`, `"weakest"`, `"opportunity"`
-or `"race_threat"`. Race-threat targeting combines leader preference with
-race-position-aware eligibility, including the final-rival pursuit described above.
+`combat` selects `target = "nearest"`, `"leader"`, `"weakest"`, `"opportunity"`,
+`"finish"` or `"race_threat"`. Race-threat targeting prefers better-placed
+rivals on the current racing line and allows off-line pursuit of a sole rival ahead.
+Finish prioritizes eligible rivals with at least 60% damage. Within each group
+it discounts the opportunity score by one second per 50 percentage points of
+damage, balancing vulnerability against travel and turning time.
 Leader uses actual race standings, falling back to progress if a rank is unavailable.
 Opportunity ranks reachable constant-velocity interceptions by arrival time and
 a heading-change penalty. This assumes immediate top speed; it is an optimistic
@@ -421,9 +417,7 @@ lowest roster slot. Set `target_player` to restrict attacks to a specific slot
 (slot 0 is the human in the offline challenge). `target_group = "humans"`
 restricts eligibility to local/remote human-controlled slots. `"prefer_humans"`
 ranks eligible humans before bots, falling back to bots when no human qualifies;
-`"any"` is unrestricted. Ordinary aggressive racers consider all rivals.
-Hunters and the ambusher preset's racing-line combat goal prefer humans,
-including all human slots in multiplayer. Finished, eliminated and destroyed
+`"any"` is unrestricted. Open pursuits consider humans and bots equally. Finished, eliminated and destroyed
 targets are excluded, as are opponents on substantially different levels.
 Target commitment avoids switching every tick.
 
@@ -444,8 +438,7 @@ Target commitment avoids switching every tick.
 Gap limits apply when acquiring a target; existing commitments keep their bounded
 lease as cars pass each other. Unknown route gaps cannot satisfy a range.
 Power/damage, target activity, range and interception limits remain live checks.
-Advanced aggressors enable opportunity selection and a 1500 ms progress timeout;
-cooldowns let the next ordered goal resume racing. Repair-first profiles still
+Cooldowns let lower-priority goals resume. Repair-first profiles still
 preempt combat without a separate strategy framework or repair-event history.
 
 Tactics share the target selector, timers, risk limits and driving planners:
@@ -471,7 +464,7 @@ interception, commitment, progress timeout and cooldown use the same modules.
 It requires a reachable setup opportunity before taking priority over racing.
 
 The default site is `{ kind = "track" }`: select a feasible track-authored ambush
-spot, considering the chosen victim's approach. On an unannotated track, start
+spot closest to the chosen rival's position along its predicted approach. On an unannotated track, start
 with a point 60 metres ahead of the victim and 5 metres to the right. If that
 point would leave the ambusher less than its estimated braking distance plus
 10 metres, look ahead from the ambusher's route position to leave room to pull
@@ -496,18 +489,18 @@ has cleared `setup_after` required checkpoints, and stays active through
 `launch_after`. The counts include completed laps. The bot can set up with the
 rival outside combat range and hold until the window closes. At `launch_after`,
 an opponent must enter `launch_radius` of `launch_near` and pass the configured
-combat checks before the bot attacks. The bot ranks rivals using
-`attack.target` and `attack.target_group` both when choosing a reachable
-waiting position and when launching. It prefers the first authored trap for
-equally ranked setups. Positions use world centimetres. On Four Dimensional
-Vertigo, these windows are adapted from Java's Masheen encounter.
+combat checks before the bot attacks. Positions use world centimetres. Four Dimensional
+Vertigo uses checkpoint windows adapted from Java's Masheen encounter.
 
-The ambusher preset uses `attack.target = "leader"` to prioritize the
-highest-placed eligible rival. Automatic campaign lineups set
-`attack.target_group = "humans"`. Freeplay, including campaign encounters
-opened in Freeplay, uses `"any"` so a leading bot can be the target.
-Custom profiles can set these fields or use `attack.target_player` to pin
-an ambush to a roster slot.
+The ambusher preset uses `attack.target = "leader"`. Campaign and Freeplay
+ambushers select the highest-placed active rival, human or bot, before
+looking for a site. When checkpoint windows overlap, a trap that can launch
+now takes priority. Otherwise the bot chooses the reachable trap whose
+`launch_near` is closest to the leader. Authored order breaks ties.
+The bot rechecks the leader and trap while setting up or waiting. A trailing
+rival cannot trigger the trap. Once launched, the attacker stays committed
+even if standings change. Custom profiles can restrict the field with
+`attack.target_group` or pin a roster slot with `attack.target_player`.
 
 Bundled and custom sidecars use the same schema:
 

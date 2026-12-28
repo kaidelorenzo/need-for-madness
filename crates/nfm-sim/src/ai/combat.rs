@@ -1,7 +1,7 @@
 //! Bounded pursuit with stable target selection and velocity lead. Damage remains physics-owned.
 use super::{
     Context, DriveGoal, GoalKind, Observation,
-    config::{Combat, CombatTactic, TargetRule},
+    config::{Combat, CombatTactic},
     distance,
     prediction::intercept_time,
     targeting, ticks,
@@ -119,13 +119,11 @@ fn attack(
     }
     let target = aim(ctx, config, car);
     let normal_exchange = targeting::viable_exchange(ctx, config, car, starting);
-    let viable = if matches!(
-        config.target,
-        TargetRule::Opportunity | TargetRule::RaceThreat
-    ) && matches!(
-        config.tactic,
-        CombatTactic::Pursue | CombatTactic::Intercept
-    ) {
+    let viable = if config.target.evaluates_exchange()
+        && matches!(
+            config.tactic,
+            CombatTactic::Pursue | CombatTactic::Intercept
+        ) {
         contact_viable(ctx, config, car, target, normal_exchange)
     } else {
         normal_exchange
@@ -198,12 +196,7 @@ fn opportunity_open(
     car: &Observation,
     target: [i32; 3],
 ) -> bool {
-    if !matches!(
-        config.target,
-        TargetRule::Opportunity | TargetRule::RaceThreat
-    ) || !ctx.grounded()
-        || !car.contact.supported()
-    {
+    if !config.target.evaluates_exchange() || !ctx.grounded() || !car.contact.supported() {
         // Dedicated hunts may pay for a detour. Ground corridor clearance does
         // not certify or reject an aerial attack.
         return true;
@@ -274,7 +267,10 @@ fn predicted_coordinate(position: i32, lead: f64) -> i32 {
 mod tests {
     use super::*;
     use crate::{
-        ai::perception::TrackIndex, definition::RaceDefinition, input::Input, race::Simulation,
+        ai::{config::TargetRule, perception::TrackIndex},
+        definition::RaceDefinition,
+        input::Input,
+        race::Simulation,
         roster::PlayerCount,
     };
 

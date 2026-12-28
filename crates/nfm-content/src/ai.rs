@@ -83,17 +83,6 @@ impl TrackAi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nfm_sim::ai::config::{Goal, TargetGroup};
-
-    fn campaign_profile(role: Role) -> Profile {
-        let mut profile = role.profile();
-        for goal in &mut profile.goals {
-            if let Goal::Ambush(ambush) = goal {
-                ambush.attack.target_group = TargetGroup::Humans;
-            }
-        }
-        profile
-    }
     #[test]
     fn unannotated_tracks_share_a_racer_majority_and_authored_roles_stay_exact() {
         let defaults = TrackAi::default();
@@ -117,6 +106,25 @@ mod tests {
             vec![Role::Ambusher, Role::Hunter, Role::Ambusher]
         );
     }
+    #[test]
+    fn heavy_specialists_hunt_even_when_the_track_only_requests_racers() {
+        let catalog = crate::Catalog::embedded();
+        for seed in 0..16 {
+            let profiles = crate::ai_assignment::profiles(
+                &catalog,
+                &[Role::Racer, Role::FocusedRacer],
+                None,
+                ["king", "masheen"],
+                seed,
+            )
+            .unwrap();
+            assert_eq!(profiles[0], Profile::advanced_hunter());
+            assert!(
+                [Profile::advanced_hunter(), Profile::advanced_ambusher()].contains(&profiles[1])
+            );
+        }
+    }
+
     #[test]
     fn el_king_encounters_keep_a_specialist_without_turning_the_field_into_wasters() {
         for index in [6, 7] {
@@ -149,7 +157,7 @@ mod tests {
                 .unwrap();
             assert_eq!(race.stage, "26");
             assert_eq!(race.cars[1], "masheen");
-            assert_eq!(race.ai[0], campaign_profile(Role::Ambusher));
+            assert_eq!(race.ai[0], Role::Ambusher.profile());
             let practice = crate::campaign::Edition::Nfm2
                 .definition()
                 .practice_race(
@@ -203,7 +211,7 @@ mod tests {
                     for (car, profile) in race.cars[1..].iter().zip(&race.ai).take(ordinary) {
                         let role = Role::ALL
                             .into_iter()
-                            .find(|role| campaign_profile(*role) == *profile)
+                            .find(|role| role.profile() == *profile)
                             .unwrap();
                         assert!(
                             catalog
@@ -222,10 +230,7 @@ mod tests {
                             .unwrap()
                             .ai
                             .role_mix(race.ai.len());
-                        assert_eq!(
-                            race.ai.last().unwrap(),
-                            &campaign_profile(*roles.last().unwrap())
-                        );
+                        assert_eq!(race.ai.last().unwrap(), &roles.last().unwrap().profile());
                     }
                 }
             }
@@ -247,7 +252,7 @@ mod tests {
             .race(0, "2000tornados", &crate::RaceOptions::default())
             .unwrap();
         assert_eq!(race.cars, ["2000tornados", "masheen"]);
-        assert_eq!(race.ai, [campaign_profile(Role::Ambusher)]);
+        assert_eq!(race.ai, [Role::Ambusher.profile()]);
         campaign.stages[0].profiles = vec![Profile::advanced_ambusher()];
         let race = campaign
             .race(0, "2000tornados", &crate::RaceOptions::default())

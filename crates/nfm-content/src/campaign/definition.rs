@@ -135,38 +135,6 @@ impl Campaign {
         player: &str,
         defaults: &RaceOptions,
     ) -> Result<RaceOptions, String> {
-        self.race_with_ambush_targets(
-            index,
-            player,
-            defaults,
-            nfm_sim::ai::config::TargetGroup::Humans,
-        )
-    }
-
-    /// Reuse the campaign encounter in Freeplay, with open ambush targeting.
-    /// # Errors
-    /// Rejects invalid stage indices or unavailable referenced track metadata.
-    pub fn practice_race(
-        &self,
-        index: usize,
-        player: &str,
-        defaults: &RaceOptions,
-    ) -> Result<RaceOptions, String> {
-        self.race_with_ambush_targets(
-            index,
-            player,
-            defaults,
-            nfm_sim::ai::config::TargetGroup::Any,
-        )
-    }
-
-    fn race_with_ambush_targets(
-        &self,
-        index: usize,
-        player: &str,
-        defaults: &RaceOptions,
-        targets: nfm_sim::ai::config::TargetGroup,
-    ) -> Result<RaceOptions, String> {
         let stage = self.stages.get(index).ok_or("invalid campaign stage")?;
         let mut options = defaults.clone();
         options.stage.clone_from(&stage.track);
@@ -258,16 +226,23 @@ impl Campaign {
             )
             .map_err(|error| error.to_string())?;
             profiles.extend(boss_role.map(crate::ai::Role::profile));
-            for goal in profiles.iter_mut().flat_map(|profile| &mut profile.goals) {
-                if let nfm_sim::ai::config::Goal::Ambush(ambush) = goal {
-                    ambush.attack.target_group = targets;
-                }
-            }
             profiles
         } else {
             stage.profiles.clone()
         };
         Ok(options)
+    }
+
+    /// Reuse the campaign encounter in Freeplay, with open ambush targeting.
+    /// # Errors
+    /// Rejects invalid stage indices or unavailable referenced track metadata.
+    pub fn practice_race(
+        &self,
+        index: usize,
+        player: &str,
+        defaults: &RaceOptions,
+    ) -> Result<RaceOptions, String> {
+        self.race(index, player, defaults)
     }
 }
 impl Stage {

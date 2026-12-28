@@ -268,7 +268,7 @@ fn a_small_power_deficit_does_not_justify_a_jump_detour() {
 }
 
 #[test]
-fn advanced_wasters_replenish_before_fighting_and_fight_when_protected() {
+fn advanced_wasters_attack_before_topping_off_but_replenish_at_low_power() {
     for hz in [21, 120] {
         for profile in [
             config::Profile::advanced_aggressor(),
@@ -276,9 +276,10 @@ fn advanced_wasters_replenish_before_fighting_and_fight_when_protected() {
             config::Profile::advanced_ambusher(),
         ] {
             for (power, reserve, seek) in [
-                (90.0, 0, true),
-                (98.0, 0, true),
-                (98.0, 10, true),
+                (40.0, 0, true),
+                (90.0, 0, false),
+                (98.0, 0, false),
+                (98.0, 10, false),
                 (98.0, 200, false),
             ] {
                 let mut sim = scenario_on_route(hz, false, profile.clone(), 0);
@@ -299,7 +300,7 @@ fn advanced_wasters_replenish_before_fighting_and_fight_when_protected() {
                 if !seek {
                     assert!(
                         matches!(goal, Some(GoalKind::Combat(_) | GoalKind::Ambush(_))),
-                        "protected attackers should still engage"
+                        "attackers with enough power should engage"
                     );
                 }
             }

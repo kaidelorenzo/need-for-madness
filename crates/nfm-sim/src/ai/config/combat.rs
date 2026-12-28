@@ -12,6 +12,14 @@ pub enum TargetRule {
     /// Attack better-placed rivals on the racing line; pursue the final rival
     /// off-line only while losing. Reassessed throughout an engagement.
     RaceThreat,
+    /// Prefer reachable, badly damaged opponents, then quick interceptions.
+    Finish,
+}
+
+impl TargetRule {
+    pub(crate) fn evaluates_exchange(self) -> bool {
+        matches!(self, Self::Opportunity | Self::RaceThreat | Self::Finish)
+    }
 }
 /// Opponent eligibility/preference, independent of car models and roster size.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
