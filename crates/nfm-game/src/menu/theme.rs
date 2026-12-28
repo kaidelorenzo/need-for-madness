@@ -223,11 +223,14 @@ mod portal {
         .await?;
         let mut changes = settings.receive_signal("SettingChanged").await?;
         // Read is supported by older portals and returns a nested variant.
-        if let Ok(value) = settings
+        match settings
             .call::<_, _, OwnedVariant>("Read", &(APPEARANCE, COLOR_SCHEME))
             .await
         {
-            let _ = sender.try_send(color_scheme(&value));
+            Ok(value) => {
+                let _ = sender.try_send(color_scheme(&value));
+            }
+            Err(error) => debug!(%error, "Could not read the initial desktop color scheme"),
         }
         while let Some(change) = changes.next().await {
             let body = change.body();
@@ -246,10 +249,50 @@ mod portal {
         while let Variant::Variant(inner) = value {
             value = inner;
         }
-        if matches!(value, Variant::U32(2)) {
-            Theme::Light
-        } else {
-            Theme::Dark
+        // GNOME's default light appearance reports 0 (no preference).
+        // The portal specifies that unknown numeric values also mean 0.
+        match value {
+            Variant::U32(1) => Theme::Dark,
+            Variant::U32(_) => Theme::Light,
+            _ => Theme::default(),
+        }
+    }
+
+    #[test]
+    fn portal_read_and_change_signals_use_the_same_theme() {
+        for (scheme, expected) in [
+            (0, Theme::Light),
+            (1, Theme::Dark),
+            (2, Theme::Light),
+            (99, Theme::Light),
+        ] {
+            let value = Variant::U32(scheme);
+            assert!(color_scheme(&value) == expected);
+            assert!(color_scheme(&Variant::Variant(Box::new(value))) == expected);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a Linux desktop portal set to the default or light appearance"]
+    fn system_theme_on_light_desktop() {
+        let mut app = App::new();
+        app.insert_resource(bevy::winit::WinitSettings::game())
+            .insert_resource(crate::menu::settings::Values::new(
+                nfm_config::Settings::default(),
+            ))
+            .add_systems(Update, super::apply);
+        super::install(&mut app);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            app.update();
+            if *app.world().resource::<Theme>() == Theme::Light {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "System theme stayed dark"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
     }
 }

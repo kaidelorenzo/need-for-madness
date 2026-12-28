@@ -57,8 +57,10 @@ music choices can be edited in the file while the game is closed; the file is
 loaded at startup. Runtime camera/navigation switches and mute hotkeys remain
 session controls.
 
-Theme applies immediately. System follows the desktop preference and falls back
-to Dark when the desktop reports none. Light mode uses black text on light
+Theme applies immediately. System follows the desktop preference. On Linux,
+the desktop portal's “no preference” setting uses Light to match GNOME's
+default appearance. If the portal is unavailable at startup, the game starts
+in Dark. Light mode uses black text on light
 panels, including race overlays and driver names. Indicators drawn directly
 over the track keep their race colors. Modified settings are marked in the
 list. Focus or hover over a setting to see its default value.
