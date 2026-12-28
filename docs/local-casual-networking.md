@@ -231,6 +231,11 @@ If the host cannot check prior pairings it preserves them. The joining device
 tracks pairings created by its own request. Each side asks the OS to remove
 temporary pairings when its Bluetooth stream closes, including failed setup.
 Streams still needed for a race stay open. Existing bonds are left alone.
+On Windows, leaving a room also disconnects its Bluetooth streams when
+the Nearby browser stays open. Windows can add a separate Classic audio
+pairing during LE pairing. The game only removes that companion if it was
+absent before pairing and Windows identifies exactly one matching Classic
+endpoint in the same device container. A matching name alone is insufficient.
 On normal application exit, Windows and Linux stop the Bluetooth workers and
 wait up to three seconds for those workers and pending removal jobs to finish.
 

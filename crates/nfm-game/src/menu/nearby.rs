@@ -106,6 +106,8 @@ pub(super) struct Nearby {
     discovery: Option<Discovery>,
     radios: std::collections::BTreeMap<NativeKind, Radio>,
     active_radio: Option<NativeKind>,
+    #[cfg(target_os = "windows")]
+    bluetooth_in_use: bool,
     pub wifi_mode: Option<WifiMode>,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub hotspot: hotspot::Controller,
@@ -615,7 +617,59 @@ fn update(
     nearby.list_games(browsing);
 }
 
+#[cfg(all(test, target_os = "windows"))]
+#[test]
+fn leaving_bluetooth_room_disconnects_once_while_browsing_continues() {
+    use nfm_nearby::radio::{Command, Node};
+    let (commands, incoming) = async_channel::bounded(32);
+    let (_events, events) = async_channel::bounded(32);
+    let hub = nfm_net::nearby::Hub::bluetooth(
+        Node {
+            id: 42,
+            commands,
+            events,
+        },
+        nfm_net::protocol::VERSION,
+    )
+    .unwrap();
+    let mut nearby = Nearby::default();
+    nearby.inject_radio(NativeKind::Bluetooth, hub.clone());
+    nearby.bluetooth().unwrap();
+    nearby.poll_radio(false, None, true, false);
+    nearby.poll_radio(true, None, true, false);
+    hub.command(Command::Browse(false)).unwrap();
+    nearby.poll_radio(true, None, false, false);
+    nearby.poll_radio(true, None, false, false);
+    hub.command(Command::Browse(true)).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    nfm_runtime::spawn(async move {
+        while let Ok(command) = incoming.recv().await {
+            if matches!(command, Command::Disconnect | Command::Browse(_)) {
+                tx.send(command).unwrap();
+            }
+        }
+    })
+    .unwrap()
+    .forget();
+    let next = || rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
+    assert!(matches!(next(), Command::Browse(false)));
+    assert!(matches!(next(), Command::Disconnect));
+    assert!(matches!(next(), Command::Browse(true)));
+}
+
 impl Nearby {
+    #[cfg(target_os = "windows")]
+    fn disconnect_bluetooth(&self) {
+        if let Some(hub) = self
+            .radios
+            .get(&NativeKind::Bluetooth)
+            .and_then(|radio| radio.hub.as_ref())
+            && let Err(error) = hub.command(nfm_nearby::radio::Command::Disconnect)
+        {
+            warn!(%error, "Could not disconnect Bluetooth session");
+        }
+    }
+
     fn poll_radio(
         &mut self,
         browsing: bool,
@@ -623,6 +677,19 @@ impl Nearby {
         in_use: bool,
         bootstrap: bool,
     ) {
+        #[cfg(target_os = "windows")]
+        {
+            // Returning to Nearby retains the discovery hub, which would
+            // otherwise keep the previous room's GATT streams alive.
+            let active = in_use && self.active_radio == Some(NativeKind::Bluetooth);
+            if !active
+                && (self.bluetooth_in_use
+                    || (!browsing && self.active_radio == Some(NativeKind::Bluetooth)))
+            {
+                self.disconnect_bluetooth();
+            }
+            self.bluetooth_in_use = active;
+        }
         if !browsing && !in_use {
             // Dropping the last hub stops scanning and unpublishes the GATT
             // server. Existing streams keep their own handles while draining.

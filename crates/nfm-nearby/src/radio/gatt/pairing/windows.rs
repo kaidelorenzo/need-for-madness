@@ -16,6 +16,7 @@ use windows::{
     core::HSTRING,
 };
 use windows_future::IAsyncOperation;
+mod classic;
 
 struct Request(DevicePairingRequestedEventArgs, Deferral);
 impl Drop for Request {
@@ -40,25 +41,42 @@ impl Drop for Registration {
 
 // Keep the bond alive for the lifetime of the actual byte stream, including
 // lobby handoff. Never remove a bond Windows reported as already paired.
-pub(in crate::radio::gatt) struct TemporaryBond(DeviceInformationPairing);
+pub(in crate::radio::gatt) struct TemporaryBond {
+    le: DeviceInformationPairing,
+    classic: Option<DeviceInformationPairing>,
+}
+
+impl TemporaryBond {
+    async fn new(
+        pairing: DeviceInformationPairing,
+        info: &windows::Devices::Enumeration::DeviceInformation,
+        before: Option<&classic::Snapshot>,
+    ) -> Self {
+        let mut bond = Self {
+            le: pairing,
+            classic: None,
+        };
+        if let Some(before) = before {
+            bond.classic = super::best_effort(before.companion(info)).await.flatten();
+        }
+        tracing::info!(
+            classic = bond.classic.is_some(),
+            "Tracking temporary Windows Bluetooth pairing"
+        );
+        bond
+    }
+}
+
 impl Drop for TemporaryBond {
     fn drop(&mut self) {
-        let op = match self.0.UnpairAsync() {
-            Ok(op) => op,
-            Err(error) => {
-                tracing::warn!(%error, "Could not start Bluetooth pairing cleanup");
-                return;
-            }
-        };
+        let le = self.le.clone();
+        let classic = self.classic.take();
         let pending = crate::radio::shutdown::Pending::new();
         match nfm_runtime::spawn(async move {
             let _pending = pending;
-            match op.await.and_then(|result| result.Status()) {
-                Ok(Removed::Unpaired | Removed::AlreadyUnpaired) => {
-                    tracing::info!("Windows cleared the temporary Bluetooth pairing");
-                }
-                Ok(status) => tracing::warn!(?status, "Bluetooth pairing cleanup failed"),
-                Err(error) => tracing::warn!(%error, "Bluetooth pairing cleanup failed"),
+            unpair(&le, "LE").await;
+            if let Some(classic) = classic {
+                unpair(&classic, "Classic").await;
             }
         }) {
             Ok(task) => task.forget(),
@@ -67,7 +85,21 @@ impl Drop for TemporaryBond {
     }
 }
 
-pub(in crate::radio::gatt) struct HostPairings(std::collections::BTreeSet<String>);
+async fn unpair(pairing: &DeviceInformationPairing, transport: &'static str) {
+    let result = async { pairing.UnpairAsync()?.await?.Status() }.await;
+    match result {
+        Ok(Removed::Unpaired | Removed::AlreadyUnpaired) => {
+            tracing::info!(transport, "Windows cleared the temporary Bluetooth pairing");
+        }
+        Ok(status) => tracing::warn!(transport, ?status, "Bluetooth pairing cleanup failed"),
+        Err(error) => tracing::warn!(transport, %error, "Bluetooth pairing cleanup failed"),
+    }
+}
+
+pub(in crate::radio::gatt) struct HostPairings {
+    le: std::collections::BTreeSet<String>,
+    classic: Option<classic::Snapshot>,
+}
 
 impl HostPairings {
     pub(super) async fn snapshot() -> io::Result<Self> {
@@ -90,7 +122,10 @@ impl HostPairings {
                 .map_err(io::Error::other)?;
             paired.insert(id.to_string().to_ascii_lowercase());
         }
-        Ok(Self(paired))
+        Ok(Self {
+            le: paired,
+            classic: super::best_effort(classic::Snapshot::capture()).await,
+        })
     }
 
     pub(super) async fn guest(&self, device: &bluest::Device) -> io::Result<Option<TemporaryBond>> {
@@ -101,12 +136,16 @@ impl HostPairings {
             .to_string()
             .to_ascii_lowercase();
         let pairing = info.Pairing().map_err(io::Error::other)?;
-        Ok(super::newly_paired(
-            &self.0,
+        if !super::newly_paired(
+            &self.le,
             &[id, device.id().to_string().to_ascii_lowercase()],
             pairing.IsPaired().map_err(io::Error::other)?,
-        )
-        .then(|| TemporaryBond(pairing)))
+        ) {
+            return Ok(None);
+        }
+        Ok(Some(
+            TemporaryBond::new(pairing, &info, self.classic.as_ref()).await,
+        ))
     }
 }
 
@@ -160,13 +199,17 @@ pub(in crate::radio::gatt) async fn pair(
     device: &bluest::Device,
     options: PairingOptions,
 ) -> io::Result<Option<TemporaryBond>> {
-    let pairing = endpoint(device)
-        .await?
-        .Pairing()
-        .map_err(io::Error::other)?;
+    let info = endpoint(device).await?;
+    let pairing = info.Pairing().map_err(io::Error::other)?;
     if pairing.IsPaired().map_err(io::Error::other)? {
+        tracing::info!("Preserving an existing Windows Bluetooth pairing");
         return Ok(None);
     }
+    let before = if options.keep {
+        None
+    } else {
+        super::best_effort(classic::Snapshot::capture()).await
+    };
     let custom = pairing.Custom().map_err(io::Error::other)?;
     let kinds = Kind::ConfirmOnly | Kind::ConfirmPinMatch;
     let mut outcome = attempt(custom.clone(), kinds, &options.prompts).await?;
@@ -185,7 +228,14 @@ pub(in crate::radio::gatt) async fn pair(
             "Windows couldn't start pairing. Allow pairing on the host or pair the devices in Bluetooth settings before joining.",
         ));
     }
-    Ok(temporary(outcome.status, options.keep)?.then(|| TemporaryBond(pairing)))
+    let remove = temporary(outcome.status, options.keep)?;
+    tracing::info!(status = ?outcome.status, remove, "Windows Bluetooth pairing completed");
+    if !remove {
+        return Ok(None);
+    }
+    Ok(Some(
+        TemporaryBond::new(pairing, &info, before.as_ref()).await,
+    ))
 }
 
 #[derive(Clone, Copy)]
