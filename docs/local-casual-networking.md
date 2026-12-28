@@ -194,7 +194,7 @@ retries pairing once with confirmation alone, still requiring encryption.
 It never retries pairing after a prompt or an explicit rejection. Linux
 uses a private BlueZ agent for the selected device on outgoing joins.
 The host may also see an operating system dialog. On Windows, press Alt+Tab
-to switch to the prompt from borderless fullscreen. Pair devices that
+to switch to the prompt from fullscreen. Pair devices that
 require typed entry separately. Apple Multipeer bypasses Bluetooth pairing.
 
 On Windows and Linux, **Settings → Keep Bluetooth pairings** defaults to Off. The choice

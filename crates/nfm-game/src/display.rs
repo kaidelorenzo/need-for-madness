@@ -44,14 +44,17 @@ pub(super) fn render_plugin() -> RenderPlugin {
 }
 
 pub(super) fn initial_window_mode(fullscreen: bool) -> WindowMode {
-    window_mode(fullscreen, MonitorSelection::Primary)
+    // On Windows the hidden window must present once before the mode switch.
+    window_mode(
+        fullscreen && !cfg!(target_os = "windows"),
+        MonitorSelection::Primary,
+    )
 }
 
 fn window_mode(fullscreen: bool, monitor: MonitorSelection) -> WindowMode {
     if fullscreen {
-        // Keep Windows app switching and system dialogs available. On
-        // Wayland the compositor already owns the display mode.
-        if cfg!(any(target_os = "windows", target_os = "linux")) {
+        // The Linux build uses Wayland, where winit ignores exclusive requests.
+        if cfg!(target_os = "linux") {
             WindowMode::BorderlessFullscreen(monitor)
         } else {
             WindowMode::Fullscreen(monitor, VideoModeSelection::Current)
@@ -272,13 +275,44 @@ fn confirm_window_present(first: Res<FirstWindowPresent>, windows: Query<&Extrac
     }
 }
 
+// Windows reports 0x0 when minimized. Bevy clamps that to 1x1, but DX12
+// can reject ResizeBuffers while minimized. Keep the existing surface until
+// a real size arrives. Leave the OS window and UI dimensions untouched.
+#[cfg(target_os = "windows")]
+fn preserve_minimized_surface(
+    mut last_size: Local<Option<(u32, u32)>>,
+    mut windows: Query<&mut ExtractedWindow, With<PrimaryWindow>>,
+) {
+    let Ok(mut window) = windows.single_mut() else {
+        return;
+    };
+    let size = (window.physical_width, window.physical_height);
+    if size == (1, 1) {
+        if let Some((width, height)) = *last_size {
+            window.physical_width = width;
+            window.physical_height = height;
+            window.size_changed = false;
+        }
+    } else {
+        *last_size = Some(size);
+    }
+}
+
 pub(crate) fn install_fullscreen(app: &mut App) {
+    #[cfg(target_os = "windows")]
+    app.add_message::<bevy::window::WindowFocused>()
+        .add_systems(PostUpdate, minimize_on_focus_loss.before(apply_fullscreen));
     // Let DX12 create its swap chain before showing the window.
     // The render app can run asynchronously, so wait for its first present.
     if cfg!(target_os = "windows")
         && let Some(render) = app.get_sub_app_mut(RenderApp)
     {
         let first = FirstWindowPresent::default();
+        #[cfg(target_os = "windows")]
+        render.add_systems(
+            Render,
+            preserve_minimized_surface.before(bevy::render::view::create_surfaces),
+        );
         render.insert_resource(first.clone()).add_systems(
             Render,
             confirm_window_present.after(bevy::render::renderer::render_system),
@@ -293,6 +327,25 @@ pub(crate) fn install_fullscreen(app: &mut App) {
             .chain()
             .before(bevy::camera::CameraUpdateSystems),
     );
+}
+
+// winit makes exclusive windows topmost on Windows. Let the shell restore
+// the minimized window when selected, without changing the video mode.
+#[cfg(target_os = "windows")]
+fn minimize_on_focus_loss(
+    mut events: MessageReader<bevy::window::WindowFocused>,
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+) {
+    for event in events.read() {
+        if !event.focused
+            && let Ok(mut window) = windows.get_mut(event.window)
+            && !window.focused
+            && window.visible
+            && matches!(window.mode, WindowMode::Fullscreen(..))
+        {
+            window.set_minimized(true);
+        }
+    }
 }
 
 fn apply_fullscreen(
@@ -460,9 +513,7 @@ mod tests {
         );
         first.0.store(true, Ordering::Relaxed);
         app.update();
-        let expected = if cfg!(target_os = "windows") {
-            WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
-        } else if cfg!(target_os = "linux") {
+        let expected = if cfg!(target_os = "linux") {
             WindowMode::BorderlessFullscreen(MonitorSelection::Current)
         } else {
             WindowMode::Fullscreen(
@@ -473,7 +524,21 @@ mod tests {
         assert_eq!(app.world().get::<Window>(window).unwrap().mode, expected);
         assert!(app.world().get::<Window>(window).unwrap().visible);
         app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
+        #[cfg(target_os = "windows")]
+        app.world_mut().write_message(bevy::window::WindowFocused {
+            window,
+            focused: false,
+        });
         app.update();
+        #[cfg(target_os = "windows")]
+        assert_eq!(
+            app.world_mut()
+                .get_mut::<Window>(window)
+                .unwrap()
+                .internal
+                .take_minimize_request(),
+            Some(true)
+        );
         let unfocused = app.world().get::<Window>(window).unwrap();
         assert_eq!(unfocused.mode, expected);
         assert!(!unfocused.focused);
@@ -486,6 +551,89 @@ mod tests {
             app.world().get::<Window>(window).unwrap().mode,
             expected,
             "unrelated preferences must preserve the selected video mode"
+        );
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn minimized_surface_keeps_its_size_until_a_real_resize() {
+        let mut app = App::new();
+        app.add_systems(Update, preserve_minimized_surface);
+        let entity = app
+            .world_mut()
+            .spawn((
+                PrimaryWindow,
+                ExtractedWindow {
+                    physical_width: 1920,
+                    physical_height: 1080,
+                    present_mode: default(),
+                    desired_maximum_frame_latency: None,
+                    swap_chain_texture: None,
+                    swap_chain_texture_view: None,
+                    swap_chain_texture_format: None,
+                    swap_chain_texture_view_format: None,
+                    size_changed: false,
+                    present_mode_changed: false,
+                    alpha_mode: default(),
+                    needs_initial_present: false,
+                },
+            ))
+            .id();
+        app.update();
+        for (size, expected, changed) in [
+            ((1, 1), (1920, 1080), false),
+            ((1, 1), (1920, 1080), false),
+            ((1280, 720), (1280, 720), true),
+            ((1, 1), (1280, 720), false),
+        ] {
+            let mut surface = app.world_mut().get_mut::<ExtractedWindow>(entity).unwrap();
+            (surface.physical_width, surface.physical_height) = size;
+            surface.size_changed = true;
+            app.update();
+            let surface = app.world().get::<ExtractedWindow>(entity).unwrap();
+            assert_eq!((surface.physical_width, surface.physical_height), expected);
+            assert_eq!(surface.size_changed, changed);
+        }
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn windowed_and_already_refocused_windows_stay_visible() {
+        use bevy::window::WindowFocused;
+        let mut app = App::new();
+        app.add_message::<WindowFocused>()
+            .add_systems(PostUpdate, minimize_on_focus_loss);
+        let window = app
+            .world_mut()
+            .spawn((
+                Window {
+                    focused: false,
+                    ..default()
+                },
+                PrimaryWindow,
+            ))
+            .id();
+        app.world_mut().write_message(WindowFocused {
+            window,
+            focused: false,
+        });
+        app.update();
+        let mut win = app.world_mut().get_mut::<Window>(window).unwrap();
+        assert_eq!(win.internal.take_minimize_request(), None);
+        win.mode = window_mode(true, MonitorSelection::Current);
+        win.focused = true;
+        for focused in [false, true] {
+            app.world_mut()
+                .write_message(WindowFocused { window, focused });
+        }
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .get_mut::<Window>(window)
+                .unwrap()
+                .internal
+                .take_minimize_request(),
+            None
         );
     }
 

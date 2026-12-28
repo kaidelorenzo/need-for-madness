@@ -377,9 +377,13 @@ world and UI; below the logical 960×540 minimum, world geometry is culled and
 the HUD is removed from layout. The warning is an opaque full-window
 UI root. OS scaling comes from winit's window resolution without an override;
 UI sizes and the threshold share logical units. Settings owns the fullscreen
-preference. Display systems apply it on the current monitor. Windows and Wayland use
-borderless fullscreen, while other supported platforms request exclusive
-fullscreen at native resolution and the highest advertised refresh rate. Display changes never pause or
+preference. Display systems request exclusive fullscreen on the current monitor
+at native resolution and the highest advertised refresh rate. Wayland uses
+compositor-managed fullscreen. On Windows the game enters exclusive mode after
+the first present and minimizes on focus loss because winit keeps exclusive
+windows above other applications. While minimized, the renderer keeps its
+last valid surface size because DX12 can reject resizing to the 1×1 surface
+Bevy requests for a zero-sized window. Display changes never pause or
 modify the rollback simulation. Optical zoom uses the square root of the
 OS scale factor and adjusts the default 75-degree vertical FOV using the tangent
 ratio. There is no independent zoom preference. System scaling expresses the
