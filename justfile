@@ -6,6 +6,14 @@ run config="":
 test-sim:
     cargo test --locked -p nfm-sim
 
+# Camera, scene, display and graphics settings tests without networking.
+test-rendering:
+    cargo test --locked -p nfm-game -- presentation:: display:: menu::settings:: settings_modal_preserves_preview fullscreen_settings resolution_uses_physical
+
+# Opt in on hosts with IPv4/IPv6 loopback, localhost resolution and local sockets.
+test-game-network:
+    cargo test --locked -p nfm-game -- --ignored ::network_ --test-threads=1
+
 # Start the configured number of clients in separate terminals.
 server config="examples/races/multiplayer.toml":
     cargo run --locked -p nfm-server -- {{quote(config)}}

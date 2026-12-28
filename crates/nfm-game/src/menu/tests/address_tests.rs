@@ -123,7 +123,8 @@ fn native_address_editing_keeps_the_cursor_selection_and_system_clipboard() {
 }
 
 #[test]
-fn server_hostname_connects_asynchronously_and_can_be_cancelled() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_server_hostname_connects_asynchronously_and_can_be_cancelled() {
     let server = TestRoomServer::new();
     let mut app = address_app(network::Choice::Server);
     app.world_mut()
@@ -161,7 +162,8 @@ fn server_hostname_connects_asynchronously_and_can_be_cancelled() {
 }
 
 #[test]
-fn server_browser_connects_to_an_ipv6_listener() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_server_browser_connects_to_an_ipv6_listener() {
     let mut service = nfm_server::Service::bind(
         nfm_config::Server {
             bind: "[::1]:0".parse().unwrap(),
@@ -199,7 +201,8 @@ pub(super) fn shape_editors(
 }
 
 #[test]
-fn p2p_players_join_using_hostnames_or_ipv6() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_p2p_players_join_using_hostnames_or_ipv6() {
     for bind in ["127.0.0.1:0", "[::1]:0"] {
         let mut host = home_app();
         {

@@ -177,11 +177,13 @@ fn start_race(services: &mut [&mut nfm_server::Service], apps: &mut [&mut App]) 
     });
 }
 #[test]
-fn regional_races_stay_discoverable_during_drain_and_the_room_moves_after_return() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_regional_races_stay_discoverable_during_drain_and_the_room_moves_after_return() {
     draining_race(false);
 }
 #[test]
-fn regional_races_retarget_when_the_replacement_drains_before_race_end() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_regional_races_retarget_when_the_replacement_drains_before_race_end() {
     draining_race(true);
 }
 fn draining_race(chain: bool) {

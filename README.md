@@ -1107,10 +1107,19 @@ sockets, sleeps, or a separate headless executable:
 
 ```sh
 just test-sim
+just test-rendering
 cargo test --locked -p nfm-content
 cargo test --locked -p nfm-net
 cargo test --locked -p nfm-game # asset pipeline tests; no window
 ```
+
+Game integration tests that need real sockets are opt-in. Run
+`just test-game-network` on a host with local TCP and UDP traffic, IPv4 and
+IPv6 loopback, and working localhost resolution. Mark new socket-dependent
+game tests with `#[ignore]` and prefix their names with `network_` for that
+suite. Multicast discovery still requires its own explicit test. In-memory
+protocol tests remain in the regular game suite. Other workspace crates,
+including `nfm-net` and `nfm-server`, have their own networking tests.
 
 Calling `Simulation::step` in a loop is unpaced: simulation time advances as
 fast as the host can execute ticks. `race.tick_hz` selects the physics timestep;

@@ -101,7 +101,8 @@ fn native_tick_rate_entry_edits_validates_saves_and_cancels() {
 }
 
 #[test]
-fn newly_hosted_p2p_rooms_use_the_main_preference_without_a_room_rate_editor() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_newly_hosted_p2p_rooms_use_the_main_preference_without_a_room_rate_editor() {
     let preferences = nfm_config::Settings {
         tick_hz: 144,
         ai_planning_interval_ticks: Some(6),

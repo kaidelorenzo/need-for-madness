@@ -528,7 +528,8 @@ mod tests {
         assert!(!app.world().contains_resource::<Race>());
     }
     #[test]
-    fn committed_authority_join_has_no_placeholder_selection_or_agreed_settings() {
+    #[ignore = "requires local networking; run just test-game-network"]
+    fn network_committed_authority_join_has_no_placeholder_selection_or_agreed_settings() {
         let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let source = format!(
             "[race]\nstage='missing.txt'\ncars=[]\nbots=65535\n[client]\nconnect='{}'",
@@ -565,7 +566,8 @@ mod tests {
         assert_eq!(app.world().resource::<SelectionPaths>().cars.len(), 0);
     }
     #[test]
-    fn casual_guests_load_host_settings_and_join_the_udp_mesh_through_bevy() {
+    #[ignore = "requires local networking; run just test-game-network"]
+    fn network_casual_guests_load_host_settings_and_join_the_udp_mesh_through_bevy() {
         let options = RaceOptions {
             stage: "8".into(),
             cars: vec!["formula7".into()],
@@ -663,7 +665,8 @@ mod tests {
         })
     }
     #[test]
-    fn connected_app_uses_host_selections_before_loading_any_local_race() {
+    #[ignore = "requires local networking; run just test-game-network"]
+    fn network_connected_app_uses_host_selections_before_loading_any_local_race() {
         let host = RaceOptions {
             stage: "8".into(),
             cars: vec!["formula7".into(), "king".into()],
@@ -867,7 +870,8 @@ mod tests {
         }
     }
     #[test]
-    fn server_roster_places_bots_after_all_humans_before_race_start() {
+    #[ignore = "requires local networking; run just test-game-network"]
+    fn network_server_roster_places_bots_after_all_humans_before_race_start() {
         let options = RaceOptions {
             bots: 1,
             ..default()

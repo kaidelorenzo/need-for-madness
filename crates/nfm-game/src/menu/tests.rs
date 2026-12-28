@@ -1136,7 +1136,8 @@ fn join_connect_requires_a_valid_host_address() {
 }
 
 #[test]
-fn an_unavailable_server_shows_an_error_and_allows_retry_and_back() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_an_unavailable_server_shows_an_error_and_allows_retry_and_back() {
     let reserved = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let mut app = home_app();
     app.world_mut()
@@ -1171,7 +1172,8 @@ fn an_unavailable_server_shows_an_error_and_allows_retry_and_back() {
 }
 
 #[test]
-fn configured_server_connections_open_the_room_browser_once() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_configured_server_connections_open_the_room_browser_once() {
     let reserved = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let mut config = crate::default_game_config();
     config.client.connect = Some(reserved.local_addr().unwrap());
@@ -1292,7 +1294,8 @@ fn room_view(app: &App) -> Option<&nfm_net::lobby::View> {
 }
 #[test]
 #[allow(clippy::too_many_lines)]
-fn server_menu_browses_creates_and_joins_independent_rooms() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_server_menu_browses_creates_and_joins_independent_rooms() {
     let config = nfm_config::Server {
         bind: "127.0.0.1:0".parse().unwrap(),
         ..default()
@@ -1585,7 +1588,8 @@ fn server_menu_browses_creates_and_joins_independent_rooms() {
 
 #[test]
 #[allow(clippy::too_many_lines)]
-fn interactive_lobbies_share_content_and_return_in_both_modes() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_interactive_lobbies_share_content_and_return_in_both_modes() {
     for (dedicated, custom) in [(false, false), (false, true), (true, true)] {
         let host_root = tempfile::tempdir().unwrap();
         let guest_root = tempfile::tempdir().unwrap();
@@ -2270,7 +2274,8 @@ fn configured_races_also_return_to_the_menu_and_can_launch_again() {
 }
 
 #[test]
-fn escape_cancels_configured_startup_before_a_race_exists() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_escape_cancels_configured_startup_before_a_race_exists() {
     let mut app = launch_app(false);
     let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     app.world_mut().resource_mut::<RacePlugin>().launch =
@@ -3235,7 +3240,8 @@ fn pump_apps(apps: &mut [&mut App], done: impl Fn(&[&mut App]) -> bool) {
 
 #[test]
 #[allow(clippy::too_many_lines)]
-fn private_room_keys_public_visibility_and_live_spectators() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_private_room_keys_public_visibility_and_live_spectators() {
     let server = TestRoomServer::new();
     let mut host = home_app();
     let mut watcher = home_app();
@@ -3501,7 +3507,8 @@ fn casual_lobby() -> (App, App, std::net::SocketAddr) {
 }
 
 #[test]
-fn casual_host_has_no_lobby_visibility_toggle() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_casual_host_has_no_lobby_visibility_toggle() {
     let (mut host, _guest, _) = casual_lobby();
     assert!(!room_view(&host).unwrap().listed);
     button(&mut host, navigation::Intent::Menu(Action::Capacity));
@@ -3515,7 +3522,8 @@ fn casual_host_has_no_lobby_visibility_toggle() {
 }
 
 #[test]
-fn casual_lobby_capacity_wraps_at_seven() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_casual_lobby_capacity_wraps_at_seven() {
     let (mut host, _guest, _) = casual_lobby();
     for expected in [2, 3, 4, 5, 6, 7, 2] {
         action(&mut host, Action::Capacity);
@@ -3524,7 +3532,8 @@ fn casual_lobby_capacity_wraps_at_seven() {
 }
 
 #[test]
-fn lobby_bot_fill_toggles_and_uses_the_racer_limit() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_lobby_bot_fill_toggles_and_uses_the_racer_limit() {
     let (mut host, mut guest, _) = casual_lobby();
     let control = navigation::Intent::Menu(Action::Bots);
     let entity = button(&mut host, control);
@@ -3570,7 +3579,8 @@ fn lobby_bot_fill_toggles_and_uses_the_racer_limit() {
 }
 
 #[test]
-fn changing_lobby_tracks_restores_track_default_laps_for_everyone() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_changing_lobby_tracks_restores_track_default_laps_for_everyone() {
     let (mut host, mut guest, _) = casual_lobby();
     let before = room_view(&host).unwrap().settings.clone();
     action(&mut host, Action::Laps);
@@ -3595,7 +3605,8 @@ fn changing_lobby_tracks_restores_track_default_laps_for_everyone() {
 }
 
 #[test]
-fn room_operation_discards_a_package_for_an_outdated_roster() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_room_operation_discards_a_package_for_an_outdated_roster() {
     let (mut host, mut guest, _) = casual_lobby();
     let target = guest
         .world()
@@ -3649,7 +3660,8 @@ fn room_operation_discards_a_package_for_an_outdated_roster() {
 }
 
 #[test]
-fn leaving_cancels_an_uncommitted_host_transfer() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_leaving_cancels_an_uncommitted_host_transfer() {
     let (mut host, mut guest, _) = casual_lobby();
     let target = guest
         .world()
@@ -3678,7 +3690,8 @@ fn leaving_cancels_an_uncommitted_host_transfer() {
 }
 
 #[test]
-fn a_driver_loading_race_content_observes_a_return_to_the_lobby() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_a_driver_loading_race_content_observes_a_return_to_the_lobby() {
     let (mut host, mut guest, _) = casual_lobby();
     ready_player(&mut host);
     ready_player(&mut guest);
@@ -3728,7 +3741,8 @@ fn enter_casual(app: &mut App, address: std::net::SocketAddr, choice: network::C
 }
 
 #[test]
-fn menu_rejoin_restores_the_player_using_a_session_ticket() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_menu_rejoin_restores_the_player_using_a_session_ticket() {
     let (mut host, mut guest, _) = casual_lobby();
     action(&mut guest, Action::Confirm);
     action(&mut guest, Action::Next);
@@ -3801,7 +3815,8 @@ fn menu_rejoin_restores_the_player_using_a_session_ticket() {
 }
 
 #[test]
-fn creator_can_rejoin_an_empty_private_server_room() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_creator_can_rejoin_an_empty_private_server_room() {
     let server = TestRoomServer::new();
     let mut creator = home_app();
     server.browse(&mut creator);
@@ -3850,7 +3865,8 @@ fn creator_can_rejoin_an_empty_private_server_room() {
 
 #[test]
 #[allow(clippy::too_many_lines)]
-fn p2p_menu_spectators_join_before_and_during_racing_and_return() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_p2p_menu_spectators_join_before_and_during_racing_and_return() {
     use crate::race::{PauseChoice, PausePage, RaceUi};
 
     let (mut host, mut driver, address) = casual_lobby();
@@ -4026,7 +4042,8 @@ fn p2p_menu_spectators_join_before_and_during_racing_and_return() {
 }
 
 #[test]
-fn player_row_transfers_host_controls_and_the_new_host_can_run_races() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_player_row_transfers_host_controls_and_the_new_host_can_run_races() {
     for dedicated in [false, true] {
         let server = dedicated.then(TestRoomServer::new);
         let (mut host, mut guest) = if let Some(server) = &server {
@@ -4202,7 +4219,8 @@ fn three_player_room(dedicated: bool) -> (App, App, App, Option<TestRoomServer>)
 }
 
 #[test]
-fn owner_can_watch_a_race_rejoin_and_leave_without_closing_the_room() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_owner_can_watch_a_race_rejoin_and_leave_without_closing_the_room() {
     for dedicated in [false, true] {
         let (mut host, mut a, mut b, _server) = three_player_room(dedicated);
         let new_owner = room_view(&host).unwrap().members[1].id;
@@ -4304,7 +4322,8 @@ fn owner_can_watch_a_race_rejoin_and_leave_without_closing_the_room() {
 }
 
 #[test]
-fn an_all_spectator_server_room_stays_open_and_the_next_driver_becomes_owner() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_an_all_spectator_server_room_stays_open_and_the_next_driver_becomes_owner() {
     let (mut host, mut a, mut b, _server) = three_player_room(true);
     for index in 0..3 {
         let mut apps = [&mut host, &mut a, &mut b];
@@ -4351,7 +4370,8 @@ fn an_all_spectator_server_room_stays_open_and_the_next_driver_becomes_owner() {
 }
 
 #[test]
-fn a_running_p2p_race_survives_listener_loss_and_returns_to_its_room() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_a_running_p2p_race_survives_listener_loss_and_returns_to_its_room() {
     for crash in [false, true] {
         let (mut host, mut a, mut b, _) = three_player_room(false);
         let mut rules = room_view(&host).unwrap().settings.clone();
@@ -4446,7 +4466,8 @@ fn a_running_p2p_race_survives_listener_loss_and_returns_to_its_room() {
 }
 
 #[test]
-fn a_two_driver_race_can_handoff_with_the_leaving_hosts_vote() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_a_two_driver_race_can_handoff_with_the_leaving_hosts_vote() {
     let (mut host, mut guest, _) = casual_lobby();
     ready_player(&mut host);
     ready_player(&mut guest);
@@ -4743,7 +4764,8 @@ fn session_paint_is_remembered_per_model_and_resets_in_a_new_app() {
 }
 
 #[test]
-fn lobby_preview_shares_painted_grid_and_keeps_the_guest_position_at_launch() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_lobby_preview_shares_painted_grid_and_keeps_the_guest_position_at_launch() {
     let (mut host, mut guest, _) = casual_lobby();
     if room_view(&host).unwrap().settings.fill_bots {
         action(&mut host, Action::Bots);

@@ -9,7 +9,8 @@ fn lobby_hint(app: &mut App) -> String {
 }
 
 #[test]
-fn lan_listing_uses_listener_identity_and_respects_visibility_after_controls_transfer() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_lan_listing_uses_listener_identity_and_respects_visibility_after_controls_transfer() {
     let (mut host, mut guest, address) = casual_lobby();
     assert!(lobby_hint(&mut host).contains(&format!("Local port {} | ", address.port())));
     let announcement = |app: &App| {
@@ -135,7 +136,8 @@ fn nearby_browser_back_returns_to_multiplayer() {
 }
 
 #[test]
-fn nearby_host_choices_explain_connections_and_back_restores_initial_focus() {
+#[ignore = "requires local networking; run just test-game-network"]
+fn network_nearby_host_choices_explain_connections_and_back_restores_initial_focus() {
     use navigation::Intent;
     let mut app = home_app();
     *app.world_mut().resource_mut::<Page>() = Page::Nearby;

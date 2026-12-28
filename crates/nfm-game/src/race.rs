@@ -583,7 +583,8 @@ mod tests {
     }
 
     #[test]
-    fn casual_clients_start_count_down_and_drive_through_bevy_schedules() {
+    #[ignore = "requires local networking; run just test-game-network"]
+    fn network_casual_clients_start_count_down_and_drive_through_bevy_schedules() {
         use super::*;
         let apps = running_casual_apps();
         let target = 10;
@@ -603,7 +604,8 @@ mod tests {
     }
 
     #[test]
-    fn casual_race_keeps_advancing_and_agrees_while_one_menu_is_open() {
+    #[ignore = "requires local networking; run just test-game-network"]
+    fn network_casual_race_keeps_advancing_and_agrees_while_one_menu_is_open() {
         use super::*;
         use std::time::{Duration, Instant};
         let mut apps = running_casual_apps();
@@ -642,7 +644,8 @@ mod tests {
     }
 
     #[test]
-    fn casual_restart_requests_flow_through_the_fixed_schedule() {
+    #[ignore = "requires local networking; run just test-game-network"]
+    fn network_casual_restart_requests_flow_through_the_fixed_schedule() {
         use super::*;
         use std::time::{Duration, Instant};
         let mut apps = running_casual_apps();
