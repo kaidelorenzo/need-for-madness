@@ -3061,6 +3061,7 @@ fn fullscreen_settings_keep_button_window_and_save_in_sync() {
 #[test]
 fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_future_rules() {
     use bevy::camera::Hdr;
+    use bevy::light::ShadowFilteringMethod;
     let mut config = crate::default_game_config();
     config.race.tick_hz = 21;
     let mut app = app_with_config(config, true);
@@ -3138,10 +3139,21 @@ fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_futur
     wait(&mut app, World::contains_resource::<Race>);
     assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 21);
     assert_eq!(*app.world().get::<Msaa>(camera).unwrap(), Msaa::Off);
+    assert_eq!(
+        app.world().get::<ShadowFilteringMethod>(camera),
+        Some(&ShadowFilteringMethod::Hardware2x2)
+    );
     return_to_menu(&mut app);
     assert_eq!(*app.world().resource::<Page>(), Page::Home);
     activate(&mut app, navigation::Intent::Settings);
     assert!(app.world().resource::<settings::Panel>().open);
+    activate(&mut app, hdr);
+    settings_key(&mut app, KeyCode::Escape);
+    wait(&mut app, |world| !world.resource::<settings::Panel>().open);
+    assert_eq!(
+        app.world().get::<ShadowFilteringMethod>(camera),
+        Some(&ShadowFilteringMethod::default())
+    );
 }
 
 fn lobby_view(app: &App) -> Option<nfm_net::lobby::View> {

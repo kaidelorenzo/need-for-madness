@@ -140,6 +140,57 @@ SDR replay signaled completion. The driver cache was left intact. These runs
 check when pipelines were requested. Cold startup cost and coverage for
 other materials, effects and settings remain unmeasured.
 
+## Native SDR shadow filtering, 2026-12-28
+
+The release game ran `examples/races/offline.toml` (Stage 26, four bots)
+for 110 seconds per run at fullscreen 1920×1080, 60 Hz, HDR off and MSAA
+off. The player supplied no driving input. Both runs used DX12,
+`WGPU_DEBUG=0` and `RUST_LOG=warn,nfm_game::display::performance=debug`.
+The table uses the last twelve five-second FPS reports and the last thirty
+two-second reports for each timing metric. Each p95 column is the median
+of the reported window percentiles.
+
+| Shadow filter | Median FPS | GPU samples over 16.67 ms | GPU p95 | App interval p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Gaussian | 48.1 | 1114/2079 (53.6%) | 18.5 ms | 37.7 ms |
+| Hardware 2×2 | 50.7 | 384/2446 (15.7%) | 17.1 ms | 37.8 ms |
+
+The hardware filter keeps the existing shadow map, lighting and fog, with
+sharper shadow edges. GPU budget misses decreased in this comparison.
+Long app frame intervals persisted. One run per configuration cannot
+establish sustained 60 FPS or performance on other tracks.
+
+A follow-up run with the hardware filter, `WGPU_BACKEND=vulkan` and
+adapter logging enabled measured 56.6 median FPS, 160/3382 GPU samples
+over budget (4.7%), 16.1 ms GPU p95 and 21.5 ms app interval p95 using
+the same windows. The override applied only to the test process.
+
+## Single-sun ground shader, 2026-12-28
+
+The same Stage 26 setup and reporting windows were used for consecutive
+release comparisons with adapter logging enabled. Both builds used hardware
+2×2 shadow filtering. Each pair ran the previous executable first and the
+specialized ground shader second. The driver cache was left intact.
+
+| Backend and ground shader | Median FPS | GPU samples over 16.67 ms | GPU p95 | App interval p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Vulkan standard | 57.2 | 472/3389 | 16.9 ms | 21.1 ms |
+| Vulkan single sun | 60.0 | 33/3533 | 14.5 ms | 19.8 ms |
+| DX12 standard | 50.0 | 303/2415 | 16.9 ms | 38.3 ms |
+| DX12 single sun | 60.0 | 0/3432 | 14.0 ms | 18.7 ms |
+
+The final DX12 five-second means ranged from 59.7 to 60.1 FPS. An earlier
+DX12 run with the new shader measured 59.9 median FPS with a low of 55.1.
+The first Vulkan run had a long startup interruption of unknown origin and
+measured 59.1 median FPS in its final minute. GPU timestamps cover sampled
+render work only. Occasional longer app frames remain, and this stationary
+test does not cover active driving, other stages or display presentation.
+
+The offscreen ground comparison passed on DX12 and Vulkan with a tolerance
+of two byte values per RGB channel against the standard shader. See
+[rough-road presentation](../rough-road-presentation.md) for the shader
+assumptions and test coverage.
+
 ## Windows crash evidence
 
 The two older 0xc0000005 faults were in igvk64.dll. The Intel adapter

@@ -52,9 +52,21 @@ filter the relevant artwork through the same traversal.
 ## Bevy integration and cost
 
 A small material extension selects opaque color output without relief depth
-writes. It uses Bevy's standard shaders: there is **no new relief shader**.
-Ground/background materials likewise use standard material preparation and
-batching. Private markers route their prepared draws by main-world entity.
+writes. Raised relief uses Bevy's standard shaders. The flat road and textured
+field use a specialized fragment shader (`ground.wesl`) with the same material
+bindings. It calls Bevy's directional and ambient lighting functions directly,
+including specular response, shadow filtering, fog and the display transform.
+This avoids reading clustered light lists on each ground pixel. Authored
+unlit artwork still bypasses lighting. The blended preview fade keeps the
+standard shader.
+
+This specialization assumes nonmetallic ground, one sun and sky fill. Car
+lamps are emissive surfaces. Revisit the shader if adding local lights,
+additional suns or reflective metal to the ground. The offscreen test
+`ground_lighting_matches_standard_material` compares RGB readbacks against
+the standard material for SDR without MSAA and HDR with 4× MSAA.
+
+Private markers route prepared draws by main-world entity.
 The queues are temporarily partitioned after batching and restored after the
 transparent pass, preserving Bevy's retained queue across frames. Materials
 are distinct across these groups so a batch never straddles the partition.

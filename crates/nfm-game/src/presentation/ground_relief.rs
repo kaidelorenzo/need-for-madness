@@ -66,6 +66,7 @@ pub(super) fn install(app: &mut App) {
         .world()
         .contains_resource::<Assets<bevy::shader::Shader>>()
     {
+        super::road_material::install(app);
         app.add_plugins(MaterialPlugin::<ReliefMaterial>::default());
     }
     app.init_resource::<Assets<Mesh>>()

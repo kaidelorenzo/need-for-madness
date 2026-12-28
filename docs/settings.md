@@ -79,6 +79,10 @@ use the reduced dimensions. At 1/2 they process a quarter of the pixels.
 The final upscale, UI and presentation still use the full output resolution.
 Simulation work is unchanged.
 
+With HDR and MSAA both off, the game uses hardware 2×2 shadow filtering
+to reduce the cost of drawing roads and terrain. Car shadows remain visible
+with sharper edges. Enabling either HDR or MSAA restores the Gaussian filter.
+
 Launch files contain race/session information: track, cars, player selections,
 bots, game rules, content paths and server/P2P connection details. They cannot
 contain `[client.display]`, `[client.music]`, `[client.effects]` or

@@ -118,6 +118,16 @@ pub(crate) const fn multisampling(samples: nfm_config::MsaaSamples) -> Msaa {
     }
 }
 
+pub(crate) fn shadow_filter(hdr: bool, samples: Msaa) -> bevy::light::ShadowFilteringMethod {
+    // The nearby car shadow cascade covers most road pixels. Use a single
+    // hardware-filtered lookup in the lowest-cost display configuration.
+    if !hdr && samples == Msaa::Off {
+        bevy::light::ShadowFilteringMethod::Hardware2x2
+    } else {
+        bevy::light::ShadowFilteringMethod::default()
+    }
+}
+
 impl Plugin for PresentationPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<crate::menu::theme::Theme>();
@@ -495,6 +505,7 @@ fn spawn_camera(
         ImpactShake::default(),
         Transform::from_xyz(-3.0, 6.0, -12.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
+    camera.insert(shadow_filter(hdr, multisampling(msaa)));
     if hdr {
         // Keep scene lighting in a floating-point target until the display transform.
         camera.insert(Hdr);

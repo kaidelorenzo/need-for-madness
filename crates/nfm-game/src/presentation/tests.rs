@@ -26,6 +26,29 @@ fn presentation_schedule_initializes_without_a_renderer() {
 }
 
 #[test]
+fn sdr_without_msaa_starts_with_hardware_shadow_filtering() {
+    use bevy::light::ShadowFilteringMethod;
+    let mut app = bevy::prelude::App::new();
+    app.insert_resource(super::RenderingSettings::new(
+        false,
+        nfm_config::MsaaSamples::Off,
+    ));
+    app.add_plugins((bevy::prelude::MinimalPlugins, super::PresentationPlugin));
+    app.update();
+    let mut cameras = app
+        .world_mut()
+        .query_filtered::<&ShadowFilteringMethod, bevy::prelude::With<super::RaceCamera>>();
+    assert_eq!(
+        *cameras.single(app.world()).unwrap(),
+        ShadowFilteringMethod::Hardware2x2
+    );
+    assert_eq!(
+        super::shadow_filter(false, bevy::prelude::Msaa::Sample2),
+        ShadowFilteringMethod::default()
+    );
+}
+
+#[test]
 fn ldr_camera_keeps_pbr_exposure_without_hdr_postprocessing() {
     let mut app = bevy::prelude::App::new();
     app.insert_resource(super::RenderingSettings::new(

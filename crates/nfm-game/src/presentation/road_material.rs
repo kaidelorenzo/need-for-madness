@@ -10,6 +10,20 @@ use bevy::{
 
 pub(crate) type StageMaterial = ExtendedMaterial<StandardMaterial, RoadDepth>;
 
+const GROUND_SHADER: Handle<Shader> =
+    bevy::asset::uuid_handle!("1558dfec-4581-44c1-a505-c794553c4df3");
+
+pub(super) fn install(app: &mut App) {
+    let shader = Shader::from_wesl(
+        include_str!("ground.wesl"),
+        "embedded://nfm_game/presentation/ground.wesl",
+    );
+    app.world_mut()
+        .resource_mut::<Assets<Shader>>()
+        .insert(GROUND_SHADER.id(), shader)
+        .expect("fixed ground shader asset ID");
+}
+
 // The base material's depth-bias key already distinguishes the authored layers.
 #[derive(Asset, AsBindGroup, TypePath, Clone, Default, Debug)]
 #[bind_group_data(RoadKey)]
@@ -35,6 +49,11 @@ impl MaterialExtension for RoadDepth {
     ) -> Result<(), SpecializedMeshPipelineError> {
         if key.bind_group_data.early {
             super::ground_relief::opaque_pipeline(descriptor);
+            descriptor
+                .fragment
+                .as_mut()
+                .expect("ground color pass")
+                .shader = GROUND_SHADER;
         }
         if let Some(depth) = descriptor.depth_stencil.as_mut() {
             polygon_offset(&mut depth.bias);

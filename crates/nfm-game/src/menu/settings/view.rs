@@ -258,6 +258,11 @@ pub(super) fn apply(
             return;
         }
     }
+    if hdr != requested || *msaa != samples {
+        commands
+            .entity(entity)
+            .insert(crate::presentation::shadow_filter(requested, samples));
+    }
     msaa.set_if_neq(samples);
     if hdr != requested {
         if requested {
