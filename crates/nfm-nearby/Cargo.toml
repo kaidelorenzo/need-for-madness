@@ -5,6 +5,14 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+wifi-direct-helper = ["zbus/service"]
+
+[[bin]]
+name = "nfm-wifi-direct"
+path = "src/bin/wifi_direct.rs"
+required-features = ["wifi-direct-helper"]
+
 [dependencies]
 serde.workspace = true
 postcard.workspace = true

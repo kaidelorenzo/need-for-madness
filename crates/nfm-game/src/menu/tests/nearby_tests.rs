@@ -160,6 +160,13 @@ fn nearby_host_choices_explain_connections_and_back_restores_initial_focus() {
     for platform in ["Windows", "Linux", "macOS"] {
         assert!(tip(&mut app).contains(platform));
     }
+    #[cfg(target_os = "linux")]
+    {
+        focus(&mut app, Intent::Menu(Action::HostDirect));
+        app.update();
+        assert!(tip(&mut app).contains("nfm-wifi-direct"));
+        assert!(!app.world().resource::<nearby::Nearby>().direct.searching());
+    }
     focus(&mut app, Intent::Menu(Action::HostBluetooth));
     app.update();
     assert!(tip(&mut app).contains("No Wi-Fi"));

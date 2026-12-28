@@ -838,7 +838,7 @@ impl Lobby {
                 // after the lobby opens. Resolve the complete endpoint before admission.
                 if self.host.is_unspecified()
                     && let Network::Wifi(link) = self.reserved_socket.network()
-                    && let address = link.address()?
+                    && let address = link.route_address()?
                     && !address.ip().is_unspecified()
                 {
                     self.host = address.into();

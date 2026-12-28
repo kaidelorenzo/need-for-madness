@@ -8,7 +8,7 @@ use std::{future::Future, io, net::SocketAddr, time::Duration};
 pub(super) enum Stage {
     RequestingWifiDetails,
     JoiningWifi,
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     ConnectingDirect,
     ConnectingGame,
 }
@@ -17,7 +17,7 @@ impl Stage {
         match self {
             Self::RequestingWifiDetails => "Getting Wi-Fi details over Bluetooth...",
             Self::JoiningWifi => "Joining the host's Wi-Fi network...",
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             Self::ConnectingDirect => "Establishing Wi-Fi Direct connection...",
             Self::ConnectingGame => "Connecting to game over Wi-Fi...",
         }

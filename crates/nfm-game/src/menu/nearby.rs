@@ -2,6 +2,9 @@
 use super::{Page, network::NetworkMenu};
 use bevy::prelude::*;
 use nfm_nearby::lan::{Announcement, Discovery};
+#[cfg(target_os = "linux")]
+#[path = "nearby/linux_direct.rs"]
+mod direct;
 mod pairing;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -12,7 +15,7 @@ pub(super) enum Target {
         radio: NativeKind,
     },
     Hotspot(nfm_net::NativeAddress),
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     Direct {
         device: String,
     },
@@ -42,6 +45,10 @@ impl Game {
             Target::Hotspot(_) => {
                 "Windows, macOS and Linux. Bluetooth finds the host, then the game joins its temporary Wi-Fi network. Your current Wi-Fi connection may be interrupted."
             }
+            #[cfg(target_os = "linux")]
+            Target::Direct { .. } => {
+                "Linux only. Ask the host to allow one Wi-Fi Direct guest, then press Join."
+            }
             #[cfg(target_os = "windows")]
             Target::Direct { .. } => {
                 "Windows only. Connect over Wi-Fi Direct without a router or internet."
@@ -61,7 +68,7 @@ impl Game {
                 ..
             } => "Apple nearby",
             Target::Hotspot(_) => "Wi-Fi via Bluetooth",
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             Target::Direct { .. } => "Wi-Fi Direct",
         }
     }
@@ -78,7 +85,7 @@ pub(super) enum NativeKind {
 #[derive(Clone, Copy)]
 pub(super) enum WifiMode {
     Hotspot,
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     Direct,
 }
 #[derive(Default)]
@@ -103,7 +110,7 @@ pub(super) struct Nearby {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub hotspot: hotspot::Controller,
     radio_error: Option<String>,
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub direct: direct::Controller,
     connection: connection::Connection,
     failed: bool,
@@ -186,7 +193,7 @@ impl Nearby {
             Network::Wifi(_) | Network::Ip => Some(
                 match self.wifi_mode? {
                     WifiMode::Hotspot => "Wi-Fi hotspot",
-                    #[cfg(target_os = "windows")]
+                    #[cfg(any(target_os = "linux", target_os = "windows"))]
                     WifiMode::Direct => "Wi-Fi Direct",
                 }
                 .into(),
@@ -233,7 +240,7 @@ impl Nearby {
                 radio: NativeKind::Apple,
                 ..
             }) => "Connecting through Apple nearby...",
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             Some(Target::Direct { .. }) => self
                 .connection
                 .stage()
@@ -245,6 +252,8 @@ impl Nearby {
     pub fn retry(&mut self) {
         #[cfg(target_os = "windows")]
         self.direct.refresh();
+        #[cfg(target_os = "linux")]
+        self.direct.stop_search();
         self.discovery = None;
         self.failed = false;
         self.error = None;
@@ -335,16 +344,24 @@ impl Nearby {
         self.wifi_mode = Some(WifiMode::Hotspot);
         Ok(())
     }
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn connect_direct(
         &mut self,
         peer: nfm_nearby::direct::Peer,
         spectating: bool,
     ) -> std::io::Result<()> {
+        #[cfg(target_os = "linux")]
+        let session = self.direct.take_session()?;
         self.connection.begin(
             spectating,
             connection::Stage::ConnectingDirect,
+            #[cfg(target_os = "linux")]
+            std::time::Duration::from_secs(65),
+            #[cfg(target_os = "windows")]
             std::time::Duration::from_secs(20),
+            #[cfg(target_os = "linux")]
+            move |_| direct::connect(session, peer),
+            #[cfg(target_os = "windows")]
             move |_| direct::connect(peer),
         )?;
         self.wifi_mode = Some(WifiMode::Direct);
@@ -376,6 +393,10 @@ pub(super) fn host_help(action: super::Action) -> Option<&'static str> {
         Action::HostApple => Some(
             "macOS only. Connect nearby Macs using Apple's nearby networking. No router or internet required.",
         ),
+        #[cfg(target_os = "linux")]
+        Action::HostDirect => Some(
+            "Linux only. Requires nfm-wifi-direct and interrupts normal Wi-Fi. Allow each guest in the lobby.",
+        ),
         #[cfg(target_os = "windows")]
         Action::HostDirect => {
             Some("Windows only. Connect over Wi-Fi Direct without a router or internet.")
@@ -385,10 +406,14 @@ pub(super) fn host_help(action: super::Action) -> Option<&'static str> {
 }
 
 pub(super) fn install(app: &mut App) {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    app.add_systems(Last, pairing::shutdown.in_set(bevy::app::OnAppExitSystems));
     #[cfg(target_os = "linux")]
     app.add_systems(
         Last,
-        pairing::close_on_exit.in_set(bevy::app::OnAppExitSystems),
+        pairing::close_on_exit
+            .before(pairing::shutdown)
+            .in_set(bevy::app::OnAppExitSystems),
     );
     app.add_systems(Update, pairing::update.after(super::actions::apply));
     app.add_systems(Update, poll_ip.before(super::network::poll));
@@ -420,7 +445,7 @@ fn poll_ip(
         nearby.wifi_mode = None;
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         nearby.hotspot.stop_host();
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         nearby.direct.stop_host();
     } else if let Some(network) = network.as_mut()
         && let Some(result) = nearby.connection.poll()
@@ -528,6 +553,13 @@ fn update(
     }
     #[cfg(target_os = "windows")]
     nearby.direct.update(browsing, native);
+    #[cfg(target_os = "linux")]
+    {
+        if !matches!(page.as_deref(), Some(Page::Nearby | Page::NearbyDetails)) {
+            nearby.direct.stop_search();
+        }
+        nearby.direct.update(native);
+    }
     nearby.poll_lan(browsing, hosted);
     nearby.list_games(browsing);
 }
@@ -649,8 +681,11 @@ impl Nearby {
                     }
                 }
             }
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             {
+                #[cfg(target_os = "linux")]
+                let games = self.direct.games();
+                #[cfg(target_os = "windows")]
                 let games = self.direct.games.clone();
                 for peer in games {
                     if !self

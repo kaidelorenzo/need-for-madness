@@ -1,0 +1,21 @@
+[Unit]
+Description=Need for Madness Wi-Fi Direct helper
+After=NetworkManager.service wpa_supplicant.service
+Wants=NetworkManager.service wpa_supplicant.service
+
+[Service]
+Type=dbus
+BusName=org.needformadness.WifiDirect1
+ExecStart=/usr/libexec/nfm-wifi-direct
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET6 AF_NETLINK AF_INET
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes

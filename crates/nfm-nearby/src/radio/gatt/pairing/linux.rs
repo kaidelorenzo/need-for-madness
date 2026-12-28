@@ -27,7 +27,9 @@ impl Drop for TemporaryBond {
     fn drop(&mut self) {
         let adapter = self.0.clone();
         let address = self.1;
+        let pending = crate::radio::shutdown::Pending::new();
         match nfm_runtime::spawn(async move {
+            let _pending = pending;
             match adapter.remove_device(address).await {
                 Ok(()) => tracing::info!("BlueZ removed the temporary Bluetooth pairing"),
                 Err(error) => {

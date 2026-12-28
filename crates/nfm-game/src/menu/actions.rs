@@ -251,7 +251,7 @@ impl Control<'_> {
                     self.preferences.keep_bluetooth_pairings,
                 )?;
             }
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             super::nearby::Target::Direct { device } => {
                 self.nearby.connect_direct(
                     nfm_nearby::direct::Peer {
@@ -272,6 +272,16 @@ impl Control<'_> {
         selection: &Selection,
     ) -> Result<()> {
         match action {
+            #[cfg(target_os = "linux")]
+            Action::SearchDirect if *page == Page::Nearby => {
+                if self.nearby.direct.searching() {
+                    self.nearby.direct.stop_search();
+                } else {
+                    self.nearby.direct.search()?;
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Action::AdmitDirect if *page == Page::Lobby => self.nearby.direct.admit()?,
             Action::RefreshNearby if *page == Page::Nearby => self.nearby.retry(),
             Action::ChooseNearbyHost if *page == Page::Nearby => *page = Page::NearbyHost,
             Action::SelectNearby(id) if *page == Page::Nearby => {
@@ -296,7 +306,7 @@ impl Control<'_> {
                 self.host_public_nearby(selection, nfm_net::link::Network::Nearby(hub))?;
                 *page = Page::Lobby;
             }
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             Action::HostDirect if *page == Page::NearbyHost => {
                 let link = self.host_wifi(selection)?;
                 self.nearby.direct.host(link);

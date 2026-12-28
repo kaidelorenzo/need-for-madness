@@ -375,3 +375,8 @@ impl Enrollment {
         Ok(())
     }
 }
+
+mod desktop;
+pub use desktop::Session;
+#[cfg(any(test, feature = "wifi-direct-helper"))]
+pub mod broker;

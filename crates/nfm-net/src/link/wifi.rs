@@ -18,6 +18,7 @@ struct State {
     ready: AtomicWaker,
 }
 struct Sockets {
+    local: SocketAddr,
     udp: UdpSocket,
     tcp: Mutex<TcpListener>,
 }
@@ -58,7 +59,11 @@ impl Wifi {
         address.set_port(self.0.requested.port());
         let sockets = crate::control::bind_host(address, |udp| {
             let tcp = Mutex::new(TcpListener::bind(udp.local_addr()?)?);
-            Ok(Sockets { udp, tcp })
+            Ok(Sockets {
+                local: udp.local_addr()?,
+                udp,
+                tcp,
+            })
         })
         .map_err(|e| match e {
             crate::Error::Io(error) => error,
@@ -79,6 +84,22 @@ impl Wifi {
             .sockets
             .get()
             .map_or(Ok(self.0.requested), |s| s.udp.local_addr())
+    }
+
+    pub(crate) fn route_address(&self) -> io::Result<SocketAddr> {
+        self.address().map(|a| scoped(a, 0))
+    }
+    pub(super) fn destination(&self, address: SocketAddr) -> io::Result<SocketAddr> {
+        let local = self.0.sockets.get().ok_or(io::ErrorKind::WouldBlock)?.local;
+        if let SocketAddr::V6(v6) = local
+            && v6.ip().is_unicast_link_local()
+        {
+            if !matches!(address, SocketAddr::V6(peer) if peer.ip().is_unicast_link_local()) {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            return Ok(scoped(address, v6.scope_id()));
+        }
+        Ok(address)
     }
 
     pub(super) fn udp(&self) -> io::Result<&UdpSocket> {
@@ -107,4 +128,25 @@ impl Wifi {
         self.listener()
             .map_or(Poll::Pending, |mut tcp| tcp.poll_ready(cx))
     }
+}
+
+// IPv6 zone indexes belong to one machine. A device-created network has
+// exactly one interface, so routes shared in its lobby use a neutral zone.
+pub(super) fn scoped(mut address: SocketAddr, scope: u32) -> SocketAddr {
+    if let SocketAddr::V6(v6) = &mut address
+        && v6.ip().is_unicast_link_local()
+    {
+        v6.set_scope_id(scope);
+    }
+    address
+}
+
+#[test]
+fn link_local_peer_routes_are_identical_across_wifi_adapters() {
+    let first = "[fe80::4%3]:7000".parse().unwrap();
+    let second = "[fe80::4%17]:7000".parse().unwrap();
+    assert_eq!(scoped(first, 0), scoped(second, 0));
+    assert_eq!(scoped(scoped(first, 0), 17), second);
+    let ipv4 = "192.168.0.10:7000".parse().unwrap();
+    assert_eq!(scoped(ipv4, 17), ipv4);
 }

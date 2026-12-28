@@ -108,7 +108,7 @@ or **Spectate**, or select **Host a public nearby game** and pick one mode.
 | On this network (LAN) | Windows, Linux, macOS | Discover the game on an existing network with mDNS. |
 | Bluetooth | Windows, Linux, macOS | Each guest pairs with the original host, who relays race inputs and must stay connected. |
 | Wi-Fi hotspot | Windows and Linux hosts. All three desktops can join. | Discover the game over Bluetooth and join the host’s temporary Wi-Fi network. |
-| Wi-Fi Direct | Windows | Join a Windows Wi-Fi Direct group. |
+| Wi-Fi Direct | Windows or Linux | Windows joins Windows. Linux joins Linux with the [optional Fedora helper](packaging/fedora/README.md). |
 | Apple nearby | macOS | Connect through Apple Multipeer Connectivity. |
 
 Only LAN games appear in LAN discovery. Hotspot and Wi-Fi Direct games listen

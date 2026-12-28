@@ -37,6 +37,9 @@ struct State {
 struct Manager;
 #[zbus::interface(name = "org.freedesktop.NetworkManager")]
 impl Manager {
+    fn get_devices(&self) -> Vec<OwnedObjectPath> {
+        vec![path(DEVICE)]
+    }
     fn get_device_by_ip_iface(&self, interface: &str) -> OwnedObjectPath {
         assert_eq!(interface, "wlan0");
         path(DEVICE)
@@ -45,6 +48,10 @@ impl Manager {
 struct DeviceState(Arc<State>);
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Device")]
 impl DeviceState {
+    #[zbus(property)]
+    fn interface(&self) -> &'static str {
+        "wlan0"
+    }
     #[zbus(property)]
     fn device_type(&self) -> u32 {
         2
@@ -106,6 +113,10 @@ impl Supplicant {
 struct P2p;
 #[zbus::interface(name = "fi.w1.wpa_supplicant1.Interface.P2PDevice")]
 impl P2p {
+    #[zbus(property)]
+    fn peers(&self) -> Vec<OwnedObjectPath> {
+        vec![path("/org/nfm/peer")]
+    }
     fn find(&self, options: BTreeMap<String, OwnedVariant>) {
         // Native wpa_supplicant requires INT32, despite its C unsigned timeout.
         assert_eq!(i32::try_from(&options["Timeout"]).unwrap(), 10);
@@ -170,6 +181,10 @@ struct ObservedPeer;
 #[zbus::interface(name = "fi.w1.wpa_supplicant1.Peer")]
 impl ObservedPeer {
     #[zbus(property)]
+    fn device_name(&self) -> String {
+        desktop::tag(150, 123, 7000, 1, 8)
+    }
+    #[zbus(property)]
     fn device_address(&self) -> Vec<u8> {
         vec![2, 0, 0, 0, 0, 1]
     }
@@ -204,7 +219,33 @@ impl Wps {
     }
 }
 
+struct Authority(Arc<AtomicBool>);
+#[zbus::interface(name = "org.freedesktop.PolicyKit1.Authority")]
+impl Authority {
+    fn check_authorization(
+        &self,
+        subject: (String, BTreeMap<String, OwnedVariant>),
+        action: &str,
+        details: BTreeMap<String, String>,
+        flags: u32,
+        cancel: &str,
+    ) -> ((bool, bool, BTreeMap<String, String>),) {
+        assert_eq!(subject.0, "system-bus-name");
+        assert!(
+            <&str>::try_from(&subject.1["name"])
+                .unwrap()
+                .starts_with(':')
+        );
+        assert_eq!(action, "org.needformadness.wifi-direct.acquire");
+        assert_eq!(flags, 1);
+        assert!(details.is_empty() && cancel.is_empty());
+        ((self.0.load(Ordering::Acquire), false, BTreeMap::new()),)
+    }
+}
+
 struct Fixture {
+    address: String,
+    allow: Arc<AtomicBool>,
     _daemon: Daemon,
     _server: Connection,
     bus: Connection,
@@ -234,9 +275,15 @@ impl Fixture {
             restored,
             gate: cancel.then_some(gate),
         });
+        let allow = Arc::new(AtomicBool::new(false));
         let server = zbus::connection::Builder::address(address.trim())
             .name("org.freedesktop.NetworkManager")
             .name(SERVICE)
+            .name("org.freedesktop.PolicyKit1")
+            .serve_at(
+                "/org/freedesktop/PolicyKit1/Authority",
+                Authority(allow.clone()),
+            )
             .serve_at("/org/freedesktop/NetworkManager", Manager)
             .serve_at(DEVICE, DeviceState(state.clone()))
             .serve_at(ROOT, Supplicant(state.clone()))
@@ -252,6 +299,8 @@ impl Fixture {
             .await
             .unwrap();
         Self {
+            address,
+            allow,
             _daemon: Daemon(daemon),
             _server: server,
             bus,
@@ -328,6 +377,58 @@ fn externally_reclaimed_radio_is_not_removed_by_old_owner() {
         radio.close().await;
         assert!(fixture.state.created.load(Ordering::Acquire));
         assert!(fixture.restoring.try_recv().is_err());
+    })
+    .unwrap();
+}
+
+#[test]
+fn helper_authorizes_once_isolates_callers_and_restores_after_client_death() {
+    nfm_runtime::block_on(async {
+        let f = Fixture::new(false).await;
+        let _broker = zbus::connection::Builder::address(f.address.trim())
+            .name(desktop::NAME)
+            .serve_at(desktop::PATH, broker::Broker::default())
+            .build()
+            .await
+            .unwrap();
+        let client = zbus::connection::Builder::address(f.address.trim())
+            .build()
+            .await
+            .unwrap();
+        let api = proxy(&client, desktop::NAME, desktop::PATH, desktop::NAME)
+            .await
+            .unwrap();
+        let args = (150u8, 0u64);
+        let denied: zbus::Result<()> = api.call("Acquire", &args).await;
+        assert!(denied.is_err());
+        assert!(f.state.managed.load(Ordering::Acquire));
+        f.allow.store(true, Ordering::Release);
+        let _: () = api.call("Acquire", &args).await.unwrap();
+        assert!(!f.state.managed.load(Ordering::Acquire));
+        let other = proxy(&f.bus, desktop::NAME, desktop::PATH, desktop::NAME)
+            .await
+            .unwrap();
+        assert!(
+            other
+                .call::<_, _, Vec<(String, String)>>("Games", &())
+                .await
+                .is_err()
+        );
+        assert!(other.call::<_, _, ()>("Acquire", &args).await.is_err());
+        let games: Vec<(String, String)> = api.call("Games", &()).await.unwrap();
+        assert_eq!(
+            games,
+            vec![(
+                "02:00:00:00:00:01".into(),
+                desktop::tag(150, 123, 7000, 1, 8)
+            )]
+        );
+        drop(api);
+        drop(client);
+        bounded(async { f.restoring.recv().await.map_err(failure) })
+            .await
+            .unwrap();
+        assert!(f.state.managed.load(Ordering::Acquire));
     })
     .unwrap();
 }

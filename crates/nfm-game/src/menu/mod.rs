@@ -261,8 +261,12 @@ enum Action {
     HostHotspot,
     #[cfg(target_os = "macos")]
     HostApple,
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     HostDirect,
+    #[cfg(target_os = "linux")]
+    SearchDirect,
+    #[cfg(target_os = "linux")]
+    AdmitDirect,
     Connected,
     Back,
     Launch,
@@ -331,8 +335,12 @@ impl Action {
         if self == Self::HostApple {
             return true;
         }
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         if self == Self::HostDirect {
+            return true;
+        }
+        #[cfg(target_os = "linux")]
+        if matches!(self, Self::SearchDirect | Self::AdmitDirect) {
             return true;
         }
         matches!(

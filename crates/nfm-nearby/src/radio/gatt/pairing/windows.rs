@@ -50,7 +50,9 @@ impl Drop for TemporaryBond {
                 return;
             }
         };
+        let pending = crate::radio::shutdown::Pending::new();
         match nfm_runtime::spawn(async move {
+            let _pending = pending;
             match op.await.and_then(|result| result.Status()) {
                 Ok(Removed::Unpaired | Removed::AlreadyUnpaired) => {
                     tracing::info!("Windows cleared the temporary Bluetooth pairing");

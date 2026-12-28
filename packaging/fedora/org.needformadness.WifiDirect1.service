@@ -1,0 +1,5 @@
+[D-BUS Service]
+Name=org.needformadness.WifiDirect1
+Exec=/usr/libexec/nfm-wifi-direct
+User=root
+SystemdService=nfm-wifi-direct.service

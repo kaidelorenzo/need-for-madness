@@ -1,13 +1,13 @@
 # Nearby multiplayer without internet
 
-Updated: 2026-11-13. Native adapters and physical-radio qualification are separate.
+Updated: 2026-12-27. Native adapters and physical-radio qualification are separate.
 
 | Path | Native implementation | Current platform coverage |
 | --- | --- | --- |
 | LAN with discovery | `mdns-sd`, TCP/UDP | Windows, Linux, macOS |
 | Bluetooth-only | Shared BLE GATT service with acknowledged writes | Windows, Linux, macOS adapters; physical interoperability and capacity need qualification |
 | Bluetooth discovery for hotspot | BLE setup, WPA2 association, TCP/UDP | Windows/Linux hosts, Linux/Windows/macOS clients |
-| Wi-Fi Direct | Windows Services; Linux owned wpa_supplicant group | Windows menu; Linux native backend/probe, desktop permission service and menu integration pending |
+| Wi-Fi Direct | Windows Services; Linux owned wpa_supplicant group | Windows to Windows, Linux to Linux with optional Fedora helper. Hardware qualification pending |
 | Apple Multipeer | `multipeerconnectivity-rs` | macOS; native build and hardware qualification pending |
 
 [Windows–Linux Wi-Fi investigation](windows-linux-nearby-wifi.md) records why
@@ -35,7 +35,7 @@ connection picker; it shows only modes implemented for this operating system.
 The host picker and game details show which desktops support each option.
 Windows, Linux and macOS support LAN, Bluetooth and joining hotspots hosted
 by Linux or Windows.
-Windows also offers Wi-Fi Direct and macOS offers Apple nearby. Physical
+Windows and Linux offer separate Wi-Fi Direct modes. macOS offers Apple nearby. Physical
 testing across hardware and operating systems is still pending.
 Descriptions follow keyboard/controller focus or mouse hover. LAN uses an
 existing network; the other choices explain which devices can connect and
@@ -89,8 +89,8 @@ independent snapshots, replaced on retry so old workers cannot publish into the
 new setup. There is no backend-inheritance framework or replacement networking
 runtime; futures orchestrate I/O and Bevy polls the resulting state.
 
-Linux Direct uses the separate owned native-radio API described below. This does
-not yet enable Linux Direct in the menu or replace Windows ASP with basic P2P.
+Linux Wi-Fi Direct uses the optional system helper described below. Windows
+continues to use ASP.
 
 ## Shared Bluetooth bearer
 
@@ -223,6 +223,8 @@ If the host cannot check prior pairings it preserves them. The joining device
 tracks pairings created by its own request. Each side asks the OS to remove
 temporary pairings when its Bluetooth stream closes, including failed setup.
 Streams still needed for a race stay open. Existing bonds are left alone.
+On normal application exit, Windows and Linux stop the Bluetooth workers and
+wait up to three seconds for those workers and pending removal jobs to finish.
 
 Cleanup is best effort. A crash, an OS error or a failure before the host
 receives the opening message can leave a saved pairing. For regular play
@@ -402,14 +404,23 @@ scope. It does not invent a DHCP server or guess a subnet. Disabled/unavailable
 IPv6 produces a visible failure. The first version admits peers in the lobby;
 logical lobby authority and physical group ownership are distinct.
 
-**This is a native backend and diagnostic, not yet a Linux menu option.** Typical
-supplicant system-bus policy requires a privileged broker. Before enabling it in
-the desktop game, install a narrow permission service that owns the radio lease,
-authorizes a caller with polkit and restores NM when the client bus owner dies.
-An in-process Drop guard alone cannot clean up after SIGKILL. Do not run the game
-as root or loosen the system bus policy to work around this. No system policy or
-helper is installed by the probe. Windows still uses Services/ASP, so Windows–Linux
-native Direct interoperability remains separate work.
+The Linux game requests Wi-Fi Direct only after an explicit search or host
+action. Install the [optional Fedora helper](../packaging/fedora/README.md)
+on both computers. The system service authorizes the unique caller bus name
+through polkit, then acquires the single managed Wi-Fi adapter. Only that
+connection can browse, join or open enrollment. The helper subscribes to
+owner loss and rechecks liveness after subscribing. Closing the private bus
+connection also releases the lease if the game crashes. The helper itself
+must stay running until restoration completes.
+
+A 30-byte P2P device name identifies a compatible Linux game and its initial
+lobby snapshot. The host opens push-button enrollment for one station at a
+time. Once joined, the guest accepts a current announcement for the selected
+game on the group's IPv6 multicast address `[ff12::4e46:4d31]:47001`.
+The game binds its ordinary TCP and UDP sockets to the group address.
+Interface indexes are local to each kernel. The Wi-Fi transport strips the
+link-local zone from shared routes and restores its local index for I/O.
+Windows uses Services/ASP and cannot discover this Linux group as a game.
 
 Run the native diagnostic only in an authorized test environment:
 
@@ -427,8 +438,7 @@ with a private D-Bus service. Neither qualifies physical cross-OS hardware.
 ## Remaining platform adapters
 
 - macOS hotspot creation would require a supported access point API.
-- Complete Linux Wi-Fi Direct game discovery, incoming admission and multi-client
-  integration; the native NetworkManager connection foundation/probe is available.
+- Qualify Linux Wi-Fi Direct on physical radios and investigate Windows basic P2P interoperability.
 - Mobile game builds and Android/iOS native adapters.
 - Actual radio interoperability, connection-capacity and latency qualification.
 

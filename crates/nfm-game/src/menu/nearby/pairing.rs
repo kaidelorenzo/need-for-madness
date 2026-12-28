@@ -157,6 +157,13 @@ pub(super) fn update(
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(super) fn shutdown(exits: MessageReader<AppExit>) {
+    if !exits.is_empty() {
+        nfm_nearby::radio::shutdown_bluetooth();
+    }
+}
+
 // A normal app exit can otherwise terminate the radio thread before BlueZ
 // restores PairableTimeout. Only wait at shutdown, never on a menu transition.
 #[cfg(target_os = "linux")]

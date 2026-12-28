@@ -740,6 +740,13 @@ fn nearby_text(
     nearby: &super::nearby::Nearby,
     network: &super::network::NetworkMenu,
 ) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    if matches!(page, Page::Lobby | Page::Nearby)
+        && matches!(label, Label::Hint)
+        && let Some(notice) = nearby.direct.notice()
+    {
+        return Some(notice);
+    }
     if !page.is_nearby() {
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         if page == Page::Lobby && matches!(label, Label::Hint) {

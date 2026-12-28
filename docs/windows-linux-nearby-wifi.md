@@ -3,8 +3,8 @@
 Decision updated 2026-11-13: Bluetooth now uses a common BLE GATT bearer across
 Windows, Linux and macOS. Linux Wi-Fi Direct uses a directly owned wpa_supplicant
 backend, with NetworkManager handing off only the selected radio. NetworkManager
-remains the normal Wi-Fi/hotspot backend. A normal-user permission broker, Linux
-menu integration and Windows basic-P2P alignment remain pending. The experiments
+remains the normal Wi-Fi/hotspot backend. The Linux menu now uses an optional
+[polkit helper](../packaging/fedora/README.md). Windows basic-P2P alignment remains pending. The experiments
 below explain that decision.
 
 Checked 2026-11-13 against the upstream revisions linked below, followed by real

@@ -159,6 +159,10 @@ pub use gatt::INVITE_TIMEOUT;
 #[cfg(target_os = "android")]
 pub use gatt::android::install_android_bluetooth;
 pub use gatt::pairing::{PairingOptions, PairingPrompt, PairingRequest};
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod shutdown;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub use shutdown::shutdown_bluetooth;
 mod streams;
 mod wire;
 /// Start the shared BLE GATT protocol. No Wi-Fi is used by this transport.
@@ -169,9 +173,13 @@ pub fn bluetooth(id: u64, protocol: u8) -> std::io::Result<Node> {
         return Err(std::io::ErrorKind::InvalidInput.into());
     }
     let (node, driver) = channels(id);
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let worker = shutdown::register(&driver.commands);
     std::thread::Builder::new()
         .name("nfm-bluetooth".into())
         .spawn(move || {
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            let _worker = worker;
             let result = nfm_runtime::block_on(gatt::run(&driver, protocol)).and_then(|r| r);
             if let Err(error) = result {
                 tracing::error!(%error, "Bluetooth transport stopped");

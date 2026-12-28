@@ -344,6 +344,11 @@ impl Context<'_> {
             && host
             && let Some(view) = lobby.and_then(nfm_net::lobby::Lobby::view)
         {
+            #[cfg(target_os = "linux")]
+            if self.nearby.direct.can_admit() {
+                let intent = Intent::Menu(Action::AdmitDirect);
+                specs.insert(0, Spec::new("Allow one Wi-Fi Direct guest", intent));
+            }
             if view.kind == nfm_net::lobby::Kind::Authoritative && view.room_key.is_some() {
                 specs.push(visibility_spec(view.listed));
             }
@@ -743,6 +748,15 @@ fn nearby_specs(page: Page, nearby: &crate::menu::nearby::Nearby, back: Spec) ->
             "Host a public nearby game",
             Intent::Menu(Action::ChooseNearbyHost),
         ));
+        #[cfg(target_os = "linux")]
+        specs.push(Spec::new(
+            if nearby.direct.searching() {
+                "Stop Wi-Fi Direct search"
+            } else {
+                "Search Wi-Fi Direct (interrupts Wi-Fi)"
+            },
+            Intent::Menu(Action::SearchDirect),
+        ));
         specs.push(Spec::new("Refresh", Intent::Menu(Action::RefreshNearby)));
         specs.push(back);
         return specs;
@@ -754,7 +768,7 @@ fn nearby_specs(page: Page, nearby: &crate::menu::nearby::Nearby, back: Spec) ->
         )];
         #[cfg(target_os = "macos")]
         specs.push(Spec::new("Apple nearby", Intent::Menu(Action::HostApple)));
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         specs.push(Spec::new("Wi-Fi Direct", Intent::Menu(Action::HostDirect)));
         specs.push(Spec::new("Bluetooth", Intent::Menu(Action::HostBluetooth)));
         #[cfg(any(target_os = "linux", target_os = "windows"))]
