@@ -19,6 +19,7 @@ pub(super) enum Choice {
     Nfm2,
     CustomCampaign(usize),
     Server,
+    Nearby,
     JoinCasual,
     SpectateCasual,
     HostCasual,
@@ -28,7 +29,7 @@ impl Choice {
         match page {
             Page::Home => &[Self::Freeplay, Self::JoinCasual],
             Page::Singleplayer => &[Self::Nfm1, Self::Nfm2, Self::Freeplay],
-            Page::Multiplayer => &[Self::JoinCasual, Self::Server],
+            Page::Multiplayer => &[Self::JoinCasual, Self::Server, Self::Nearby],
             Page::Connection if choice.kind() == Kind::Casual => {
                 &[Self::JoinCasual, Self::HostCasual, Self::SpectateCasual]
             }
@@ -39,6 +40,7 @@ impl Choice {
         match page {
             Page::Home if self.single_player() => Self::Freeplay,
             Page::Home => Self::JoinCasual,
+            Page::Multiplayer if self == Self::Nearby => self,
             Page::Multiplayer if self.kind() == Kind::Casual => Self::JoinCasual,
             Page::Multiplayer => Self::Server,
             _ => self,
@@ -48,6 +50,7 @@ impl Choice {
         match page {
             Page::Home if self.single_player() => "Singleplayer",
             Page::Home => "Multiplayer",
+            Page::Multiplayer if self == Self::Nearby => self.label(),
             Page::Multiplayer if self.kind() == Kind::Casual => "Peer-to-peer",
             Page::Multiplayer => "Server",
             Page::Connection if self.hosting() => "Host",
@@ -63,6 +66,7 @@ impl Choice {
             Self::Nfm2 => "NFM 2 campaign",
             Self::CustomCampaign(_) => "Custom campaign",
             Self::Server => "Join server",
+            Self::Nearby => "Nearby",
             Self::JoinCasual => "Peer-to-peer / Join",
             Self::SpectateCasual => "Peer-to-peer / Spectate",
             Self::HostCasual => "Peer-to-peer / Host",
@@ -87,7 +91,7 @@ impl Choice {
     pub fn kind(self) -> Kind {
         if matches!(
             self,
-            Self::JoinCasual | Self::HostCasual | Self::SpectateCasual
+            Self::Nearby | Self::JoinCasual | Self::HostCasual | Self::SpectateCasual
         ) {
             Kind::Casual
         } else {

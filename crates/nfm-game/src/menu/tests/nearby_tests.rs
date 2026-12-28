@@ -69,9 +69,8 @@ fn nearby_browser_discovers_a_public_game_and_joins_without_entering_an_address(
     );
     activate(
         &mut browser,
-        navigation::Intent::Choose(network::Choice::JoinCasual),
+        navigation::Intent::Choose(network::Choice::Nearby),
     );
-    activate(&mut browser, navigation::Intent::Menu(Action::Nearby));
     assert_eq!(*browser.world().resource::<Page>(), Page::Nearby);
     pump_apps(&mut [&mut host, &mut guest, &mut browser], |apps| {
         apps[2]
@@ -106,12 +105,8 @@ fn nearby_browser_discovers_a_public_game_and_joins_without_entering_an_address(
 }
 
 #[test]
-fn nearby_browser_back_returns_to_the_casual_connection_menu() {
+fn nearby_browser_back_returns_to_multiplayer() {
     let mut app = home_app();
-    activate(
-        &mut app,
-        navigation::Intent::Choose(network::Choice::JoinCasual),
-    );
     activate(
         &mut app,
         navigation::Intent::Choose(network::Choice::JoinCasual),
@@ -127,12 +122,15 @@ fn nearby_browser_back_returns_to_the_casual_connection_menu() {
     app.world_mut()
         .resource_mut::<nearby::Nearby>()
         .inject_radio(nearby::NativeKind::Bluetooth, hub);
-    activate(&mut app, navigation::Intent::Menu(Action::Nearby));
+    activate(
+        &mut app,
+        navigation::Intent::Choose(network::Choice::Nearby),
+    );
     assert_eq!(*app.world().resource::<Page>(), Page::Nearby);
     assert!(!incoming.is_closed());
     action(&mut app, Action::Back);
     pump_apps(&mut [&mut app], |_| incoming.is_closed());
-    assert_eq!(*app.world().resource::<Page>(), Page::Connection);
+    assert_eq!(*app.world().resource::<Page>(), Page::Multiplayer);
     assert_eq!(app.world().resource::<nearby::Nearby>().games, []);
 }
 

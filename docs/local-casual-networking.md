@@ -26,6 +26,8 @@ Direct and Apple Multipeer choices do not imply Wi-Fi Aware support.
 
 ## Nearby menu flow
 
+Choose **Multiplayer → Nearby** to open the browser. **Peer-to-peer** offers manual hosting and address entry. **Server** connects to a dedicated server.
+
 The browser lists discovered games, their connection type, occupancy and whether
 a race is running. Choose a game, then Join or Spectate. Full/running games only
 allow spectating. Choose **Host a public nearby game** to open a separate
@@ -180,6 +182,17 @@ little-endian length codec, bounded to 16 KiB. The existing Yamux/lobby/GGRS sta
 is unchanged. Epochs reject delayed writes from either end of an old connection;
 native disconnection and reliable queue overflow close the link visibly. Native
 I/O stays off the render and simulation loops.
+
+Bluetooth-only races use the original lobby listener as a relay. Guests need a
+Bluetooth link only to that computer. The host forwards guest-to-guest race
+datagrams using the sender's connected node ID and the original service ports.
+Both endpoints must belong to the committed driver roster. Each driver still
+runs the same GGRS simulation and owns their inputs. Transferring room controls
+does not move the relay. If the original host leaves, the Bluetooth session
+ends because guests have no independent links for electing a replacement.
+
+LAN, Wi-Fi and Apple Multipeer retain their direct race paths. Wi-Fi via
+Bluetooth uses Bluetooth only to set up Wi-Fi.
 
 Reliable BLE writes can introduce head-of-line latency. Airtime, peripheral-role
 support and simultaneous connection limits are hardware constraints: API checks

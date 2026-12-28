@@ -119,6 +119,13 @@ pub enum Network {
     Nearby(crate::nearby::Hub),
 }
 impl Network {
+    pub(crate) fn uses_relay(&self) -> bool {
+        match self {
+            #[cfg(feature = "nearby")]
+            Self::Nearby(hub) => hub.uses_relay(),
+            Self::Ip | Self::Wifi(_) => false,
+        }
+    }
     /// Choose a local ephemeral bind of the destination's transport.
     /// # Errors
     /// Rejects a destination belonging to a different transport.

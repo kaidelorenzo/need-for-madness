@@ -4,6 +4,7 @@ pub mod bootstrap;
 mod datagram;
 mod driver;
 mod mux;
+mod relay;
 mod stream;
 use crate::NativeAddress;
 pub use datagram::Datagram;
@@ -41,6 +42,7 @@ pub(super) enum Out {
 }
 #[derive(Default)]
 struct State {
+    relay: Option<relay::Relay>,
     #[cfg(target_os = "linux")]
     host_pairing: Option<radio::HostPairing>,
     error: Option<String>,
@@ -51,6 +53,7 @@ struct State {
     next_port: u16,
 }
 struct Context {
+    bluetooth: bool,
     id: u64,
     state: Arc<Mutex<State>>,
     outgoing: flume::Sender<Out>,
@@ -72,6 +75,26 @@ impl Hub {
     /// # Panics
     /// Panics if an I/O worker panicked while holding shared transport state.
     pub fn new(node: radio::Node, protocol: u8) -> io::Result<Self> {
+        Self::start(node, protocol, false)
+    }
+    /// Use the lobby listener to forward race inputs between Bluetooth guests.
+    /// # Errors
+    /// Reports failure to start the native I/O driver.
+    pub fn bluetooth(node: radio::Node, protocol: u8) -> io::Result<Self> {
+        Self::start(node, protocol, true)
+    }
+    pub(crate) fn uses_relay(&self) -> bool {
+        self.0.bluetooth
+    }
+    pub(crate) fn configure_race(&self, host: u64, members: &[crate::lobby::Member]) {
+        if self.uses_relay() {
+            self.0.state.lock().unwrap().relay = Some(relay::Relay::new(host, members));
+        }
+    }
+    pub(crate) fn end_race(&self) {
+        self.0.state.lock().unwrap().relay = None;
+    }
+    fn start(node: radio::Node, protocol: u8, bluetooth: bool) -> io::Result<Self> {
         if node.id == 0 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -79,6 +102,7 @@ impl Hub {
         let state = Arc::new(Mutex::new(State::default()));
         let hub = Self(Arc::new(Context {
             id: node.id,
+            bluetooth,
             state: state.clone(),
             outgoing,
             task: Mutex::default(),

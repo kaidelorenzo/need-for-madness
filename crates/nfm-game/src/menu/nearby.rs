@@ -88,7 +88,7 @@ struct Radio {
     advertisement: Option<(Option<nfm_nearby::direct::Advertisement>, bool)>,
 }
 fn bluetooth_help() -> &'static str {
-    "Windows, Linux and macOS. Play directly over Bluetooth LE. No Wi-Fi needed."
+    "Windows, Linux and macOS. No Wi-Fi needed. Each guest pairs with the host, who must stay connected."
 }
 
 #[derive(Resource, Default)]
@@ -282,7 +282,13 @@ impl Nearby {
             #[cfg(target_os = "macos")]
             NativeKind::Apple => nfm_nearby::radio::apple(id)?,
         };
-        let hub = nfm_net::nearby::Hub::new(node, nfm_net::protocol::VERSION)?;
+        let hub = match kind {
+            NativeKind::Bluetooth => {
+                nfm_net::nearby::Hub::bluetooth(node, nfm_net::protocol::VERSION)?
+            }
+            #[cfg(target_os = "macos")]
+            NativeKind::Apple => nfm_net::nearby::Hub::new(node, nfm_net::protocol::VERSION)?,
+        };
         hub.command(nfm_nearby::radio::Command::Browse(true))?;
         hub.command(nfm_nearby::radio::Command::Advertise(Some(
             std::collections::BTreeMap::default(),
@@ -356,7 +362,7 @@ pub(super) fn host_help(action: super::Action) -> Option<&'static str> {
         ),
         #[cfg(target_os = "linux")]
         Action::HostBluetooth => Some(
-            "Windows, Linux and macOS. No Wi-Fi needed. Hosting allows Bluetooth pairing requests on this adapter while in the lobby.",
+            "Windows, Linux and macOS. No Wi-Fi needed. Guests pair with this computer in the lobby. Stay connected to relay the race.",
         ),
         #[cfg(not(target_os = "linux"))]
         Action::HostBluetooth => Some(bluetooth_help()),

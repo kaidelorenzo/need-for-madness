@@ -63,16 +63,28 @@ impl Datagram {
         if bytes.len() > MAX_PACKET || target.port == 0 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        check(&self.hub.0.state.lock().unwrap())?;
-        let mut packet = Vec::with_capacity(bytes.len() + 5);
-        packet.push(1);
+        let via = {
+            let state = self.hub.0.state.lock().unwrap();
+            check(&state)?;
+            state
+                .relay
+                .as_ref()
+                .and_then(|relay| relay.via(self.hub.id(), target.node))
+        };
+        let mut packet = Vec::with_capacity(bytes.len() + if via.is_some() { 13 } else { 5 });
+        if via.is_some() {
+            packet.push(super::relay::REQUEST);
+            packet.extend(target.node.to_be_bytes());
+        } else {
+            packet.push(1);
+        }
         packet.extend(self.port.to_be_bytes());
         packet.extend(target.port.to_be_bytes());
         packet.extend(bytes);
         send(
             &self.state.outgoing,
             Out::Packet {
-                peer: target.node,
+                peer: via.unwrap_or(target.node),
                 reliable: false,
                 bytes: packet,
             },

@@ -272,11 +272,6 @@ impl Control<'_> {
         selection: &Selection,
     ) -> Result<()> {
         match action {
-            Action::Nearby if *page == Page::Connection => {
-                self.nearby.selected = None;
-                self.nearby.retry();
-                *page = Page::Nearby;
-            }
             Action::RefreshNearby if *page == Page::Nearby => self.nearby.retry(),
             Action::ChooseNearbyHost if *page == Page::Nearby => *page = Page::NearbyHost,
             Action::SelectNearby(id) if *page == Page::Nearby => {
@@ -385,7 +380,10 @@ impl Control<'_> {
         *page = match *page {
             Page::Cars => self.car_parent(),
             Page::Paint => Page::Cars,
-            Page::Nearby => Page::Connection,
+            Page::Nearby => {
+                self.network.choice = network::Choice::Nearby;
+                Page::Multiplayer
+            }
             Page::NearbyHost => Page::Nearby,
             Page::NearbyDetails => {
                 self.nearby.selected = None;
@@ -416,6 +414,12 @@ impl Control<'_> {
                 }
                 if self.network.choice == network::Choice::Server {
                     Page::Rooms
+                } else if self.nearby.selected.is_some()
+                    || (self.network.choice.hosting() && self.network.listed)
+                {
+                    self.nearby.selected = None;
+                    self.network.choice = network::Choice::Nearby;
+                    Page::Multiplayer
                 } else {
                     Page::Connection
                 }
@@ -460,6 +464,11 @@ impl Control<'_> {
                 } else {
                     Page::Multiplayer
                 };
+            }
+            Page::Multiplayer if self.network.choice == network::Choice::Nearby => {
+                self.nearby.selected = None;
+                self.nearby.retry();
+                *page = Page::Nearby;
             }
             Page::Multiplayer if self.network.choice == network::Choice::Server => {
                 self.network.address.clear();

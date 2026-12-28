@@ -248,7 +248,6 @@ enum Action {
     Next,
     CycleCategory,
     Confirm,
-    Nearby,
     ChooseNearbyHost,
     RefreshNearby,
     SelectNearby(u64),
@@ -338,8 +337,7 @@ impl Action {
         }
         matches!(
             self,
-            Self::Nearby
-                | Self::ChooseNearbyHost
+            Self::ChooseNearbyHost
                 | Self::RefreshNearby
                 | Self::SelectNearby(_)
                 | Self::JoinNearby(_)

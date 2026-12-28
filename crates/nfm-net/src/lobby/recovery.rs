@@ -178,7 +178,8 @@ impl Recovery {
         Ok(())
     }
     pub fn lost_primary(&mut self, now: Instant) -> bool {
-        if self.committed.is_none() {
+        // Bluetooth guests cannot reach each other after losing the listener.
+        if self.network.uses_relay() || self.committed.is_none() {
             return false;
         }
         self.active = true;

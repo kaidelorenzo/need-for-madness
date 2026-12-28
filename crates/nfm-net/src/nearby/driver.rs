@@ -75,6 +75,10 @@ pub(super) async fn run(
                 bytes,
             }) => {
                 if !peers.contains_key(&peer) && !reliable {
+                    if state.lock().unwrap().relay.is_some() {
+                        // Losing a Bluetooth route must never initiate a new pairing.
+                        continue;
+                    }
                     if let std::collections::btree_map::Entry::Vacant(entry) = waiting.entry(peer) {
                         entry.insert(Vec::new());
                         Some(radio::Command::Invite(peer))
@@ -217,6 +221,23 @@ pub(super) async fn run(
                                     port: from,
                                 },
                             );
+                        }
+                    }
+                    Some((&super::relay::REQUEST | &super::relay::DELIVERY, _))
+                        if peers.contains_key(&peer) =>
+                    {
+                        let shared = state.lock().unwrap();
+                        if let Some(relay) = &shared.relay
+                            && let Some(command) = relay.receive(&shared, node.id, peer, bytes)
+                        {
+                            // A full radio queue drops best-effort inputs just like UDP.
+                            if node
+                                .commands
+                                .try_send(command)
+                                .is_err_and(|e| e.is_closed())
+                            {
+                                return Err(closed());
+                            }
                         }
                     }
                     _ => {}

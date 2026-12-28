@@ -657,6 +657,7 @@ impl Lobby {
     pub fn leave(&mut self) -> Result<()> {
         match &mut self.role {
             Role::Guest(guest) => guest.leave(),
+            Role::Host(host) if host.listener.network().uses_relay() => Ok(()),
             Role::Host(host) => host.depart(),
         }
     }
@@ -820,6 +821,10 @@ impl Lobby {
             Role::Host(host) => host.resume(endpoint),
             Role::Guest(guest) => guest.resume(endpoint)?,
         }
+        #[cfg(feature = "nearby")]
+        if let Network::Nearby(hub) = socket.network() {
+            hub.end_race();
+        }
         self.socket = Some(socket);
         Ok(())
     }
@@ -957,6 +962,10 @@ impl Lobby {
             return Ok(None);
         };
         view.validate(self.local)?;
+        #[cfg(feature = "nearby")]
+        if let (Network::Nearby(hub), Route::Nearby(host)) = (self.network(), self.host) {
+            hub.configure_race(host.node, &view.members);
+        }
         Ok(Some(Launch {
             view,
             manifest,

@@ -39,8 +39,9 @@ The runtime uses a typed launch plan and separate local preferences; see
 [application ownership](docs/architecture.md#application-plugins).
 
 Choose **Singleplayer** for **NFM 1 campaign**, **NFM 2 campaign**, or **Freeplay**.
-Choose **Multiplayer**, then **Peer-to-peer** to host or join a casual lobby,
-or **Server** to connect to a separately running `nfm-server`. Use Up/Down and
+Under **Multiplayer**, choose **Peer-to-peer** to host or join by address,
+**Server** to connect to a separately running `nfm-server`, or **Nearby**
+to discover or host local games. Use Up/Down and
 Enter (D-pad and bottom face button on a controller). The address field accepts
 an IP and optional port; **Connect** is enabled only for valid addresses.
 Peer-to-peer defaults to port 7000; **Host** opens the lobby directly on that port.
@@ -98,14 +99,14 @@ between every pair of players. Dedicated server mode requires reaching the serve
 on its directory TCP port and the room's TCP/UDP port. Sharing peer IPs does not provide automatic NAT
 traversal or a relay.
 
-Choose **Multiplayer → Peer-to-peer → Nearby games** to browse all supported
+Choose **Multiplayer → Nearby** to browse all supported
 connection types together. Each listing shows how to connect. Choose **Join**
 or **Spectate**, or select **Host a public nearby game** and pick one mode.
 
 | Hosting mode | Platforms | How players connect |
 | --- | --- | --- |
 | On this network (LAN) | Windows, Linux, macOS | Discover the game on an existing network with mDNS. |
-| Bluetooth | Windows, Linux, macOS | Play directly over Bluetooth LE. |
+| Bluetooth | Windows, Linux, macOS | Each guest pairs with the original host, who relays race inputs and must stay connected. |
 | Wi-Fi hotspot | Windows and Linux hosts. All three desktops can join. | Discover the game over Bluetooth and join the host’s temporary Wi-Fi network. |
 | Wi-Fi Direct | Windows | Join a Windows Wi-Fi Direct group. |
 | Apple nearby | macOS | Connect through Apple Multipeer Connectivity. |

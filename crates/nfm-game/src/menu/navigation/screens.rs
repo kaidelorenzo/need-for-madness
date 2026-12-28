@@ -158,9 +158,6 @@ impl Context<'_> {
                 .iter()
                 .map(|choice| Spec::new(choice.option_label(*page), Intent::Choose(*choice)))
                 .collect();
-            if *page == Page::Connection {
-                specs.insert(0, Spec::new("Nearby games", Intent::Menu(Action::Nearby)));
-            }
             if *page == Page::Singleplayer {
                 for (index, campaign) in self.campaigns.custom.iter().enumerate() {
                     specs.push(Spec::new(

@@ -361,14 +361,14 @@ fn play_nearby_race(mut host: crate::lobby::Lobby, mut guest: crate::lobby::Lobb
     );
     assert_race_agrees(launches, native);
 }
-fn assert_race_agrees(launches: [Option<crate::lobby::Launch>; 2], native: bool) {
+fn assert_race_agrees<const N: usize>(launches: [Option<crate::lobby::Launch>; N], native: bool) {
     let definition = nfm_content::RaceOptions {
         stage: "7".into(),
         bots: 0,
         tick_hz: 120,
         ..Default::default()
     }
-    .load(nfm_sim::roster::PlayerCount::new(2).unwrap())
+    .load(nfm_sim::roster::PlayerCount::new(N).unwrap())
     .unwrap();
     let mut connections = Vec::new();
     for launch in launches.into_iter().flatten() {
@@ -385,7 +385,9 @@ fn assert_race_agrees(launches: [Option<crate::lobby::Launch>; 2], native: bool)
     let target = 90;
     let mut reference = nfm_sim::race::Simulation::from_definition(&definition);
     for frame in 0..target {
-        reference.step([controls(frame, 0), controls(frame, 1)]);
+        reference.step(std::array::from_fn::<_, N, _>(|i| {
+            controls(frame, u8::try_from(i).unwrap())
+        }));
     }
     let until = std::time::Instant::now() + Duration::from_secs(10);
     while connections.iter().any(|c| {
@@ -514,4 +516,121 @@ fn hotspot_credentials_use_a_separate_versioned_service_and_never_the_race_strea
     );
     drop(service);
     assert!(run(super::bootstrap::request(&pair.b, target, 42)).is_err());
+}
+
+#[test]
+fn bluetooth_race_with_two_guests_uses_only_host_links() {
+    let mut radios = Vec::new();
+    let mut senders = BTreeMap::new();
+    let hubs = [10, 20, 30].map(|id| {
+        let (commands, input) = async_channel::bounded(1024);
+        let (tx, events) = async_channel::bounded(1024);
+        radios.push((id, input));
+        senders.insert(id, tx);
+        Hub::bluetooth(
+            radio::Node {
+                id,
+                commands,
+                events,
+            },
+            42,
+        )
+        .unwrap()
+    });
+    for guest in [20, 30] {
+        senders[&guest]
+            .try_send(radio::Event::Connected(10))
+            .unwrap();
+        senders[&10]
+            .try_send(radio::Event::Connected(guest))
+            .unwrap();
+    }
+    let invalid = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut tasks = Vec::new();
+    for (id, commands) in radios {
+        let tx = senders.clone();
+        let invalid = invalid.clone();
+        tasks.push(
+            nfm_runtime::spawn(async move {
+                while let Ok(command) = commands.recv().await {
+                    match command {
+                        radio::Command::Send { peer, bytes, .. } if id == 10 || peer == 10 => {
+                            if tx[&peer]
+                                .send(radio::Event::Data { peer: id, bytes })
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                        radio::Command::Invite(10) if id != 10 => {}
+                        _ => invalid.store(true, std::sync::atomic::Ordering::Relaxed),
+                    }
+                }
+            })
+            .unwrap(),
+        );
+    }
+    run_bluetooth_race(&hubs);
+    assert!(!invalid.load(std::sync::atomic::Ordering::Relaxed));
+}
+
+fn run_bluetooth_race(hubs: &[Hub; 3]) {
+    use crate::{
+        link::Network,
+        lobby::{Kind, Lobby, Settings},
+    };
+    use nfm_sim::player::PlayerSelection;
+    let address = NativeAddress {
+        node: 10,
+        port: 7000,
+    };
+    let host = Lobby::host_on(
+        Network::Nearby(hubs[0].clone()),
+        address.into(),
+        Kind::Casual,
+        Settings::default(),
+        PlayerSelection::default(),
+    )
+    .unwrap();
+    let join = |hub: &Hub| {
+        Lobby::from_stream(
+            run(hub.connect(address)).unwrap(),
+            PlayerSelection::default(),
+            false,
+        )
+        .unwrap()
+    };
+    let mut rooms = [host, join(&hubs[1]), join(&hubs[2])];
+    let until = std::time::Instant::now() + Duration::from_secs(8);
+    let mut launches = [None, None, None];
+    let mut ready = false;
+    let mut started = false;
+    while launches.iter().any(Option::is_none) {
+        for (room, launch) in rooms.iter_mut().zip(&mut launches) {
+            room.poll().unwrap();
+            if launch.is_none() {
+                *launch = room.take_launch().unwrap();
+            }
+        }
+        if !ready
+            && rooms
+                .iter()
+                .all(|r| r.view().is_some_and(|v| v.members.len() == 3))
+        {
+            for room in &mut rooms {
+                room.select(PlayerSelection::default(), true).unwrap();
+            }
+            ready = true;
+        } else if ready && !started && rooms[0].view().unwrap().can_start() {
+            rooms[0].start(vec![1, 2, 3]).unwrap();
+            started = true;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "three-player lobby did not commit"
+        );
+        std::thread::yield_now();
+    }
+    assert_race_agrees(launches, true);
 }
