@@ -8,6 +8,7 @@ pub(in crate::menu) struct Pairing {
     requests: Option<async_channel::Receiver<PairingRequest>>,
     current: Option<PairingRequest>,
     generation: u64,
+    deadline: Option<std::time::Instant>,
 }
 
 impl Pairing {
@@ -40,10 +41,19 @@ impl Pairing {
             peer,
             options: nfm_nearby::radio::PairingOptions { prompts, keep },
         })?;
+        self.deadline = Some(std::time::Instant::now() + nfm_nearby::radio::INVITE_TIMEOUT);
         Ok(())
     }
 
+    pub fn seconds_left(&self) -> Option<u64> {
+        let remaining = self
+            .deadline?
+            .checked_duration_since(std::time::Instant::now())?;
+        Some(remaining.as_secs() + u64::from(remaining.subsec_nanos() != 0))
+    }
+
     pub fn cancel(&mut self) {
+        self.deadline = None;
         self.requests = None;
         self.current = None;
     }
@@ -112,8 +122,25 @@ impl Pairing {
     }
 }
 
-pub(super) fn update(page: Option<Res<Page>>, mut nearby: ResMut<Nearby>) {
-    if nearby.pairing.requests.is_some() {
+pub(super) fn update(
+    page: Option<Res<Page>>,
+    network: Option<Res<super::NetworkMenu>>,
+    mut nearby: ResMut<Nearby>,
+) {
+    if nearby.pairing.deadline.is_some()
+        && nearby
+            .connection
+            .stage()
+            .is_some_and(|s| s != super::connection::Stage::RequestingWifiDetails)
+    {
+        nearby.pairing.cancel();
+    }
+    if nearby.pairing.requests.is_some()
+        && page.as_deref() == Some(&Page::NearbyConnecting)
+        && network.is_some_and(|n| n.error.is_some())
+    {
+        nearby.cancel_connect();
+    } else if nearby.pairing.requests.is_some() {
         nearby
             .pairing
             .poll(page.as_deref() == Some(&Page::NearbyConnecting));

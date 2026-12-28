@@ -274,9 +274,15 @@ fn native_nearby_menu_connects_and_back_cancels_without_address_entry() {
     );
 }
 
-#[test]
-fn backing_out_of_native_setup_disconnects_the_carrier_before_late_completion() {
-    use nfm_nearby::radio::{Command, Event, Node};
+struct PendingJoin {
+    app: App,
+    incoming: async_channel::Receiver<nfm_nearby::radio::Command>,
+    events: async_channel::Sender<nfm_nearby::radio::Event>,
+    answer: futures::channel::oneshot::Receiver<()>,
+}
+
+fn pending_bluetooth_join() -> PendingJoin {
+    use nfm_nearby::radio::{Command, Node};
     let (commands, incoming) = async_channel::bounded(32);
     let (events, output) = async_channel::bounded(32);
     let hub = nfm_net::nearby::Hub::new(
@@ -312,7 +318,7 @@ fn backing_out_of_native_setup_disconnects_the_carrier_before_late_completion() 
     *app.world_mut().resource_mut::<Page>() = Page::NearbyDetails;
     action(&mut app, Action::JoinNearby(false));
     assert!(app.world().resource::<network::NetworkMenu>().connecting());
-    let mut answer = {
+    let answer = {
         use nfm_nearby::radio::{PairingPrompt, PairingRequest};
         let (request, answer) = PairingRequest::channel(PairingPrompt::Compare("056701".into()));
         let request = std::cell::Cell::new(Some(request));
@@ -333,9 +339,74 @@ fn backing_out_of_native_setup_disconnects_the_carrier_before_late_completion() 
         });
         app.update();
         assert!(lobby_hint(&mut app).contains("056701"));
+        assert!(
+            app.world_mut()
+                .query::<(&ui::Label, &Text)>()
+                .iter(app.world())
+                .any(|(label, text)| matches!(label, ui::Label::Context)
+                    && text.0.contains("s left"))
+        );
         assert_eq!(*app.world().resource::<Page>(), Page::NearbyConnecting);
         answer
     };
+    PendingJoin {
+        app,
+        incoming,
+        events,
+        answer,
+    }
+}
+
+#[test]
+fn failed_join_dismisses_the_code_and_late_approval_cannot_hide_the_error() {
+    use nfm_nearby::radio::Event;
+    let PendingJoin {
+        mut app,
+        events,
+        mut answer,
+        incoming: _incoming,
+    } = pending_bluetooth_join();
+    let (id, _) = app
+        .world()
+        .resource::<nearby::Nearby>()
+        .pairing
+        .action()
+        .unwrap();
+    events
+        .try_send(Event::ConnectionFailed {
+            peer: 77,
+            reason: "Bluetooth setup timed out".into(),
+        })
+        .unwrap();
+    pump_apps(&mut [&mut app], |apps| {
+        !apps[0]
+            .world()
+            .resource::<network::NetworkMenu>()
+            .connecting()
+    });
+    assert!(answer.try_recv().is_err());
+    assert!(
+        app.world()
+            .resource::<nearby::Nearby>()
+            .pairing
+            .action()
+            .is_none()
+    );
+    action(&mut app, Action::ApprovePairing(id));
+    assert!(lobby_hint(&mut app).contains("Bluetooth setup timed out"));
+    action(&mut app, Action::Back);
+    assert_eq!(*app.world().resource::<Page>(), Page::NearbyDetails);
+}
+
+#[test]
+fn backing_out_of_native_setup_disconnects_the_carrier_before_late_completion() {
+    use nfm_nearby::radio::{Command, Event};
+    let PendingJoin {
+        mut app,
+        incoming,
+        events,
+        mut answer,
+    } = pending_bluetooth_join();
     action(&mut app, Action::Back);
     assert!(answer.try_recv().is_err());
     assert_eq!(*app.world().resource::<Page>(), Page::NearbyDetails);
@@ -392,6 +463,15 @@ fn bluetooth_host_notice_clears_when_bluez_allows_pairing() {
     *app.world_mut().resource_mut::<Page>() = Page::NearbyHost;
     app.update();
     activate(&mut app, navigation::Intent::Menu(Action::HostBluetooth));
+    pump_apps(&mut [&mut app], |_| {
+        while let Ok(command) = input.try_recv() {
+            if let Command::HostPairings { keep } = command {
+                assert!(!keep);
+                return true;
+            }
+        }
+        false
+    });
     let prompt_sender = std::cell::RefCell::new(None);
     for (policy, action) in [
         (HostPairing::Blocked, Some(true)),

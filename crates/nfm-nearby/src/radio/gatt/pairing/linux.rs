@@ -28,13 +28,54 @@ impl Drop for TemporaryBond {
         let adapter = self.0.clone();
         let address = self.1;
         match nfm_runtime::spawn(async move {
-            if let Err(error) = adapter.remove_device(address).await {
-                tracing::warn!(%error, "BlueZ could not remove the temporary pairing");
+            match adapter.remove_device(address).await {
+                Ok(()) => tracing::info!("BlueZ removed the temporary Bluetooth pairing"),
+                Err(error) => {
+                    tracing::warn!(%error, "BlueZ could not remove the temporary pairing");
+                }
             }
         }) {
             Ok(task) => task.forget(),
             Err(error) => tracing::warn!(%error, "Could not schedule Bluetooth pairing cleanup"),
         }
+    }
+}
+
+pub(in crate::radio::gatt) struct HostPairings {
+    adapter: Adapter,
+    paired: std::collections::BTreeSet<Address>,
+}
+
+impl HostPairings {
+    pub(super) async fn snapshot() -> io::Result<Self> {
+        let session = bluer::Session::new().await.map_err(io::Error::other)?;
+        let adapter = session.default_adapter().await.map_err(io::Error::other)?;
+        let mut paired = std::collections::BTreeSet::new();
+        for address in adapter.device_addresses().await.map_err(io::Error::other)? {
+            let peer = adapter.device(address).map_err(io::Error::other)?;
+            if peer.is_paired().await.map_err(io::Error::other)? {
+                paired.insert(address);
+                paired.insert(peer.remote_address().await.map_err(io::Error::other)?);
+            }
+        }
+        Ok(Self { adapter, paired })
+    }
+
+    pub(super) async fn guest(&self, device: &bluest::Device) -> io::Result<Option<TemporaryBond>> {
+        let address = device
+            .id()
+            .to_string()
+            .parse::<Address>()
+            .map_err(io::Error::other)?;
+        let peer = self.adapter.device(address).map_err(io::Error::other)?;
+        // The D-Bus path can still use the private address after identity resolution.
+        let identity = peer.remote_address().await.map_err(io::Error::other)?;
+        Ok(super::newly_paired(
+            &self.paired,
+            &[address, identity],
+            peer.is_paired().await.map_err(io::Error::other)?,
+        )
+        .then(|| TemporaryBond(self.adapter.clone(), address)))
     }
 }
 

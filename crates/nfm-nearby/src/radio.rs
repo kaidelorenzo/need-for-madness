@@ -43,6 +43,10 @@ pub enum Event {
 pub enum Command {
     #[cfg(target_os = "linux")]
     AllowPairing(Option<Sender<PairingRequest>>),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    HostPairings {
+        keep: bool,
+    },
     PairOnJoin {
         peer: u64,
         options: PairingOptions,
@@ -151,6 +155,7 @@ mod tests {
 
 mod beacon;
 mod gatt;
+pub use gatt::INVITE_TIMEOUT;
 #[cfg(target_os = "android")]
 pub use gatt::android::install_android_bluetooth;
 pub use gatt::pairing::{PairingOptions, PairingPrompt, PairingRequest};

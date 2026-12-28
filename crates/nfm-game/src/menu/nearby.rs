@@ -322,7 +322,15 @@ impl Nearby {
     pub fn apple(&mut self) -> std::io::Result<nfm_net::nearby::Hub> {
         self.select_radio(NativeKind::Apple)
     }
-    pub fn bluetooth(&mut self) -> std::io::Result<nfm_net::nearby::Hub> {
+    pub fn host_bluetooth(&mut self, keep: bool) -> std::io::Result<nfm_net::nearby::Hub> {
+        let hub = self.bluetooth()?;
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        hub.command(nfm_nearby::radio::Command::HostPairings { keep })?;
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        let _ = keep;
+        Ok(hub)
+    }
+    fn bluetooth(&mut self) -> std::io::Result<nfm_net::nearby::Hub> {
         self.select_radio(NativeKind::Bluetooth)
     }
     pub fn game(&self, id: u64) -> Option<&Game> {
@@ -339,7 +347,7 @@ impl Nearby {
         self.connection.begin(
             spectating,
             connection::Stage::RequestingWifiDetails,
-            std::time::Duration::from_secs(30),
+            nfm_nearby::radio::INVITE_TIMEOUT + std::time::Duration::from_secs(30),
             move |progress| hotspot::connect(hub, address, progress),
         )?;
         self.wifi_mode = Some(WifiMode::Hotspot);

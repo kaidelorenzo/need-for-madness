@@ -140,6 +140,9 @@ impl NetworkMenu {
         };
         match result {
             Ok(stream) => {
+                if page == Page::NearbyConnecting {
+                    bevy::log::info!("Nearby lobby stream opened");
+                }
                 self.connection = Connection::Ready {
                     input: pending.input,
                     choice: pending.choice,
@@ -147,7 +150,12 @@ impl NetworkMenu {
                 };
                 actions.write(Action::Connected);
             }
-            Err(error) => self.error = Some(format!("Cannot connect: {error}")),
+            Err(error) => {
+                if page == Page::NearbyConnecting {
+                    bevy::log::warn!(%error, "Nearby lobby connection failed");
+                }
+                self.error = Some(format!("Cannot connect: {error}"));
+            }
         }
     }
 

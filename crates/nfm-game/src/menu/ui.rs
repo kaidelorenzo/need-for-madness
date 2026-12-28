@@ -753,11 +753,24 @@ fn nearby_text(
                 )
             },
         ),
+        Label::Context if page == Page::NearbyConnecting && network.error.is_none() => {
+            nearby.pairing.seconds_left().map_or_else(
+                || "NEARBY GAMES".into(),
+                |seconds| format!("BLUETOOTH SETUP  •  {seconds}s left"),
+            )
+        }
         Label::Context => "NEARBY GAMES".into(),
+        Label::Title if page == Page::NearbyConnecting && network.error.is_some() => {
+            "Could not connect".into()
+        }
         Label::Title if page == Page::NearbyConnecting && nearby.pairing.prompt().is_some() => {
             "Pair over Bluetooth".into()
         }
-        Label::Hint if page == Page::NearbyConnecting && nearby.pairing.prompt().is_some() => {
+        Label::Hint
+            if page == Page::NearbyConnecting
+                && network.error.is_none()
+                && nearby.pairing.prompt().is_some() =>
+        {
             nearby.pairing.text().unwrap_or_default()
         }
         Label::Title if page == Page::NearbyConnecting => "Connecting to nearby game...".into(),

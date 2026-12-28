@@ -44,7 +44,7 @@ const DATA: Uuid = Uuid::from_u128(0x883291e3_f316_48df_921e_7b67118fead4);
 const PRESENCE: Uuid = Uuid::from_u128(0x883291e3_f316_48df_921e_7b67118fead5);
 // Allow time for pairing consent before the remote receives OPEN. Incoming
 // requests and the wire handshake still have the usual ten-second limit.
-const INVITE_TIMEOUT: Duration = Duration::from_secs(25);
+pub const INVITE_TIMEOUT: Duration = Duration::from_secs(60);
 type Wire =
     Framed<tokio_util::compat::Compat<session::Pipe>, tokio_util::codec::LengthDelimitedCodec>;
 struct Remote {
@@ -253,6 +253,8 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
     let mut losses =
         FuturesUnordered::<LocalBoxFuture<'static, (u64, u32, u32, io::Result<bool>)>>::new();
     let mut deadlines = BTreeMap::<u64, Instant>::new();
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let mut host_pairings = None;
     let mut pairing_ui = None;
     let mut timer = Box::pin(nfm_runtime::sleep(Duration::from_secs(1)));
     loop {
@@ -389,6 +391,10 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 if let Some(window) = &pairing_window {
                     let _ = window.force_send(allow);
                 }
+            }
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            Next::Command(Command::HostPairings { keep }) => {
+                host_pairings = pairing::host_pairings(keep).await;
             }
             Next::Command(Command::PairOnJoin { peer, options }) => {
                 pairing_ui = Some((peer, options));
@@ -556,6 +562,7 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                             .boxed_local(),
                         );
                     }
+                    tracing::info!("Bluetooth stream handshake complete");
                     links.insert(driver, opened);
                 } else if let Err(error) = result {
                     sessions.remove(id);
@@ -648,6 +655,8 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 let prompts = pairing_ui
                     .take_if(|(peer, _)| *peer == id && client.is_none())
                     .map(|(_, prompts)| prompts);
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                let baseline = client.as_ref().and(host_pairings.clone());
                 pending.insert(id);
                 connecting.push(
                     async move {
@@ -661,7 +670,18 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                                     let device =
                                         discovery::resolve(&adapter, device, client.as_deref())
                                             .await?;
-                                    connect(
+                                    // A validated encrypted OPEN identifies the guest even
+                                    // if our return connection later fails or times out.
+                                    #[cfg(any(target_os = "linux", target_os = "windows"))]
+                                    let guest = match baseline {
+                                        Some(previous) => {
+                                            pairing::guest_bond(&previous, &device).await
+                                        }
+                                        None => None,
+                                    };
+                                    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+                                    let guest = None;
+                                    let mut connected = connect(
                                         adapter,
                                         device,
                                         (id, own),
@@ -670,7 +690,9 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                                         prompts,
                                         &stage,
                                     )
-                                    .await
+                                    .await?;
+                                    connected.bond = connected.bond.or(guest);
+                                    Ok(connected)
                                 },
                             )
                             .await

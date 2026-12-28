@@ -52,7 +52,9 @@ impl Drop for TemporaryBond {
         };
         match nfm_runtime::spawn(async move {
             match op.await.and_then(|result| result.Status()) {
-                Ok(Removed::Unpaired | Removed::AlreadyUnpaired) => {}
+                Ok(Removed::Unpaired | Removed::AlreadyUnpaired) => {
+                    tracing::info!("Windows cleared the temporary Bluetooth pairing");
+                }
                 Ok(status) => tracing::warn!(?status, "Bluetooth pairing cleanup failed"),
                 Err(error) => tracing::warn!(%error, "Bluetooth pairing cleanup failed"),
             }
@@ -61,6 +63,59 @@ impl Drop for TemporaryBond {
             Err(error) => tracing::warn!(%error, "Could not observe Bluetooth pairing cleanup"),
         }
     }
+}
+
+pub(in crate::radio::gatt) struct HostPairings(std::collections::BTreeSet<String>);
+
+impl HostPairings {
+    pub(super) async fn snapshot() -> io::Result<Self> {
+        use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationKind};
+        let selector =
+            BluetoothLEDevice::GetDeviceSelectorFromPairingState(true).map_err(io::Error::other)?;
+        let devices = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(
+            &selector,
+            None,
+            DeviceInformationKind::AssociationEndpoint,
+        )
+        .map_err(io::Error::other)?
+        .await
+        .map_err(io::Error::other)?;
+        let mut paired = std::collections::BTreeSet::new();
+        for index in 0..devices.Size().map_err(io::Error::other)? {
+            let id = devices
+                .GetAt(index)
+                .and_then(|info| info.Id())
+                .map_err(io::Error::other)?;
+            paired.insert(id.to_string().to_ascii_lowercase());
+        }
+        Ok(Self(paired))
+    }
+
+    pub(super) async fn guest(&self, device: &bluest::Device) -> io::Result<Option<TemporaryBond>> {
+        let info = endpoint(device).await?;
+        let id = info
+            .Id()
+            .map_err(io::Error::other)?
+            .to_string()
+            .to_ascii_lowercase();
+        let pairing = info.Pairing().map_err(io::Error::other)?;
+        Ok(super::newly_paired(
+            &self.0,
+            &[id, device.id().to_string().to_ascii_lowercase()],
+            pairing.IsPaired().map_err(io::Error::other)?,
+        )
+        .then(|| TemporaryBond(pairing)))
+    }
+}
+
+async fn endpoint(
+    device: &bluest::Device,
+) -> io::Result<windows::Devices::Enumeration::DeviceInformation> {
+    let native = BluetoothLEDevice::FromIdAsync(&HSTRING::from(device.id().to_string()))
+        .map_err(io::Error::other)?
+        .await
+        .map_err(io::Error::other)?;
+    native.DeviceInformation().map_err(io::Error::other)
 }
 
 fn temporary(status: Status, keep: bool) -> io::Result<bool> {
@@ -103,14 +158,9 @@ pub(in crate::radio::gatt) async fn pair(
     device: &bluest::Device,
     options: PairingOptions,
 ) -> io::Result<Option<TemporaryBond>> {
-    // Pair the BLE association endpoint, not a generic device interface.
-    let native = BluetoothLEDevice::FromIdAsync(&HSTRING::from(device.id().to_string()))
-        .map_err(io::Error::other)?
-        .await
-        .map_err(io::Error::other)?;
-    let pairing = native
-        .DeviceInformation()
-        .and_then(|info| info.Pairing())
+    let pairing = endpoint(device)
+        .await?
+        .Pairing()
         .map_err(io::Error::other)?;
     if pairing.IsPaired().map_err(io::Error::other)? {
         return Ok(None);

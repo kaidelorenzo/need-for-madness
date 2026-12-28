@@ -1,4 +1,4 @@
-//! Only a selected outgoing join can request pairing and retry a rejected OPEN.
+//! Pair selected outgoing joins and scope temporary bonds to game streams.
 #[cfg(target_os = "linux")]
 pub(super) mod linux;
 #[cfg(target_os = "windows")]
@@ -6,10 +6,48 @@ mod windows;
 use bluest::error::{AttError, ErrorKind};
 use futures::channel::oneshot;
 #[cfg(target_os = "linux")]
-pub(super) use linux::{TemporaryBond, pair};
+pub(super) use linux::{HostPairings, TemporaryBond, pair};
 use std::io;
 #[cfg(target_os = "windows")]
-pub(super) use windows::{TemporaryBond, pair};
+pub(super) use windows::{HostPairings, TemporaryBond, pair};
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn newly_paired<T: Ord>(
+    before: &std::collections::BTreeSet<T>,
+    identities: &[T],
+    paired: bool,
+) -> bool {
+    paired && !identities.is_empty() && identities.iter().all(|id| !before.contains(id))
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+async fn best_effort<T>(query: impl Future<Output = io::Result<T>>) -> Option<T> {
+    match super::wire::bounded_for(std::time::Duration::from_secs(2), query).await {
+        Ok(value) => Some(value),
+        Err(error) => {
+            tracing::warn!(%error, "Cannot verify previous Bluetooth pairings, preserving bonds");
+            None
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(super) async fn host_pairings(keep: bool) -> Option<std::rc::Rc<HostPairings>> {
+    if keep {
+        return None;
+    }
+    best_effort(HostPairings::snapshot())
+        .await
+        .map(std::rc::Rc::new)
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(super) async fn guest_bond(
+    baseline: &HostPairings,
+    guest: &bluest::Device,
+) -> Option<TemporaryBond> {
+    best_effort(baseline.guest(guest)).await.flatten()
+}
 
 #[derive(Debug)]
 pub struct PairingOptions {
@@ -154,6 +192,17 @@ pub(super) async fn pair(
 mod tests {
     use super::*;
     use std::{cell::RefCell, future::ready};
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[test]
+    fn host_preserves_existing_bonds_under_either_identity() {
+        let before = std::collections::BTreeSet::from([1, 2]);
+        assert!(!newly_paired(&before, &[1], true));
+        assert!(!newly_paired(&before, &[3, 2], true));
+        assert!(!newly_paired(&before, &[3], false));
+        assert!(!newly_paired(&before, &[], true));
+        assert!(newly_paired(&before, &[3, 4], true));
+    }
 
     fn attempt(
         outgoing: bool,

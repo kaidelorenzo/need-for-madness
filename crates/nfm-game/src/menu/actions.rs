@@ -309,13 +309,17 @@ impl Control<'_> {
                 *page = Page::Lobby;
             }
             Action::HostBluetooth if *page == Page::NearbyHost => {
-                let hub = self.nearby.bluetooth()?;
+                let hub = self
+                    .nearby
+                    .host_bluetooth(self.preferences.keep_bluetooth_pairings)?;
                 self.host_public_nearby(selection, nfm_net::link::Network::Nearby(hub))?;
                 *page = Page::Lobby;
             }
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             Action::HostHotspot if *page == Page::NearbyHost => {
-                let hub = self.nearby.bluetooth()?;
+                let hub = self
+                    .nearby
+                    .host_bluetooth(self.preferences.keep_bluetooth_pairings)?;
                 let link = self.host_wifi(selection)?;
                 if let Err(error) = self.nearby.hotspot.host(hub, link) {
                     self.network.lobby = None;
@@ -847,6 +851,14 @@ pub(super) fn apply(
             continue;
         }
         if control.campaigns.reset.is_some() && !matches!(action, Action::Confirm | Action::Back) {
+            continue;
+        }
+        // A pairing click can arrive in the frame that poll_connection fails.
+        // Only Back may dismiss the terminal error for this attempt.
+        if *page == Page::NearbyConnecting
+            && control.network.error.is_some()
+            && action != Action::Back
+        {
             continue;
         }
         control.network.error = None;

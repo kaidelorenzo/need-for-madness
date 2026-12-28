@@ -185,8 +185,10 @@ throughput. Browsing reads public presence without pairing. On Windows and
 Linux, Join and Spectate check the selected peer's pairing before sending
 the encrypted opening write. Existing bonds are reused. Declining stops
 setup before the write. On Apple and Android, only a security rejection can
-trigger a retry of that write. A pending join
-allows 25 seconds for consent. Use Back to decline.
+trigger a retry of that write. The Bluetooth setup countdown allows up to
+60 seconds for discovery, pairing and the encrypted opening exchange. The OS
+may close a pairing dialog sooner. Opening the lobby stream has another
+10 seconds. Use Back to decline.
 
 Windows and Linux ask for consent or numeric comparison in the game.
 If Windows reports a generic failure before asking for consent, the game
@@ -198,12 +200,19 @@ to switch to the prompt from fullscreen. Pair devices that
 require typed entry separately. Apple Multipeer bypasses Bluetooth pairing.
 
 On Windows and Linux, **Settings → Keep Bluetooth pairings** defaults to Off. The choice
-applies at Join for both Bluetooth games and Bluetooth hotspot setup. The game
-asks the system to remove only a pairing created by that attempt when the
-Bluetooth stream closes, including failed setup after pairing. Existing bonds
-are left alone. Cleanup is best effort. A crash or OS error can leave a saved
-pairing, and the remote device may retain its own record. For regular
-play with the same computer, turn the setting on before joining.
+applies locally when hosting or joining Bluetooth games and Bluetooth hotspot
+setup. The host records existing pairings before publishing the game. Only a
+guest identified by an encrypted game opening message can qualify for removal.
+If the host cannot check prior pairings it preserves them. The joining device
+tracks pairings created by its own request. Each side asks the OS to remove
+temporary pairings when its Bluetooth stream closes, including failed setup.
+Streams still needed for a race stay open. Existing bonds are left alone.
+
+Cleanup is best effort. A crash, an OS error or a failure before the host
+receives the opening message can leave a saved pairing. For regular play
+with the same computer, turn the setting on **on both devices** before hosting
+or joining. If only one side retains the pairing, forget it in system settings
+before pairing again.
 
 On macOS and iOS, [Core Bluetooth](https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/BestPracticesForSettingUpYourIOSDeviceAsAPeripheral/BestPracticesForSettingUpYourIOSDeviceAsAPeripheral.html)
 handles pairing during encrypted access. If it reports a security rejection,

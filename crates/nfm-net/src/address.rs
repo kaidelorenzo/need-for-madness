@@ -69,6 +69,19 @@ impl Address {
     }
 }
 
+fn connection_timeout(address: crate::link::Route) -> std::time::Duration {
+    let service = std::time::Duration::from_secs(10);
+    // An explicit join can spend the full radio invitation waiting for
+    // pairing before the host gets a chance to accept the lobby stream.
+    #[cfg(feature = "nearby")]
+    if address.native() {
+        return nfm_nearby::radio::INVITE_TIMEOUT + service;
+    }
+    #[cfg(not(feature = "nearby"))]
+    let _ = address;
+    service
+}
+
 pub struct Connecting(nfm_runtime::Task<std::io::Result<crate::link::Stream>>);
 impl Connecting {
     /// Native invitations and reliable service opening have a bounded lifetime.
@@ -76,24 +89,15 @@ impl Connecting {
     /// Reports failure to start the I/O task.
     pub fn on_network(network: crate::link::Network, address: crate::link::Route) -> Result<Self> {
         Ok(Self(nfm_runtime::spawn(async move {
-            // Windows Bluetooth invitations may wait for an OS pairing prompt.
-            #[cfg(all(target_os = "windows", feature = "nearby"))]
-            let timeout = if matches!(network, crate::link::Network::Nearby(_)) {
-                30
-            } else {
-                10
-            };
-            #[cfg(not(all(target_os = "windows", feature = "nearby")))]
-            let timeout = 10;
+            let timeout = connection_timeout(address);
             let opening = network.connect(address, false);
             futures::pin_mut!(opening);
-            match futures::future::select(
-                opening,
-                Box::pin(nfm_runtime::sleep(std::time::Duration::from_secs(timeout))),
-            )
-            .await
-            {
+            match futures::future::select(opening, Box::pin(nfm_runtime::sleep(timeout))).await {
                 futures::future::Either::Left((result, _)) => result,
+                futures::future::Either::Right(_) if address.native() => Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "Timed out opening the nearby lobby. Check that the host is still in the lobby, then go back and retry.",
+                )),
                 futures::future::Either::Right(_) => Err(std::io::ErrorKind::TimedOut.into()),
             }
         })?))
@@ -141,6 +145,24 @@ impl Connecting {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "nearby")]
+    #[test]
+    fn native_join_allows_pairing_before_the_service_timeout() {
+        let native = crate::NativeAddress {
+            node: 42,
+            port: 7000,
+        };
+        let ip = SocketAddr::from(([127, 0, 0, 1], 7000));
+        assert_eq!(
+            connection_timeout(ip.into()),
+            std::time::Duration::from_secs(10)
+        );
+        assert_eq!(
+            connection_timeout(native.into()),
+            nfm_nearby::radio::INVITE_TIMEOUT + connection_timeout(ip.into())
+        );
+    }
+
     #[test]
     fn literals_and_domains_use_the_selected_modes_default_port() {
         for port in [3456, 7000] {
