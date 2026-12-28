@@ -20,14 +20,18 @@ impl Pairing {
     }
 
     #[cfg(target_os = "linux")]
-    pub fn host(&mut self, hub: &nfm_net::nearby::Hub, allow: bool) -> std::io::Result<()> {
-        let prompts = if allow {
-            Some(self.listen())
-        } else {
+    pub(super) fn sync_host(&mut self, host: Option<&nfm_net::nearby::Hub>) -> std::io::Result<()> {
+        let Some(hub) = host else {
+            // Closing the receiver also declines any pending comparison and
+            // tells the agent to restore policy while the stream drains.
             self.cancel();
-            None
+            return Ok(());
         };
-        hub.command(Command::AllowPairing(prompts))
+        if self.requests.is_none() {
+            let prompts = self.listen();
+            hub.command(Command::AllowPairing(Some(prompts)))?;
+        }
+        Ok(())
     }
 
     pub fn begin(

@@ -622,18 +622,11 @@ impl Control<'_> {
                         .network
                         .lobby
                         .as_ref()
-                        .and_then(|l| self.nearby.pairing_action(l))
-                        == Some(false)
+                        .is_some_and(|l| self.nearby.can_confirm_guest(l))
                 {
                     self.nearby.host_pairing.approve(id);
                 } else {
                     self.nearby.host_pairing.decline(id);
-                }
-            }
-            #[cfg(target_os = "linux")]
-            Action::AllowPairing(allow) => {
-                if let Some(lobby) = self.network.lobby.as_ref() {
-                    self.nearby.allow_pairing(lobby, allow)?;
                 }
             }
             Action::Bots | Action::Laps | Action::Capacity => {

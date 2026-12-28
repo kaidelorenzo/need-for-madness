@@ -443,7 +443,7 @@ fn backing_out_of_native_setup_disconnects_the_carrier_before_late_completion() 
 
 #[cfg(target_os = "linux")]
 #[test]
-fn bluetooth_host_notice_clears_when_bluez_allows_pairing() {
+fn bluetooth_lobby_automatically_requests_pairing_and_preserves_guest_consent() {
     use nfm_nearby::radio::{Command, Event, HostPairing, Node};
     let (commands, input) = async_channel::bounded(32);
     let (events, output) = async_channel::bounded(32);
@@ -463,20 +463,27 @@ fn bluetooth_host_notice_clears_when_bluez_allows_pairing() {
     *app.world_mut().resource_mut::<Page>() = Page::NearbyHost;
     app.update();
     activate(&mut app, navigation::Intent::Menu(Action::HostBluetooth));
+    let policy_sent = std::cell::Cell::new(false);
+    let prompt_sender = std::cell::RefCell::new(None);
     pump_apps(&mut [&mut app], |_| {
         while let Ok(command) = input.try_recv() {
             if let Command::HostPairings { keep } = command {
-                assert!(!keep);
+                policy_sent.set(!keep);
+            }
+            if let Command::AllowPairing(Some(sender)) = command {
+                assert!(policy_sent.get());
+                prompt_sender.replace(Some(sender));
                 return true;
             }
         }
         false
     });
-    let prompt_sender = std::cell::RefCell::new(None);
-    for (policy, action) in [
-        (HostPairing::Blocked, Some(true)),
-        (HostPairing::Temporary, Some(false)),
-        (HostPairing::Allowed, None),
+    let sender = prompt_sender.into_inner().unwrap();
+    for policy in [
+        HostPairing::Blocked,
+        HostPairing::Temporary,
+        HostPairing::Allowed,
+        HostPairing::Failed,
     ] {
         events.try_send(Event::HostPairing(policy)).unwrap();
         pump_apps(&mut [&mut app], |_| hub.host_pairing() == Some(policy));
@@ -488,40 +495,45 @@ fn bluetooth_host_notice_clears_when_bluez_allows_pairing() {
             .as_ref()
             .unwrap();
         let nearby = app.world().resource::<nearby::Nearby>();
-        assert_eq!(nearby.lobby_radio_notice(lobby).is_some(), action.is_some());
-        assert_eq!(nearby.pairing_action(lobby), action);
+        assert_eq!(
+            nearby.lobby_radio_notice(lobby).is_some(),
+            policy != HostPairing::Allowed
+        );
+        assert_eq!(
+            nearby.can_confirm_guest(lobby),
+            policy == HostPairing::Temporary
+        );
         if policy == HostPairing::Temporary {
-            let sender = prompt_sender.borrow_mut().take().unwrap();
             verify_guest_prompt(&mut app, &sender);
-        }
-        if let Some(allow) = action {
-            activate(
-                &mut app,
-                navigation::Intent::Menu(Action::AllowPairing(allow)),
-            );
-            pump_apps(&mut [&mut app], |_| {
-                std::iter::from_fn(|| input.try_recv().ok()).any(|cmd| {
-                    if let Command::AllowPairing(sender) = cmd {
-                        assert_eq!(sender.is_some(), allow);
-                        prompt_sender.replace(sender);
-                        true
-                    } else {
-                        false
-                    }
-                })
-            });
         }
         assert!(hub.error().is_none());
     }
+    assert!(
+        !std::iter::from_fn(|| input.try_recv().ok())
+            .any(|c| matches!(c, Command::AllowPairing(_)))
+    );
     events
         .try_send(Event::HostPairing(HostPairing::Temporary))
         .unwrap();
     pump_apps(&mut [&mut app], |_| {
         hub.host_pairing() == Some(HostPairing::Temporary)
     });
+    // A still-advertised room must stop accepting requests away from
+    // the lobby, then provide a fresh channel when the host returns.
+    *app.world_mut().resource_mut::<Page>() = Page::Cars;
+    app.update();
+    assert!(sender.is_closed());
+    *app.world_mut().resource_mut::<Page>() = Page::Lobby;
+    app.update();
     let _worker = nfm_runtime::spawn(async move {
+        let mut reopened = None;
         while let Ok(command) = input.recv().await {
+            if let Command::AllowPairing(Some(sender)) = command {
+                reopened = Some(sender);
+                continue;
+            }
             if matches!(command, Command::AllowPairing(None)) {
+                assert!(reopened.is_some());
                 events
                     .send(Event::HostPairing(HostPairing::Blocked))
                     .await

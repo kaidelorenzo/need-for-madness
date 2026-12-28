@@ -153,17 +153,20 @@ Beacons contain no SSID, Wi-Fi password or private room key. Hidden presence kee
 peer addressing available without listing a public room.
 
 Linux requests LE discoverability on the listed game's advertisement only.
-When BlueZ blocks new pairings, the Linux host can choose **Allow pairing for
-2 minutes** in a Bluetooth or hotspot lobby. This allows incoming requests
-across the whole adapter. The game temporarily registers as the default
-BlueZ pairing agent so the host can approve or decline requests in the lobby
-even when the desktop has no agent. This may affect other Bluetooth prompts
-during that window. Confirm only matching guest codes or a guest device you
-can identify. **Stop allowing new pairings** closes the window early. Leaving the
-listed game also closes it. The game leaves previously enabled pairing alone.
-On normal exit, the game waits up to two seconds for BlueZ to close
-an active temporary pairing window. BlueZ enforces the timeout even if the game exits unexpectedly. A crash can
-leave the timeout setting at 120 seconds instead of its previous value.
+When a listed Bluetooth or hotspot lobby opens on Linux, the game automatically
+allows incoming pairing requests if BlueZ was blocking them. This affects the
+whole adapter. The game temporarily handles system pairing prompts so the host
+can approve or decline each guest in the lobby. Confirm only matching guest
+codes or a guest device you can identify. If pairing was already enabled, the
+game leaves the system settings and pairing handler alone.
+
+Starting a race, leaving the lobby or losing host status closes the temporary
+window and restores the previous settings. Returning to the host lobby opens
+a fresh window. The game renews the 120-second BlueZ timeout every 90 seconds
+while hosting. If you disable pairing or change the timeout in system settings,
+the game stops renewing it. Normal shutdown waits up to two seconds for
+cleanup. After a crash, BlueZ still expires the window, but the timeout setting
+may remain at 120 seconds.
 
 If BlueZ rejects the full advertisement, Linux retries without the local name
 and then with just the service UUID. With the UUID alone, browsers read room

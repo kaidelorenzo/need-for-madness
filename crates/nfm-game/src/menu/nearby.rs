@@ -125,34 +125,12 @@ impl Nearby {
     }
 
     #[cfg(target_os = "linux")]
-    pub fn pairing_action(&self, lobby: &nfm_net::lobby::Lobby) -> Option<bool> {
-        use nfm_nearby::radio::HostPairing;
-        if !lobby.is_host() {
-            return None;
-        }
-        let hub = self.lobby_radio(lobby)?;
-        if hub.error().is_some() {
-            return None;
-        }
-        match hub.host_pairing()? {
-            HostPairing::Blocked | HostPairing::Failed => Some(true),
-            HostPairing::Temporary => Some(false),
-            HostPairing::Allowed => None,
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn allow_pairing(
-        &mut self,
-        lobby: &nfm_net::lobby::Lobby,
-        allow: bool,
-    ) -> std::io::Result<()> {
-        if self.pairing_action(lobby) == Some(allow)
-            && let Some(hub) = self.lobby_radio(lobby)
-        {
-            self.host_pairing.host(&hub, allow)?;
-        }
-        Ok(())
+    pub fn can_confirm_guest(&self, lobby: &nfm_net::lobby::Lobby) -> bool {
+        lobby.is_host()
+            && self.lobby_radio(lobby).is_some_and(|hub| {
+                hub.error().is_none()
+                    && hub.host_pairing() == Some(nfm_nearby::radio::HostPairing::Temporary)
+            })
     }
 
     pub fn lobby_radio_notice(&self, lobby: &nfm_net::lobby::Lobby) -> Option<String> {
@@ -174,13 +152,13 @@ impl Nearby {
             return Some(
                 match hub.host_pairing()? {
                     HostPairing::Blocked => {
-                        "Allow pairing to handle system Bluetooth requests in this lobby for 2 minutes."
+                        "New Bluetooth pairings are off. Check Bluetooth settings or reopen the lobby."
                     }
                     HostPairing::Temporary => {
                         "Pairing open for this adapter. Confirm only matching guest codes."
                     }
                     HostPairing::Failed => {
-                        "Couldn't change pairing. Check Bluetooth permissions and try again."
+                        "Couldn't enable pairing. Check Bluetooth permissions and reopen the lobby."
                     }
                     HostPairing::Allowed => return None,
                 }
@@ -376,8 +354,17 @@ pub(super) fn host_help(action: super::Action) -> Option<&'static str> {
         Action::HostNearby => Some(
             "Windows, Linux and macOS. Use a network everyone is already connected to. No internet required.",
         ),
+        #[cfg(target_os = "linux")]
+        Action::HostBluetooth => Some(
+            "Windows, Linux and macOS. No Wi-Fi needed. Hosting allows Bluetooth pairing requests on this adapter while in the lobby.",
+        ),
+        #[cfg(not(target_os = "linux"))]
         Action::HostBluetooth => Some(bluetooth_help()),
-        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        #[cfg(target_os = "linux")]
+        Action::HostHotspot => Some(
+            "Windows, macOS and Linux guests can join. Hosting allows Bluetooth pairing requests in the lobby. Your Wi-Fi may be interrupted.",
+        ),
+        #[cfg(target_os = "windows")]
         Action::HostHotspot => Some(
             "Host on Windows or Linux. Windows, macOS and Linux players can join via Bluetooth and Wi-Fi. Your current Wi-Fi connection may be interrupted.",
         ),
@@ -518,6 +505,23 @@ fn update(
         native_room || hosting,
         bootstrap,
     );
+    #[cfg(target_os = "linux")]
+    {
+        // Racing rooms can still be advertised. Only a visible host lobby
+        // can present the user with a guest's confirmation request.
+        let host = active
+            .filter(|(lobby, racing)| {
+                !racing
+                    && lobby.is_host()
+                    && native_listener
+                    && native.is_some()
+                    && page.as_deref() == Some(&Page::Lobby)
+            })
+            .and_then(|(lobby, _)| nearby.lobby_radio(lobby));
+        if let Err(error) = nearby.host_pairing.sync_host(host.as_ref()) {
+            nearby.radio_error = Some(format!("Bluetooth pairing unavailable: {error}"));
+        }
+    }
     #[cfg(target_os = "windows")]
     nearby.direct.update(browsing, native);
     nearby.poll_lan(browsing, hosted);

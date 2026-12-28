@@ -1,5 +1,8 @@
-//! An explicit, bounded invitation to pair. Guest confirmation is scoped to the invitation.
-use crate::radio::{Event, HostPairing, PairingRequest, gatt::pairing::linux::host_agent};
+//! The host lobby owns a renewable, time-limited `BlueZ` pairing window.
+use crate::radio::{
+    Event, HostPairing, PairingRequest,
+    gatt::pairing::linux::{HostAgent, host_agent},
+};
 pub(in crate::radio::gatt) type HostCommand = Option<Sender<PairingRequest>>;
 use async_channel::{Receiver, Sender};
 use futures::FutureExt;
@@ -9,6 +12,7 @@ use std::{
 };
 
 const SECONDS: u32 = 120;
+const RENEW_AFTER: Duration = Duration::from_secs(90);
 
 trait Policy {
     async fn enabled(&self) -> bluer::Result<bool>;
@@ -33,29 +37,56 @@ impl Policy for bluer::Adapter {
 
 struct Window {
     previous: u32,
-    deadline: Instant,
+    renew_at: Instant,
 }
 
-async fn open(adapter: &impl Policy) -> bluer::Result<Option<Window>> {
+async fn open<A>(
+    adapter: &impl Policy,
+    register: impl Future<Output = bluer::Result<A>>,
+) -> bluer::Result<Option<(Window, A)>> {
     if adapter.enabled().await? {
         return Ok(None);
     }
-    // Arm the system timeout before enabling pairing. Even an abrupt exit
-    // must not leave an adapter with an unlimited pairing window.
+    // Registering a default agent can itself enable pairing on BlueZ.
+    // Capture ownership and arm the system timer before registration.
     let previous = adapter.timeout().await?;
     adapter.set_timeout(SECONDS).await?;
-    if let Err(error) = adapter.set_enabled(true).await {
-        if matches!(adapter.enabled().await, Ok(false))
-            && let Err(restore) = restore_timeout(adapter, previous).await
-        {
-            tracing::warn!(%restore, "Could not restore Bluetooth pairing timeout");
-        }
-        return Err(error);
-    }
-    Ok(Some(Window {
+    let window = Window {
         previous,
-        deadline: Instant::now() + Duration::from_secs(u64::from(SECONDS)),
-    }))
+        renew_at: Instant::now() + RENEW_AFTER,
+    };
+    let result = async {
+        let agent = register.await?;
+        if !adapter.enabled().await? {
+            adapter.set_enabled(true).await?;
+        }
+        Ok(agent)
+    }
+    .await;
+    match result {
+        Ok(agent) => Ok(Some((window, agent))),
+        Err(error) => {
+            if let Err(restore) = close(adapter, &mut Some(window)).await {
+                tracing::warn!(%restore, "Could not restore Bluetooth pairing policy");
+            }
+            Err(error)
+        }
+    }
+}
+
+impl Window {
+    async fn renew(&mut self, adapter: &impl Policy, now: Instant) -> bluer::Result<bool> {
+        if adapter.timeout().await? != SECONDS || !adapter.enabled().await? {
+            return Ok(false);
+        }
+        if now >= self.renew_at {
+            // BlueZ restarts its countdown on a PairableTimeout write, even
+            // when the value is unchanged. Never use an unlimited timeout.
+            adapter.set_timeout(SECONDS).await?;
+            self.renew_at = now + RENEW_AFTER;
+        }
+        Ok(true)
+    }
 }
 
 async fn restore_timeout(adapter: &impl Policy, previous: u32) -> bluer::Result<()> {
@@ -91,8 +122,8 @@ pub(super) fn start(
 }
 
 async fn monitor(adapter: bluer::Adapter, events: Sender<Event>, commands: Receiver<HostCommand>) {
-    let mut agent = None;
-    let mut window = None;
+    let mut agent: Option<HostAgent> = None;
+    let mut window: Option<Window> = None;
     let mut last = None;
     let mut failed = false;
     loop {
@@ -121,46 +152,37 @@ async fn monitor(adapter: bluer::Adapter, events: Sender<Event>, commands: Recei
                 _ => break,
             },
             () = nfm_runtime::sleep(Duration::from_secs(1)).fuse() => {
-                if !window.as_ref().is_some_and(|w: &Window| status != HostPairing::Temporary || Instant::now() >= w.deadline)
-                    && !agent.as_ref().is_some_and(crate::radio::gatt::pairing::linux::HostAgent::closed) {
-                    continue;
+                let Some(active) = window.as_mut() else { continue };
+                if status == HostPairing::Temporary && agent.as_ref().is_some_and(|a| !a.closed()) {
+                    match active.renew(&adapter, Instant::now()).await {
+                        Ok(true) => continue,
+                        Ok(false) => {}
+                        Err(error) => tracing::warn!(%error, "Could not renew Bluetooth pairing"),
+                    }
                 }
                 None
             }
         };
-        let result = if let Some(prompts) = command {
-            if window.is_some() || prompts.is_closed() {
-                continue;
-            }
-            match open(&adapter).await {
-                Ok(Some(new)) => {
-                    window = Some(new);
-                    match host_agent(&adapter, prompts).await {
-                        Ok(handler) => {
-                            agent = Some(handler);
-                            Ok(())
-                        }
-                        Err(error) => {
-                            if let Err(restore) = close(&adapter, &mut window).await {
-                                tracing::warn!(%restore, "Could not restore pairing policy after agent failure");
-                            }
-                            Err(error)
-                        }
-                    }
-                }
-                Ok(None) => Ok(()),
-                Err(error) => Err(error),
-            }
-        } else {
+        // A fast return from a race can replace a closed prompt channel
+        // before the next policy tick. Release the old window first.
+        let result = async {
+            close(&adapter, &mut window).await?;
             drop(agent.take());
-            close(&adapter, &mut window).await
-        };
+            if let Some(prompts) = command
+                && !prompts.is_closed()
+                && let Some((new, handler)) = open(&adapter, host_agent(&adapter, prompts)).await?
+            {
+                window = Some(new);
+                agent = Some(handler);
+            }
+            Ok::<_, bluer::Error>(())
+        }
+        .await;
         failed = result.is_err();
         if let Err(error) = result {
             tracing::warn!(%error, "Cannot change Bluetooth pairing availability");
         }
     }
-    drop(agent);
     if window.is_some() {
         match close(&adapter, &mut window).await {
             Ok(()) => tracing::info!("Released temporary Bluetooth pairing window"),
@@ -202,10 +224,52 @@ mod tests {
             Ok(())
         }
         async fn set_timeout(&self, seconds: u32) -> bluer::Result<()> {
-            assert!(!self.enabled.get());
             self.timeout.set(seconds);
             Ok(())
         }
+    }
+
+    async fn open_fake(adapter: &Fake) -> bluer::Result<Option<Window>> {
+        Ok(open(adapter, async { Ok(()) })
+            .await?
+            .map(|(window, ())| window))
+    }
+
+    #[test]
+    fn agent_registration_can_enable_pairing() {
+        futures::executor::block_on(async {
+            let adapter = Fake::default();
+            let (window, ()) = open(&adapter, async {
+                assert_eq!(adapter.timeout.get(), SECONDS);
+                adapter.enabled.set(true);
+                Ok(())
+            })
+            .await
+            .unwrap()
+            .unwrap();
+            close(&adapter, &mut Some(window)).await.unwrap();
+            assert!(!adapter.enabled.get());
+            assert_eq!(adapter.timeout.get(), 0);
+        });
+    }
+
+    #[test]
+    fn renews_only_while_the_lobby_owns_pairing() {
+        futures::executor::block_on(async {
+            let adapter = Fake::default();
+            let mut window = open_fake(&adapter).await.unwrap().unwrap();
+            let due = window.renew_at;
+            assert!(window.renew(&adapter, due).await.unwrap());
+            assert_eq!(window.renew_at, due + RENEW_AFTER);
+            assert!(adapter.enabled.get());
+            adapter.timeout.set(300);
+            assert!(!window.renew(&adapter, window.renew_at).await.unwrap());
+            assert_eq!(adapter.timeout.get(), 300);
+            adapter.timeout.set(SECONDS);
+            adapter.enabled.set(false);
+            assert!(!window.renew(&adapter, window.renew_at).await.unwrap());
+            assert!(!adapter.enabled.get());
+        });
     }
 
     #[test]
@@ -213,21 +277,21 @@ mod tests {
         futures::executor::block_on(async {
             let adapter = Fake::default();
             adapter.enabled.set(true);
-            assert!(open(&adapter).await.unwrap().is_none());
+            assert!(open_fake(&adapter).await.unwrap().is_none());
             adapter.enabled.set(false);
             adapter.reject.set(true);
-            assert!(open(&adapter).await.is_err());
+            assert!(open_fake(&adapter).await.is_err());
             assert_eq!(adapter.timeout.get(), 0);
             adapter.reject.set(false);
             for previous in [0, 60, SECONDS] {
                 adapter.timeout.set(previous);
-                let mut window = open(&adapter).await.unwrap();
+                let mut window = open_fake(&adapter).await.unwrap();
                 assert!(adapter.enabled.get());
                 close(&adapter, &mut window).await.unwrap();
                 assert!(!adapter.enabled.get());
                 assert_eq!(adapter.timeout.get(), previous);
             }
-            let mut window = open(&adapter).await.unwrap();
+            let mut window = open_fake(&adapter).await.unwrap();
             adapter.timeout.set(300);
             close(&adapter, &mut window).await.unwrap();
             assert_eq!(adapter.timeout.get(), 300);
@@ -246,7 +310,7 @@ mod tests {
             let previous = adapter.timeout().await.unwrap();
             let (tx, rx) = async_channel::bounded(4);
             let (commands, input) = async_channel::bounded(1);
-            let (prompts, _requests) = async_channel::bounded(1);
+            let (prompts, requests) = async_channel::bounded(1);
             let observer = async {
                 assert!(matches!(
                     rx.recv().await,
@@ -254,16 +318,33 @@ mod tests {
                 ));
                 commands.send(Some(prompts)).await.unwrap();
                 let reply = rx.recv().await;
+                let mut renewed = false;
+                if matches!(reply, Ok(Event::HostPairing(HostPairing::Temporary))) {
+                    // Stay past the initial OS deadline, declining any requests.
+                    let wait =
+                        nfm_runtime::sleep(Duration::from_secs(u64::from(SECONDS) + 5)).fuse();
+                    futures::pin_mut!(wait);
+                    loop {
+                        futures::select! {
+                            () = wait => break,
+                            request = requests.recv().fuse() => if request.is_err() { break; },
+                        }
+                    }
+                    renewed = adapter.enabled().await.unwrap_or(false);
+                }
+                drop(requests);
                 drop(commands);
-                reply
+                (reply, renewed)
             };
-            let ((), reply) = futures::join!(monitor(adapter.clone(), tx, input), observer);
+            let ((), (reply, renewed)) =
+                futures::join!(monitor(adapter.clone(), tx, input), observer);
             assert!(!adapter.enabled().await.unwrap());
             assert_eq!(adapter.timeout().await.unwrap(), previous);
             assert!(
                 matches!(reply, Ok(Event::HostPairing(HostPairing::Temporary))),
                 "{reply:?}"
             );
+            assert!(renewed, "BlueZ pairing expired while hosting");
         })
         .unwrap();
     }
