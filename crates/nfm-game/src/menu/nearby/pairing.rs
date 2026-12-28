@@ -126,6 +126,40 @@ pub(super) fn update(page: Option<Res<Page>>, mut nearby: ResMut<Nearby>) {
     }
 }
 
+// A normal app exit can otherwise terminate the radio thread before BlueZ
+// restores PairableTimeout. Only wait at shutdown, never on a menu transition.
+#[cfg(target_os = "linux")]
+pub(super) fn close_on_exit(exits: MessageReader<AppExit>, mut nearby: ResMut<Nearby>) {
+    use nfm_nearby::radio::HostPairing;
+    use std::time::{Duration, Instant};
+    if exits.is_empty() {
+        return;
+    }
+    nearby.host_pairing.cancel();
+    let Some(hub) = nearby
+        .radios
+        .get(&super::NativeKind::Bluetooth)
+        .and_then(|r| r.hub.as_ref())
+    else {
+        return;
+    };
+    if hub.host_pairing() != Some(HostPairing::Temporary) {
+        return;
+    }
+    if let Err(error) = hub.command(Command::AllowPairing(None)) {
+        warn!(%error, "Could not request Bluetooth pairing cleanup on exit");
+        return;
+    }
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while hub.host_pairing() == Some(HostPairing::Temporary) && hub.error().is_none() {
+        if Instant::now() >= deadline {
+            warn!("Timed out waiting for Bluetooth pairing cleanup on exit");
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

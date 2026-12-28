@@ -44,17 +44,14 @@ pub(super) fn render_plugin() -> RenderPlugin {
 }
 
 pub(super) fn initial_window_mode(fullscreen: bool) -> WindowMode {
-    if cfg!(target_os = "windows") && fullscreen {
-        WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
-    } else {
-        window_mode(fullscreen, MonitorSelection::Primary)
-    }
+    window_mode(fullscreen, MonitorSelection::Primary)
 }
 
 fn window_mode(fullscreen: bool, monitor: MonitorSelection) -> WindowMode {
     if fullscreen {
-        // On Wayland the compositor owns the display mode.
-        if cfg!(target_os = "linux") {
+        // Keep Windows app switching and system dialogs available. On
+        // Wayland the compositor already owns the display mode.
+        if cfg!(any(target_os = "windows", target_os = "linux")) {
             WindowMode::BorderlessFullscreen(monitor)
         } else {
             WindowMode::Fullscreen(monitor, VideoModeSelection::Current)
@@ -276,7 +273,7 @@ fn confirm_window_present(first: Res<FirstWindowPresent>, windows: Query<&Extrac
 }
 
 pub(crate) fn install_fullscreen(app: &mut App) {
-    // Let DX12 create its swap chain before winit changes the display mode.
+    // Let DX12 create its swap chain before showing the window.
     // The render app can run asynchronously, so wait for its first present.
     if cfg!(target_os = "windows")
         && let Some(render) = app.get_sub_app_mut(RenderApp)
@@ -298,12 +295,7 @@ pub(crate) fn install_fullscreen(app: &mut App) {
     );
 }
 
-/// Windows can put incoming system pairing prompts behind exclusive fullscreen.
-#[derive(Resource, Default, PartialEq)]
-pub(crate) struct SystemPairing(pub bool);
-
 fn apply_fullscreen(
-    pairing: Option<Res<SystemPairing>>,
     mut commands: Commands,
     preferences: Res<crate::menu::settings::Values>,
     first: Option<Res<FirstWindowPresent>>,
@@ -321,14 +313,7 @@ fn apply_fullscreen(
         if first_present && !window.visible {
             window.visible = true;
         }
-        let desired = if cfg!(target_os = "windows")
-            && preferences.display.fullscreen
-            && pairing.as_ref().is_some_and(|active| active.0)
-        {
-            WindowMode::BorderlessFullscreen(MonitorSelection::Current)
-        } else {
-            window_mode(preferences.display.fullscreen, MonitorSelection::Current)
-        };
+        let desired = window_mode(preferences.display.fullscreen, MonitorSelection::Current);
         if std::mem::discriminant(&window.mode) == std::mem::discriminant(&desired) {
             continue;
         }
@@ -475,7 +460,9 @@ mod tests {
         );
         first.0.store(true, Ordering::Relaxed);
         app.update();
-        let expected = if cfg!(target_os = "linux") {
+        let expected = if cfg!(target_os = "windows") {
+            WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
+        } else if cfg!(target_os = "linux") {
             WindowMode::BorderlessFullscreen(MonitorSelection::Current)
         } else {
             WindowMode::Fullscreen(
@@ -485,17 +472,11 @@ mod tests {
         };
         assert_eq!(app.world().get::<Window>(window).unwrap().mode, expected);
         assert!(app.world().get::<Window>(window).unwrap().visible);
-        app.insert_resource(SystemPairing(true));
+        app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
         app.update();
-        let during = if cfg!(target_os = "windows") {
-            WindowMode::BorderlessFullscreen(MonitorSelection::Current)
-        } else {
-            expected
-        };
-        assert_eq!(app.world().get::<Window>(window).unwrap().mode, during);
-        app.insert_resource(SystemPairing(false));
-        app.update();
-        assert_eq!(app.world().get::<Window>(window).unwrap().mode, expected);
+        let unfocused = app.world().get::<Window>(window).unwrap();
+        assert_eq!(unfocused.mode, expected);
+        assert!(!unfocused.focused);
         app.world_mut()
             .resource_mut::<crate::menu::settings::Values>()
             .display

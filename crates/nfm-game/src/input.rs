@@ -6,6 +6,11 @@ mod prompts;
 pub(crate) use prompts::{
     Action as PromptAction, FixedInputIconText, InputIconFonts, InputIconText, PromptFonts, Prompts,
 };
+
+pub(crate) fn tab_just_pressed(keys: &ButtonInput<KeyCode>) -> bool {
+    keys.just_pressed(KeyCode::Tab) && !keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight])
+}
+
 /// Merged native gamepad state for the one local player. No synthetic keyboard
 /// events: keyboard and gamepad actions meet at the existing input boundary.
 #[derive(Resource, Default)]

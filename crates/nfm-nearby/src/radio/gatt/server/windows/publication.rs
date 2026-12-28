@@ -25,6 +25,74 @@ impl Mode {
     }
 }
 
+#[derive(Default)]
+pub(super) struct Watch {
+    last: Option<Status>,
+    retried: bool,
+}
+
+impl Watch {
+    fn observe(&mut self, status: Status, idle: bool) -> bool {
+        let previous = self.last.replace(status);
+        if previous != Some(status) {
+            if status == Status::StartedWithoutAllAdvertisementData {
+                tracing::warn!(
+                    "Windows omitted Bluetooth advertisement data. The lobby may be invisible"
+                );
+            } else if active(status) {
+                tracing::info!("Windows Bluetooth lobby advertising started");
+            } else {
+                tracing::warn!(
+                    status = status.0,
+                    "Windows Bluetooth lobby advertising stopped"
+                );
+            }
+        }
+        // Give transient status changes a tick to settle. Never stall an
+        // existing stream or repeat a failed restart every second.
+        if idle && !self.retried && !active(status) && previous.is_some_and(|s| !active(s)) {
+            self.retried = true;
+            return true;
+        }
+        false
+    }
+
+    pub(super) async fn check(
+        &mut self,
+        provider: &Provider,
+        current: &mut Option<Mode>,
+        idle: bool,
+    ) -> io::Result<()> {
+        let status = match provider.AdvertisementStatus() {
+            Ok(status) => status,
+            Err(error) if !idle => {
+                if self.last.take().is_some() {
+                    tracing::warn!(%error, "Cannot check advertising during an active Bluetooth session");
+                }
+                return Ok(());
+            }
+            Err(error) => return Err(io::Error::other(error)),
+        };
+        if self.observe(status, idle) {
+            tracing::info!("Restarting stopped Windows Bluetooth advertisement");
+            update(provider, current, Some(true)).await?;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn only_restart_a_persistently_stopped_idle_lobby_once() {
+    let mut watch = Watch::default();
+    assert!(!watch.observe(Status::Aborted, true));
+    assert!(!watch.observe(Status::Started, true));
+    assert!(!watch.observe(Status::StartedWithoutAllAdvertisementData, true));
+    assert!(!watch.observe(Status::Stopped, true));
+    assert!(!watch.observe(Status::Stopped, false));
+    assert!(watch.observe(Status::Stopped, true));
+    assert!(!watch.observe(Status::Stopped, true));
+}
+
 pub(super) async fn update(
     provider: &Provider,
     current: &mut Option<Mode>,

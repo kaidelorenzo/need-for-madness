@@ -116,9 +116,22 @@ fn nearby_browser_back_returns_to_the_casual_connection_menu() {
         &mut app,
         navigation::Intent::Choose(network::Choice::JoinCasual),
     );
+    let (commands, incoming) = async_channel::bounded(32);
+    let (_events, events) = async_channel::bounded(32);
+    let node = nfm_nearby::radio::Node {
+        id: 42,
+        commands,
+        events,
+    };
+    let hub = nfm_net::nearby::Hub::new(node, nfm_net::protocol::VERSION).unwrap();
+    app.world_mut()
+        .resource_mut::<nearby::Nearby>()
+        .inject_radio(nearby::NativeKind::Bluetooth, hub);
     activate(&mut app, navigation::Intent::Menu(Action::Nearby));
     assert_eq!(*app.world().resource::<Page>(), Page::Nearby);
+    assert!(!incoming.is_closed());
     action(&mut app, Action::Back);
+    pump_apps(&mut [&mut app], |_| incoming.is_closed());
     assert_eq!(*app.world().resource::<Page>(), Page::Connection);
     assert_eq!(app.world().resource::<nearby::Nearby>().games, []);
 }
@@ -420,6 +433,27 @@ fn bluetooth_host_notice_clears_when_bluez_allows_pairing() {
         }
         assert!(hub.error().is_none());
     }
+    events
+        .try_send(Event::HostPairing(HostPairing::Temporary))
+        .unwrap();
+    pump_apps(&mut [&mut app], |_| {
+        hub.host_pairing() == Some(HostPairing::Temporary)
+    });
+    let _worker = nfm_runtime::spawn(async move {
+        while let Ok(command) = input.recv().await {
+            if matches!(command, Command::AllowPairing(None)) {
+                events
+                    .send(Event::HostPairing(HostPairing::Blocked))
+                    .await
+                    .unwrap();
+                break;
+            }
+        }
+    })
+    .unwrap();
+    app.world_mut().write_message(AppExit::Success);
+    app.update();
+    assert_eq!(hub.host_pairing(), Some(HostPairing::Blocked));
 }
 
 #[cfg(target_os = "linux")]

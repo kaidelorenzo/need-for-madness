@@ -593,6 +593,8 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 }
             }
             Next::Expire => {
+                #[cfg(target_os = "windows")]
+                server.check_advertising(sessions.peers.is_empty()).await?;
                 timer = Box::pin(nfm_runtime::sleep(Duration::from_secs(1)));
                 let expired: Vec<_> = deadlines
                     .iter()

@@ -24,6 +24,9 @@ impl Controller {
             HostState::Stopped | HostState::Ready => None,
         }
     }
+    pub fn hosting(&self) -> bool {
+        self.host.is_some()
+    }
     pub fn ready(&self) -> bool {
         matches!(*self.status.lock().unwrap(), HostState::Ready)
     }

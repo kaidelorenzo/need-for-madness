@@ -322,6 +322,16 @@ fn settings_controls_reuse_widgets_without_leaking_focus_or_activation() {
     let back = button(&mut app, Intent::CloseSettings);
     assert_eq!(focused(&app), Some(first));
 
+    for alt in [KeyCode::AltLeft, KeyCode::AltRight] {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(alt);
+        settings_key(&mut app, KeyCode::Tab);
+        assert_eq!(focused(&app), Some(first));
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(alt);
+    }
     settings_key(&mut app, KeyCode::Tab);
     let timing = button(
         &mut app,

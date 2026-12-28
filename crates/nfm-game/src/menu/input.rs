@@ -206,7 +206,7 @@ fn navigate(
         };
         focus_taps[i] += usize::from(pad_tap);
     }
-    if keys.just_pressed(KeyCode::Tab) {
+    if crate::input::tab_just_pressed(keys) {
         focus_taps[usize::from(!keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]))] += 1;
     }
     let direction = i8::from(focus_next) - i8::from(focus_prev);

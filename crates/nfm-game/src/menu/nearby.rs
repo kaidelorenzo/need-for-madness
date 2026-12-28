@@ -103,7 +103,6 @@ pub(super) struct Nearby {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub hotspot: hotspot::Controller,
     radio_error: Option<String>,
-    native_room: bool,
     #[cfg(target_os = "windows")]
     pub direct: direct::Controller,
     connection: connection::Connection,
@@ -387,9 +386,13 @@ pub(super) fn host_help(action: super::Action) -> Option<&'static str> {
 }
 
 pub(super) fn install(app: &mut App) {
+    #[cfg(target_os = "linux")]
+    app.add_systems(
+        Last,
+        pairing::close_on_exit.in_set(bevy::app::OnAppExitSystems),
+    );
     app.add_systems(Update, pairing::update.after(super::actions::apply));
     app.add_systems(Update, poll_ip.before(super::network::poll));
-    app.init_resource::<crate::display::SystemPairing>();
     app.init_resource::<Nearby>().add_systems(
         Update,
         update
@@ -472,7 +475,6 @@ pub(super) fn announcement(lobby: &nfm_net::lobby::Lobby, racing: bool) -> Optio
     })
 }
 fn update(
-    mut pairing: ResMut<crate::display::SystemPairing>,
     mut nearby: ResMut<Nearby>,
     page: Option<Res<Page>>,
     network: Option<Res<NetworkMenu>>,
@@ -493,36 +495,19 @@ fn update(
                 .rejoin_context()
                 .map(|(l, _, _)| (l, true))
         });
-    let system_prompt = match page.as_deref() {
-        Some(Page::NearbyConnecting) => matches!(
-            nearby.selected.as_ref().map(|game| &game.target),
-            Some(
-                Target::Native {
-                    radio: NativeKind::Bluetooth,
-                    ..
-                } | Target::Hotspot(_)
-            )
-        ),
-        Some(Page::Lobby) => active.is_some_and(|(lobby, _)| {
-            nearby.active_radio == Some(NativeKind::Bluetooth)
-                && nearby.lobby_radio(lobby).is_some()
-        }),
-        _ => false,
-    };
-    pairing.set_if_neq(crate::display::SystemPairing(system_prompt));
     let hosted = active.and_then(|(l, racing)| announcement(l, racing));
     let native = active.and_then(|(l, racing)| metadata(l, racing));
     let native_room = active.is_some_and(|(l, _)| l.host_addr().native());
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    let bootstrap = nearby.hotspot.ready();
+    let (bootstrap, hosting) = (nearby.hotspot.ready(), nearby.hotspot.hosting());
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-    let bootstrap = false;
+    let (bootstrap, hosting) = (false, false);
     let native_listener = bootstrap
         || active.is_some_and(|(l, _)| l.listener_addr().is_some_and(nfm_net::link::Route::native));
     nearby.poll_radio(
         browsing,
         native.clone().filter(|_| native_listener),
-        native_room,
+        native_room || hosting,
         bootstrap,
     );
     #[cfg(target_os = "windows")]
@@ -536,9 +521,17 @@ impl Nearby {
         &mut self,
         browsing: bool,
         advertisement: Option<nfm_nearby::direct::Advertisement>,
-        native_room: bool,
+        in_use: bool,
         bootstrap: bool,
     ) {
+        if !browsing && !in_use {
+            // Dropping the last hub stops scanning and unpublishes the GATT
+            // server. Existing streams keep their own handles while draining.
+            self.radios.clear();
+            self.active_radio = None;
+            self.radio_error = None;
+            return;
+        }
         let kinds = [
             NativeKind::Bluetooth,
             #[cfg(target_os = "macos")]
@@ -579,11 +572,6 @@ impl Nearby {
                 }
             }
         }
-        if self.native_room && !native_room {
-            // Control streams retain their own hub until they finish draining.
-            self.radios.clear();
-        }
-        self.native_room = native_room;
     }
     fn poll_lan(&mut self, browsing: bool, hosted: Option<Announcement>) {
         if !browsing && hosted.is_none() {

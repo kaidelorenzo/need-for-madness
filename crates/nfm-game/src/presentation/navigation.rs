@@ -162,7 +162,7 @@ pub(super) fn update(
     let (keys, prompts) = input;
     if !ui.is_open()
         && !race.local_wasted()
-        && (keys.just_pressed(KeyCode::Tab)
+        && (crate::input::tab_just_pressed(&keys)
             || controller.just_pressed_action(crate::input::PromptAction::Navigation))
     {
         settings.mode = match settings.mode {

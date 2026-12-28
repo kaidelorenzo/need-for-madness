@@ -86,7 +86,7 @@ pub(super) fn controls(
         settings.round = round;
     }
     if let Some(race) = race.as_ref().filter(|_| wasted)
-        && (keys.just_pressed(KeyCode::Tab)
+        && (crate::input::tab_just_pressed(&keys)
             || controller.just_pressed_action(crate::input::PromptAction::Navigation))
     {
         let local = race.mode.player().unwrap_or(0);

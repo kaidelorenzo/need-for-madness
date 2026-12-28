@@ -123,11 +123,19 @@ and keeps the advertisement running as the lobby changes. Windows checks
 peripheral support and reports the Bluetooth error from the advertising
 status event. A transient Aborted event with error code zero can precede
 Started, so Windows keeps waiting within the three-second startup timeout.
+While hosting a listed room, Windows checks the advertising status once a
+second and logs partial advertisements and stops. After two consecutive
+inactive checks it tries one restart per listing when there are no game peers.
 If the unlisted beacon fails, it tries publishing only the GATT service for
 connections the browser initiates, without waiting for a beacon event. Scanning remains
 available even if publication fails. Joining requires a working return path.
 Hosting requires a discoverable advertisement. For a busy adapter, Windows
 retries once with scanning paused and resumes scanning after hosting.
+
+Leaving Nearby Games releases the browser's radio handles unless a native
+lobby, race or hotspot host still needs them. This stops scanning and
+advertising once the last session releases its handle. The game leaves
+system-wide Bluetooth connections and cached devices alone during browser cleanup.
 
 Browsers read the same nine bytes from a public GATT presence characteristic
 when only the game UUID is advertised. This can connect
@@ -153,7 +161,8 @@ even when the desktop has no agent. This may affect other Bluetooth prompts
 during that window. Confirm only matching guest codes or a guest device you
 can identify. **Stop allowing new pairings** closes the window early. Leaving the
 listed game also closes it. The game leaves previously enabled pairing alone.
-BlueZ enforces the timeout even if the game exits unexpectedly. A crash can
+On normal exit, the game waits up to two seconds for BlueZ to close
+an active temporary pairing window. BlueZ enforces the timeout even if the game exits unexpectedly. A crash can
 leave the timeout setting at 120 seconds instead of its previous value.
 
 If BlueZ rejects the full advertisement, Linux retries without the local name
@@ -184,10 +193,8 @@ If Windows reports a generic failure before asking for consent, the game
 retries pairing once with confirmation alone, still requiring encryption.
 It never retries pairing after a prompt or an explicit rejection. Linux
 uses a private BlueZ agent for the selected device on outgoing joins.
-The host may also see an operating system dialog. Windows switches fullscreen
-to borderless during Bluetooth and hotspot connections and in those lobbies
-so you can switch to the prompt. Racing restores the usual display mode.
-Pair devices that
+The host may also see an operating system dialog. On Windows, press Alt+Tab
+to switch to the prompt from borderless fullscreen. Pair devices that
 require typed entry separately. Apple Multipeer bypasses Bluetooth pairing.
 
 On Windows and Linux, **Settings → Keep Bluetooth pairings** defaults to Off. The choice

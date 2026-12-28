@@ -39,6 +39,7 @@ impl Drop for Attribute {
 pub(in crate::radio::gatt) struct Server {
     provider: GattServiceProvider,
     publication: Option<publication::Mode>,
+    watch: Option<publication::Watch>,
     attributes: Vec<Attribute>,
     requests: async_channel::Receiver<Request>,
 }
@@ -59,6 +60,7 @@ impl Server {
         let mut server = Self {
             provider,
             publication: None,
+            watch: None,
             attributes: Vec::new(),
             requests,
         };
@@ -123,7 +125,21 @@ impl Server {
         announcement: Option<(super::super::super::beacon::Beacon, String)>,
     ) -> io::Result<()> {
         let listed = announcement.map(|(beacon, _)| beacon.listed);
-        publication::update(&self.provider, &mut self.publication, listed).await
+        publication::update(&self.provider, &mut self.publication, listed).await?;
+        if listed == Some(true) {
+            self.watch.get_or_insert_with(Default::default);
+        } else {
+            self.watch = None;
+        }
+        Ok(())
+    }
+    pub async fn check_advertising(&mut self, idle: bool) -> io::Result<()> {
+        if let Some(watch) = &mut self.watch {
+            watch
+                .check(&self.provider, &mut self.publication, idle)
+                .await?;
+        }
+        Ok(())
     }
     pub async fn next(&mut self) -> Option<Request> {
         self.requests.recv().await.ok()

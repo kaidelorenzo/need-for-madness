@@ -377,7 +377,7 @@ world and UI; below the logical 960×540 minimum, world geometry is culled and
 the HUD is removed from layout. The warning is an opaque full-window
 UI root. OS scaling comes from winit's window resolution without an override;
 UI sizes and the threshold share logical units. Settings owns the fullscreen
-preference; display systems apply it on the current monitor. Wayland uses
+preference. Display systems apply it on the current monitor. Windows and Wayland use
 borderless fullscreen, while other supported platforms request exclusive
 fullscreen at native resolution and the highest advertised refresh rate. Display changes never pause or
 modify the rollback simulation. Optical zoom uses the square root of the
