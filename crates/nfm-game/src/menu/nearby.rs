@@ -133,6 +133,12 @@ impl Nearby {
             })
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn guest_action(&self, page: Page, network: &NetworkMenu) -> Option<(u64, &'static str)> {
+        let action = self.host_pairing.action()?;
+        (page == Page::Lobby && self.can_confirm_guest(network.lobby.as_ref()?)).then_some(action)
+    }
+
     pub fn lobby_radio_notice(&self, lobby: &nfm_net::lobby::Lobby) -> Option<String> {
         let hub = self.lobby_radio(lobby)?;
         if let Some(error) = hub.error() {
@@ -141,21 +147,13 @@ impl Nearby {
         #[cfg(target_os = "linux")]
         if lobby.is_host() {
             use nfm_nearby::radio::HostPairing;
-            if let Some(prompt) = self.host_pairing.prompt() {
-                return match prompt {
-                    nfm_nearby::radio::PairingPrompt::Compare(code) => Some(format!(
-                        "Bluetooth code {code}. Accept only if your guest sees the same code."
-                    )),
-                    _ => self.host_pairing.text(),
-                };
-            }
             return Some(
                 match hub.host_pairing()? {
                     HostPairing::Blocked => {
                         "New Bluetooth pairings are off. Check Bluetooth settings or reopen the lobby."
                     }
                     HostPairing::Temporary => {
-                        "Pairing open for this adapter. Confirm only matching guest codes."
+                        "Pairing is open. Approve only expected guests and compare codes if shown."
                     }
                     HostPairing::Failed => {
                         "Couldn't enable pairing. Check Bluetooth permissions and reopen the lobby."

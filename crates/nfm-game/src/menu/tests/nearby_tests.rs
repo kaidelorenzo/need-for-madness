@@ -552,9 +552,25 @@ fn verify_guest_prompt(
     sender: &async_channel::Sender<nfm_nearby::radio::PairingRequest>,
 ) {
     use nfm_nearby::radio::{PairingPrompt, PairingRequest};
-    for approve in [false, true] {
-        let (request, mut result) =
-            PairingRequest::channel(PairingPrompt::Compare("012345".into()));
+    let _loading = app
+        .world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .hold_received_for_test();
+    for (prompt, expected, approve) in [
+        (PairingPrompt::Compare("012345".into()), "012345", false),
+        (PairingPrompt::Compare("012345".into()), "012345", true),
+        (
+            PairingPrompt::Incoming("guest".into()),
+            "No code provided",
+            false,
+        ),
+        (
+            PairingPrompt::Incoming("guest".into()),
+            "No code provided",
+            true,
+        ),
+    ] {
+        let (request, mut result) = PairingRequest::channel(prompt);
         assert!(sender.try_send(request).is_ok());
         pump_apps(&mut [app], |apps| {
             apps[0]
@@ -565,17 +581,32 @@ fn verify_guest_prompt(
                 .is_some()
         });
         app.update();
-        assert!(lobby_hint(app).contains("012345"));
+        assert!(lobby_hint(app).contains(expected));
         let (id, _) = app
             .world()
             .resource::<nearby::Nearby>()
             .host_pairing
             .action()
             .unwrap();
-        activate(
+        let decline = button(
             app,
-            navigation::Intent::Menu(Action::GuestPairing(id, approve)),
+            navigation::Intent::Menu(Action::GuestPairing(id, false)),
         );
+        assert_eq!(
+            app.world()
+                .resource::<bevy::input_focus::InputFocus>()
+                .get(),
+            Some(decline)
+        );
+        if !approve && expected == "No code provided" {
+            action(app, Action::Back);
+            assert_eq!(*app.world().resource::<Page>(), Page::Lobby);
+        } else {
+            activate(
+                app,
+                navigation::Intent::Menu(Action::GuestPairing(id, approve)),
+            );
+        }
         assert_eq!(result.try_recv().ok(), approve.then_some(Some(())));
     }
 }

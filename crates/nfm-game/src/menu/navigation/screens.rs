@@ -93,6 +93,13 @@ impl Context<'_> {
         )
     }
     pub(super) fn specs(&self) -> Vec<Spec> {
+        #[cfg(target_os = "linux")]
+        if let Some(View::Screen(page)) = self.view()
+            && let Some(network) = self.network.as_deref()
+            && let Some((id, label)) = self.nearby.guest_action(page, network)
+        {
+            return pairing_specs(id, label).into();
+        }
         let mut specs = self.content_specs();
         if self
             .network
@@ -337,12 +344,6 @@ impl Context<'_> {
             && host
             && let Some(view) = lobby.and_then(nfm_net::lobby::Lobby::view)
         {
-            #[cfg(target_os = "linux")]
-            if lobby.is_some_and(|l| self.nearby.can_confirm_guest(l))
-                && let Some((id, label)) = self.nearby.host_pairing.action()
-            {
-                specs.extend(pairing_specs(id, label));
-            }
             if view.kind == nfm_net::lobby::Kind::Authoritative && view.room_key.is_some() {
                 specs.push(visibility_spec(view.listed));
             }

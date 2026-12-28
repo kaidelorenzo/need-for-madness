@@ -346,8 +346,6 @@ impl Action {
     }
     fn is_room_action(self, page: Page) -> bool {
         match self {
-            #[cfg(target_os = "linux")]
-            Self::GuestPairing(..) => page == Page::Lobby,
             Self::HostRoom | Self::EnterRoomKey | Self::SelectRoom(_) => page == Page::Rooms,
             Self::JoinRoom(_) | Self::SpectateRoom(_) => page == Page::RoomDetails,
             Self::CreateRoom => page == Page::HostRoom,

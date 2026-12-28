@@ -624,20 +624,6 @@ impl Control<'_> {
     }
     fn room(&mut self, action: Action, page: &mut Page, selection: Selection) -> Result<()> {
         match action {
-            #[cfg(target_os = "linux")]
-            Action::GuestPairing(id, approve) => {
-                if approve
-                    && self
-                        .network
-                        .lobby
-                        .as_ref()
-                        .is_some_and(|l| self.nearby.can_confirm_guest(l))
-                {
-                    self.nearby.host_pairing.approve(id);
-                } else {
-                    self.nearby.host_pairing.decline(id);
-                }
-            }
             Action::Bots | Action::Laps | Action::Capacity => {
                 self.network.edit_settings(action)?;
             }
@@ -828,6 +814,18 @@ pub(super) fn apply(
     mut control: Control,
 ) {
     for action in actions.read().copied() {
+        #[cfg(target_os = "linux")]
+        if let Some((id, _)) = control.nearby.guest_action(*page, &control.network) {
+            match action {
+                Action::GuestPairing(request, true) => control.nearby.host_pairing.approve(request),
+                Action::GuestPairing(request, false) => {
+                    control.nearby.host_pairing.decline(request);
+                }
+                Action::Back => control.nearby.host_pairing.decline(id),
+                _ => {}
+            }
+            continue;
+        }
         if control.network.operation_busy() && action != Action::Back {
             continue;
         }

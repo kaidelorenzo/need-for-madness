@@ -226,6 +226,17 @@ pub(super) fn update(
     let lock_reason = campaigns.lock_reason(network.choice, *selection, &library);
     let menu_error = network.error.as_ref().or(nearby.error.as_ref());
     for (label, mut value, mut font) in &mut texts {
+        #[cfg(target_os = "linux")]
+        if nearby.guest_action(*page, &network).is_some() {
+            update_title_font(*page, label, &mut font);
+            value.set_if_neq(Text::new(match label {
+                Label::Mode => "BLUETOOTH".into(),
+                Label::Context => "PAIRING REQUEST".into(),
+                Label::Title => "Pair a guest device?".into(),
+                Label::Hint => nearby.host_pairing.text().unwrap_or_default(),
+            }));
+            continue;
+        }
         if !discovery.ready && matches!(label, Label::Hint) {
             value.set_if_neq(Text::new("Loading tracks, cars, and campaigns..."));
             continue;

@@ -72,10 +72,10 @@ impl Pairing {
     pub fn text(&self) -> Option<String> {
         Some(match self.prompt()? {
             PairingPrompt::Compare(code) => format!(
-                "Compare {code} with the code on the other device. Choose Back if they differ."
+                "Compare {code} with the code on the other device. Decline if they differ."
             ),
             #[cfg(target_os = "linux")]
-            PairingPrompt::Incoming(address) => format!("Pair only if {address} is your guest's device."),
+            PairingPrompt::Incoming(address) => format!("No code provided. Approve only if you recognize {address} and your guest just pressed Join."),
             PairingPrompt::RetryEncryptedWrite => "Check the system pairing dialog on both devices. Retry only if you recognize the other device.".into(),
             PairingPrompt::Confirm => {
                 "Confirm only if the other device is expecting this connection.".into()
