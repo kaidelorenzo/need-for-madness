@@ -395,7 +395,7 @@ pub(super) fn host_help(action: super::Action) -> Option<&'static str> {
         ),
         #[cfg(target_os = "linux")]
         Action::HostDirect => Some(
-            "Linux only. Requires nfm-wifi-direct and interrupts normal Wi-Fi. Allow each guest in the lobby.",
+            "Linux only. Requires nfm-wifi-direct and an adapter that can run Wi-Fi and Wi-Fi Direct together. Allow each guest in the lobby.",
         ),
         #[cfg(target_os = "windows")]
         Action::HostDirect => {

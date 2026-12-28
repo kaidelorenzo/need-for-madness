@@ -16,6 +16,7 @@ use std::{
 };
 const DEVICE: &str = "/org/nfm/device";
 const NATIVE: &str = "/fi/w1/wpa_supplicant1/Interfaces/0";
+const GROUP_IFACE: &str = "/fi/w1/wpa_supplicant1/Interfaces/1";
 const GROUP_PATH: &str = "/fi/w1/wpa_supplicant1/Groups/0";
 fn path(value: &str) -> OwnedObjectPath {
     OwnedObjectPath::try_from(value).unwrap()
@@ -28,6 +29,11 @@ impl Drop for Daemon {
     }
 }
 struct State {
+    name: std::sync::Mutex<String>,
+    disconnected: AtomicBool,
+    replaced: AtomicBool,
+    no_group: AtomicBool,
+    management_changed: AtomicBool,
     managed: AtomicBool,
     created: AtomicBool,
     arrived: async_channel::Sender<()>,
@@ -66,6 +72,7 @@ impl DeviceState {
     }
     #[zbus(property)]
     async fn set_managed(&mut self, value: bool) {
+        self.0.management_changed.store(true, Ordering::Release);
         if value {
             assert!(
                 !self.0.created.load(Ordering::Acquire),
@@ -110,9 +117,29 @@ impl Supplicant {
         self.0.created.store(false, Ordering::Release);
     }
 }
-struct P2p;
+struct P2p(Arc<State>);
 #[zbus::interface(name = "fi.w1.wpa_supplicant1.Interface.P2PDevice")]
 impl P2p {
+    #[zbus(property)]
+    fn group(&self) -> OwnedObjectPath {
+        path("/")
+    }
+    #[zbus(property, name = "P2PDeviceConfig")]
+    fn configuration(&self) -> BTreeMap<String, OwnedVariant> {
+        let name = self.0.name.lock().unwrap().clone();
+        BTreeMap::from([
+            ("DeviceName".into(), Variant::from(name).try_into().unwrap()),
+            (
+                "NoGroupIface".into(),
+                self.0.no_group.load(Ordering::Acquire).into(),
+            ),
+        ])
+    }
+    #[zbus(property, name = "P2PDeviceConfig")]
+    fn set_configuration(&mut self, values: BTreeMap<String, OwnedVariant>) {
+        assert_eq!(values.len(), 1);
+        *self.0.name.lock().unwrap() = <&str>::try_from(&values["DeviceName"]).unwrap().into();
+    }
     #[zbus(property)]
     fn peers(&self) -> Vec<OwnedObjectPath> {
         vec![path("/org/nfm/peer")]
@@ -122,7 +149,12 @@ impl P2p {
         assert_eq!(i32::try_from(&options["Timeout"]).unwrap(), 10);
     }
     fn cancel(&self) {}
-    fn disconnect(&self) {}
+    fn disconnect(&self) {
+        assert!(
+            !self.0.managed.load(Ordering::Acquire),
+            "station disconnect"
+        );
+    }
     async fn connect(
         &self,
         options: BTreeMap<String, OwnedVariant>,
@@ -143,7 +175,9 @@ impl P2p {
         Self::group_started(
             &emitter,
             [
-                ("interface_object", Variant::from(path(NATIVE))),
+                ("interface_object", Variant::from(path(GROUP_IFACE))),
+                ("role", Variant::from("client")),
+                ("persistent", Variant::from(false)),
                 ("group_object", Variant::from(path(GROUP_PATH))),
             ]
             .into_iter()
@@ -162,7 +196,9 @@ impl P2p {
         Self::group_started(
             &emitter,
             [
-                ("interface_object", Variant::from(path(NATIVE))),
+                ("interface_object", Variant::from(path(GROUP_IFACE))),
+                ("role", Variant::from("GO")),
+                ("persistent", Variant::from(false)),
                 ("group_object", Variant::from(path(GROUP_PATH))),
             ]
             .into_iter()
@@ -176,6 +212,25 @@ impl P2p {
         emitter: &zbus::object_server::SignalEmitter<'_>,
         properties: BTreeMap<&str, Variant<'_>>,
     ) -> zbus::Result<()>;
+}
+struct GroupDevice(Arc<State>);
+#[zbus::interface(name = "fi.w1.wpa_supplicant1.Interface.P2PDevice")]
+impl GroupDevice {
+    #[zbus(property)]
+    fn group(&self) -> OwnedObjectPath {
+        path(if self.0.replaced.load(Ordering::Acquire) {
+            "/replacement"
+        } else {
+            GROUP_PATH
+        })
+    }
+    #[zbus(property, name = "PeerGO")]
+    fn owner_peer(&self) -> OwnedObjectPath {
+        path("/org/nfm/peer")
+    }
+    fn disconnect(&self) {
+        self.0.disconnected.store(true, Ordering::Release);
+    }
 }
 struct ObservedPeer;
 #[zbus::interface(name = "fi.w1.wpa_supplicant1.Peer")]
@@ -269,6 +324,11 @@ impl Fixture {
         let (restored, restoring) = async_channel::bounded(1);
         let (release, gate) = async_channel::bounded(1);
         let state = Arc::new(State {
+            name: std::sync::Mutex::new("Fedora".into()),
+            no_group: AtomicBool::new(false),
+            replaced: AtomicBool::new(false),
+            management_changed: AtomicBool::new(false),
+            disconnected: AtomicBool::new(false),
             managed: AtomicBool::new(true),
             created: AtomicBool::new(false),
             arrived,
@@ -287,9 +347,10 @@ impl Fixture {
             .serve_at("/org/freedesktop/NetworkManager", Manager)
             .serve_at(DEVICE, DeviceState(state.clone()))
             .serve_at(ROOT, Supplicant(state.clone()))
-            .serve_at(NATIVE, P2p)
-            .serve_at(NATIVE, Interface)
-            .serve_at(NATIVE, Wps)
+            .serve_at(NATIVE, P2p(state.clone()))
+            .serve_at(GROUP_IFACE, GroupDevice(state.clone()))
+            .serve_at(GROUP_IFACE, Interface)
+            .serve_at(GROUP_IFACE, Wps)
             .serve_at("/org/nfm/peer", ObservedPeer)
             .build()
             .await
@@ -385,6 +446,7 @@ fn externally_reclaimed_radio_is_not_removed_by_old_owner() {
 fn helper_authorizes_once_isolates_callers_and_restores_after_client_death() {
     nfm_runtime::block_on(async {
         let f = Fixture::new(false).await;
+        f.state.created.store(true, Ordering::Release);
         let _broker = zbus::connection::Builder::address(f.address.trim())
             .name(desktop::NAME)
             .serve_at(desktop::PATH, broker::Broker::default())
@@ -399,12 +461,12 @@ fn helper_authorizes_once_isolates_callers_and_restores_after_client_death() {
             .await
             .unwrap();
         let args = (150u8, 0u64);
-        let denied: zbus::Result<()> = api.call("Acquire", &args).await;
+        let denied: zbus::Result<()> = api.call("AcquireShared", &args).await;
         assert!(denied.is_err());
         assert!(f.state.managed.load(Ordering::Acquire));
         f.allow.store(true, Ordering::Release);
-        let _: () = api.call("Acquire", &args).await.unwrap();
-        assert!(!f.state.managed.load(Ordering::Acquire));
+        let _: () = api.call("AcquireShared", &args).await.unwrap();
+        assert!(f.state.managed.load(Ordering::Acquire));
         let other = proxy(&f.bus, desktop::NAME, desktop::PATH, desktop::NAME)
             .await
             .unwrap();
@@ -414,7 +476,12 @@ fn helper_authorizes_once_isolates_callers_and_restores_after_client_death() {
                 .await
                 .is_err()
         );
-        assert!(other.call::<_, _, ()>("Acquire", &args).await.is_err());
+        assert!(
+            other
+                .call::<_, _, ()>("AcquireShared", &args)
+                .await
+                .is_err()
+        );
         let games: Vec<(String, String)> = api.call("Games", &()).await.unwrap();
         assert_eq!(
             games,
@@ -425,10 +492,87 @@ fn helper_authorizes_once_isolates_callers_and_restores_after_client_death() {
         );
         drop(api);
         drop(client);
-        bounded(async { f.restoring.recv().await.map_err(failure) })
-            .await
-            .unwrap();
-        assert!(f.state.managed.load(Ordering::Acquire));
+        bounded(async {
+            while other
+                .call::<_, _, ()>("AcquireShared", &args)
+                .await
+                .is_err()
+            {
+                nfm_runtime::sleep(Duration::from_millis(10)).await;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert_station_preserved(&f);
+    })
+    .unwrap();
+}
+
+fn assert_station_preserved(f: &Fixture) {
+    assert!(f.state.managed.load(Ordering::Acquire));
+    assert!(!f.state.management_changed.load(Ordering::Acquire));
+    assert!(f.state.created.load(Ordering::Acquire));
+    assert!(f.restoring.try_recv().is_err());
+}
+
+const DUAL: &str =
+    "phy#0\n Unnamed/non-netdev interface\n type P2P-device\n Interface wlan0\n type managed\n";
+#[test]
+fn desktop_group_lifetime_never_reconfigures_the_station() {
+    nfm_runtime::block_on(async {
+        for (hosting, replaced) in [(true, false), (false, false), (true, true)] {
+            let f = Fixture::new(false).await;
+            f.state.created.store(true, Ordering::Release);
+            let radio = Radio::shared(f.bus.clone(), "wlan0").await.unwrap();
+            let peer = if hosting {
+                None
+            } else {
+                radio.find().await.unwrap();
+                radio.peers().await.unwrap().pop()
+            };
+            let group = radio
+                .form_inner(
+                    peer,
+                    ConnectMode::JoinExisting,
+                    DUAL,
+                    hosting.then(|| "game".into()),
+                )
+                .await
+                .unwrap();
+            assert_station_preserved(&f);
+            if hosting {
+                assert_eq!(&*f.state.name.lock().unwrap(), "game");
+            }
+            if replaced {
+                *f.state.name.lock().unwrap() = "external".into();
+                f.state.replaced.store(true, Ordering::Release);
+            }
+            group.close().await;
+            assert_eq!(f.state.disconnected.load(Ordering::Acquire), !replaced);
+            assert_eq!(
+                &*f.state.name.lock().unwrap(),
+                if replaced { "external" } else { "Fedora" }
+            );
+            assert_station_preserved(&f);
+        }
+    })
+    .unwrap();
+}
+
+#[test]
+fn disabled_group_interfaces_fail_without_exclusive_fallback() {
+    nfm_runtime::block_on(async {
+        let f = Fixture::new(false).await;
+        f.state.created.store(true, Ordering::Release);
+        f.state.no_group.store(true, Ordering::Release);
+        let radio = Radio::shared(f.bus.clone(), "wlan0").await.unwrap();
+        let result = radio
+            .form_inner(None, ConnectMode::Negotiate, DUAL, Some("game".into()))
+            .await;
+        assert!(matches!(result,Err(e) if e.kind()==io::ErrorKind::Unsupported));
+        assert_eq!(&*f.state.name.lock().unwrap(), "Fedora");
+        assert_station_preserved(&f);
     })
     .unwrap();
 }

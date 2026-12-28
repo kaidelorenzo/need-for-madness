@@ -1,7 +1,7 @@
 # Binary packaging of the locked workspace build. See README.md.
 Name: nfm-wifi-direct
 Version: 0.1.0
-Release: 1%{?dist}
+Release: 2%{?dist}
 Summary: Optional Wi-Fi Direct helper for Need for Madness
 License: MPL-2.0
 Source0: nfm-wifi-direct
@@ -12,6 +12,7 @@ Source4: org.needformadness.wifi-direct.policy
 Source5: LICENSE
 Requires: NetworkManager-wifi
 Requires: wpa_supplicant
+Requires: iw
 Requires: polkit
 Requires: systemd
 %global debug_package %{nil}
@@ -37,5 +38,8 @@ install -Dm644 %{SOURCE5} %{buildroot}%{_datadir}/licenses/%{name}/LICENSE
 %{_datadir}/polkit-1/actions/org.needformadness.wifi-direct.policy
 
 %changelog
+* Sun Dec 27 2026 Need for Madness contributors - 0.1.0-2
+- Share the managed Wi-Fi station and require a separate P2P interface.
+
 * Sun Dec 27 2026 Need for Madness contributors - 0.1.0-1
 - Package the optional Wi-Fi Direct helper and desktop authorization policy.

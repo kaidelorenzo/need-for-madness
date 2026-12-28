@@ -1,8 +1,7 @@
-//! Native Linux Wi-Fi Direct through `wpa_supplicant`. `NetworkManager` participates
-//! only in the exclusive physical-radio handoff, not discovery, negotiation,
-//! existing-group joining or group admission. IPv6 link-local addressing uses
-//! the kernel instead of a second DHCP/network-management implementation.
+//! Wi-Fi Direct uses a separate group interface on the desktop. The
+//! standalone virtual-radio diagnostic also supports exclusive ownership.
 mod handoff;
+mod shared;
 #[cfg(test)]
 mod tests;
 use futures::{StreamExt, channel::oneshot};
@@ -73,41 +72,51 @@ impl Peer {
         &self.address
     }
 }
-/// Owns one radio from discovery until it is handed back to `NetworkManager`.
-/// Native system-bus policy must authorize the caller. The privileged service
-/// boundary may own this object; no command-line process or daemon is replaced.
+#[derive(Clone)]
+struct Control {
+    bus: Connection,
+    supplicant: String,
+    path: OwnedObjectPath,
+}
+enum Lease {
+    Diagnostic(handoff::Owner),
+    Shared(shared::Lease),
+}
 pub struct Radio {
-    owner: Option<handoff::Owner>,
+    control: Control,
+    lease: Lease,
 }
 impl Radio {
+    /// Exclusive handoff for the isolated radio diagnostic.
     /// # Errors
     /// Reports unsupported hardware, permission denial or an already-owned radio.
     pub async fn open(interface: &str) -> io::Result<Self> {
         Self::on(Connection::system().await.map_err(failure)?, interface).await
     }
     async fn on(bus: Connection, interface: &str) -> io::Result<Self> {
+        let owner = handoff::Owner::claim(bus, interface.to_owned()).await?;
+        let control = Control {
+            bus: owner.bus.clone(),
+            supplicant: owner.supplicant.clone(),
+            path: owner.path.clone().ok_or(io::ErrorKind::NotConnected)?,
+        };
         Ok(Self {
-            owner: Some(handoff::Owner::claim(bus, interface.to_owned()).await?),
+            control,
+            lease: Lease::Diagnostic(owner),
         })
     }
-    fn owner(&self) -> io::Result<&handoff::Owner> {
-        self.owner
-            .as_ref()
-            .ok_or(io::ErrorKind::NotConnected.into())
+    /// Borrow a running supplicant interface without detaching its Wi-Fi station.
+    /// # Errors
+    /// Reports an unavailable interface or conflicting group.
+    pub async fn open_shared(interface: &str) -> io::Result<Self> {
+        Self::shared(Connection::system().await.map_err(failure)?, interface).await
     }
-    async fn p2p(&self) -> io::Result<Proxy<'_>> {
-        let owner = self.owner()?;
-        proxy(
-            &owner.bus,
-            &owner.supplicant,
-            owner
-                .path
-                .as_ref()
-                .ok_or(io::ErrorKind::NotConnected)?
-                .as_str(),
-            P2P,
-        )
-        .await
+    async fn shared(bus: Connection, interface: &str) -> io::Result<Self> {
+        let (control, lease) = shared::Lease::borrow(bus, interface).await?;
+        Ok(Self {
+            control,
+            lease: Lease::Shared(lease),
+        })
     }
     /// Start a bounded native search.
     ///
@@ -116,7 +125,8 @@ impl Radio {
     pub async fn find(&self) -> io::Result<()> {
         let options: BTreeMap<&str, Variant<'_>> =
             [("Timeout", Variant::from(10_i32))].into_iter().collect();
-        self.p2p()
+        self.control
+            .p2p()
             .await?
             .call("Find", &(options,))
             .await
@@ -125,8 +135,9 @@ impl Radio {
     /// # Errors
     /// Reports native discovery failure or malformed supplicant peer data.
     pub async fn peers(&self) -> io::Result<Vec<Peer>> {
-        let owner = self.owner()?;
+        let owner = &self.control;
         let paths: Vec<OwnedObjectPath> = self
+            .control
             .p2p()
             .await?
             .get_property("Peers")
@@ -158,34 +169,52 @@ impl Radio {
     /// # Errors
     /// Reports unsupported group creation, native failure or a setup timeout.
     pub async fn host(self) -> io::Result<Group> {
-        self.form(None, ConnectMode::Negotiate).await
+        self.form(None, ConnectMode::Negotiate, None).await
     }
     /// # Errors
     /// Reports stale peers, rejected WPS or failed formation/joining.
     pub async fn connect(self, peer: Peer, mode: ConnectMode) -> io::Result<Group> {
-        self.form(Some(peer), mode).await
+        self.form(Some(peer), mode, None).await
     }
-    async fn form(self, peer: Option<Peer>, mode: ConnectMode) -> io::Result<Group> {
+    async fn form(
+        self,
+        peer: Option<Peer>,
+        mode: ConnectMode,
+        tag: Option<String>,
+    ) -> io::Result<Group> {
+        let inventory = match &self.lease {
+            Lease::Shared(_) => shared::inventory().await?,
+            Lease::Diagnostic(_) => String::new(),
+        };
         let (deliver, receive) = oneshot::channel();
         // Retain ownership until the native mutating RPC has completed. A
         // canceled caller drops the completed Group and releases its radio.
         nfm_runtime::spawn(async move {
-            let result = self.form_inner(peer, mode).await;
+            let result = self.form_inner(peer, mode, &inventory, tag).await;
             let _ = deliver.send(result);
         })?
         .forget();
         receive.await.map_err(failure)?
     }
-    async fn form_inner(self, peer: Option<Peer>, mode: ConnectMode) -> io::Result<Group> {
-        let p2p = self.p2p().await?;
+    async fn form_inner(
+        mut self,
+        peer: Option<Peer>,
+        mode: ConnectMode,
+        inventory: &str,
+        tag: Option<String>,
+    ) -> io::Result<Group> {
+        let p2p = self.control.p2p().await?;
+        if let Lease::Shared(lease) = &mut self.lease {
+            lease.prepare(inventory, &p2p, tag).await?;
+        }
         let mut started = p2p.receive_signal("GroupStarted").await.map_err(failure)?;
         let mut options: BTreeMap<&str, Variant<'_>> =
             [("persistent", Variant::from(false))].into_iter().collect();
         if let Some(peer) = &peer {
             // Peer paths are transient; revalidate the observed device address.
             let native = proxy(
-                &self.owner()?.bus,
-                &self.owner()?.supplicant,
+                &self.control.bus,
+                &self.control.supplicant,
                 peer.path.as_str(),
                 PEER,
             )
@@ -231,8 +260,8 @@ impl Radio {
         )
         .map_err(failure)?;
         let native = proxy(
-            &self.owner()?.bus,
-            &self.owner()?.supplicant,
+            &self.control.bus,
+            &self.control.supplicant,
             interface.as_str(),
             INTERFACE,
         )
@@ -241,6 +270,11 @@ impl Radio {
         drop(native);
         drop(started);
         drop(p2p);
+        if let Lease::Shared(lease) = &mut self.lease {
+            lease
+                .record_group(&properties, &interface, &group, &name, peer.as_ref())
+                .await?;
+        }
         Ok(Group {
             radio: self,
             path: group,
@@ -248,10 +282,11 @@ impl Radio {
             name,
         })
     }
-    /// Release this session and restore its original managed connection.
-    pub async fn close(mut self) {
-        if let Some(owner) = self.owner.take() {
-            owner.close().await;
+    /// Release only resources belonging to this session.
+    pub async fn close(self) {
+        match self.lease {
+            Lease::Diagnostic(owner) => owner.close().await,
+            Lease::Shared(lease) => lease.close().await,
         }
     }
 }
@@ -271,7 +306,7 @@ impl Group {
     /// # Errors
     /// Reports a lost group or denied native event subscription.
     pub async fn enrollment(&self) -> io::Result<Enrollment> {
-        let owner = self.radio.owner()?;
+        let owner = &self.radio.control;
         let interface = proxy(
             &owner.bus,
             &owner.supplicant,
@@ -291,8 +326,8 @@ impl Group {
     /// Reports denied WPS or a group that is no longer active.
     pub async fn admit(&self) -> io::Result<()> {
         let wps = proxy(
-            &self.radio.owner()?.bus,
-            &self.radio.owner()?.supplicant,
+            &self.radio.control.bus,
+            &self.radio.control.supplicant,
             self.interface.as_str(),
             "fi.w1.wpa_supplicant1.Interface.WPS",
         )
@@ -311,8 +346,8 @@ impl Group {
     /// Reports a lost group or inaccessible supplicant properties.
     pub async fn members(&self) -> io::Result<usize> {
         let group = proxy(
-            &self.radio.owner()?.bus,
-            &self.radio.owner()?.supplicant,
+            &self.radio.control.bus,
+            &self.radio.control.supplicant,
             self.path.as_str(),
             GROUP,
         )

@@ -12,7 +12,7 @@ Updated: 2026-12-27. Native adapters and physical-radio qualification are separa
 
 [Windows–Linux Wi-Fi investigation](windows-linux-nearby-wifi.md) records why
 NetworkManager remains the ordinary Wi-Fi/hotspot backend while Linux Wi-Fi
-Direct uses a separate, exclusive wpa_supplicant owner. The Windows Wi-Fi
+Direct uses a separate group interface on the managed station's radio. The Windows Wi-Fi
 Direct menu option uses ASP.
 Its native session protocol differs from the Linux WPS backend. The separate
 Windows hotspot option accepts ordinary Wi-Fi clients.
@@ -398,14 +398,20 @@ admission. Unlike NetworkManager's P2P activation API, this exposes `join=true`
 and does not require a second negotiation for each participant.
 The old NM P2P adapter and supplemental ASP probe have been removed.
 
-Opening a radio requires an explicit Wi-Fi interface. An owned lease asks
-NetworkManager to stop managing just that interface, waits for NM's old
-supplicant interface to disappear, then creates its own. Other radios remain
-managed normally. Closing removes the owned interface before returning it to
-NM and restoring its previous connection. Mutation RPCs complete even when the
-caller cancels; the retained guard then cleans up. Daemon identities are pinned
-to unique bus names so restarted services cannot inherit old object-path owners.
-An external management/ownership change takes precedence during cleanup.
+The desktop service borrows the existing supplicant interface through
+`GetInterface`. It leaves the station, its routes and NetworkManager profile
+alone. Discovery uses bounded native searches. Before group formation,
+the helper checks the selected radio's `iw dev` inventory for a dedicated
+P2P management device and requires `NoGroupIface=false`. The supplicant
+and driver select compatible channels. Unsupported configurations fail
+without an exclusive fallback.
+
+The helper checks the new group interface, role and persistence. A joining
+client also checks the selected group owner. On exit the helper disconnects
+only the new interface if its group path still matches and restores the P2P
+device name only if it still carries the game's tag. The daemon is pinned
+by unique bus name. The separate virtual-radio diagnostic retains its
+exclusive NetworkManager handoff and restoration tests.
 
 The group uses kernel-assigned IPv6 link-local addresses and the actual interface
 scope. It does not invent a DHCP server or guess a subnet. Disabled/unavailable
@@ -415,7 +421,7 @@ logical lobby authority and physical group ownership are distinct.
 The Linux game requests Wi-Fi Direct only after an explicit search or host
 action. Install the [optional Fedora helper](../packaging/fedora/README.md)
 on both computers. The system service authorizes the unique caller bus name
-through polkit, then acquires the single managed Wi-Fi adapter. Only that
+through polkit, then opens a shared session on the single managed Wi-Fi adapter. Only that
 connection can browse, join or open enrollment. The helper subscribes to
 owner loss and rechecks liveness after subscribing. Closing the private bus
 connection also releases the lease if the game crashes. The helper itself
@@ -430,7 +436,8 @@ Interface indexes are local to each kernel. The Wi-Fi transport strips the
 link-local zone from shared routes and restores its local index for I/O.
 Windows uses Services/ASP and cannot discover this Linux group as a game.
 
-Run the native diagnostic only in an authorized test environment:
+Run the native diagnostic only in an authorized test environment. It detaches
+the selected adapter from NetworkManager until teardown.
 
 ```sh
 cargo run -p nfm-tools -- wifi-direct-probe examples/networking/wifi-direct-probe.toml

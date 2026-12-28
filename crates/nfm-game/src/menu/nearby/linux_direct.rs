@@ -1,4 +1,4 @@
-//! Only an explicit search or host action may take over the Wi-Fi adapter.
+//! The helper manages a separate Wi-Fi Direct group for this session.
 //! Transfer the same private helper connection from discovery to the game.
 use super::connection::Established;
 use nfm_nearby::direct::{Advertisement, Peer, linux::Session};
@@ -103,9 +103,7 @@ impl Controller {
             );
         }
         if self.searching() {
-            return Some(
-                "Searching Linux Wi-Fi Direct games. Stop searching to restore Wi-Fi.".into(),
-            );
+            return Some("Searching for Linux Wi-Fi Direct games.".into());
         }
         self.link.as_ref()?;
         Some(if state.session.is_none() {

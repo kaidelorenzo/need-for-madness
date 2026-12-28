@@ -37,11 +37,15 @@ pub(super) fn parse(name: &str, protocol: u8) -> Option<Advertisement> {
 fn setup_error(err: zbus::Error) -> io::Error {
     match &err {
         zbus::Error::MethodError(name, _, _)
-            if name.as_str() == "org.freedesktop.DBus.Error.ServiceUnknown" =>
+            if matches!(
+                name.as_str(),
+                "org.freedesktop.DBus.Error.ServiceUnknown"
+                    | "org.freedesktop.DBus.Error.UnknownMethod"
+            ) =>
         {
             io::Error::new(
                 io::ErrorKind::NotFound,
-                "Install the optional nfm-wifi-direct package to use Wi-Fi Direct.",
+                "Install or update nfm-wifi-direct to use Wi-Fi Direct alongside Wi-Fi.",
             )
         }
         zbus::Error::MethodError(name, _, _)
@@ -74,7 +78,7 @@ impl Session {
         let _: () = session
             .proxy()
             .await?
-            .call("Acquire", &(protocol, host.unwrap_or_default()))
+            .call("AcquireShared", &(protocol, host.unwrap_or_default()))
             .await
             .map_err(setup_error)?;
         Ok(session)

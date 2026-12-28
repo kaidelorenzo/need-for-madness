@@ -152,7 +152,7 @@ impl Broker {
 }
 #[zbus::interface(name = "org.needformadness.WifiDirect1")]
 impl Broker {
-    async fn acquire(
+    async fn acquire_shared(
         &self,
         protocol: u8,
         id: u64,
@@ -169,7 +169,9 @@ impl Broker {
         if !alive(bus, &owner).await {
             return Err(denied());
         }
-        let radio = Radio::on(bus.clone(), &interface).await.map_err(failed)?;
+        let radio = Radio::shared(bus.clone(), &interface)
+            .await
+            .map_err(failed)?;
         let broker = self.clone();
         let connection = bus.clone();
         let name = owner.clone();
@@ -231,17 +233,10 @@ impl Broker {
         }
         let name = tag(protocol, id, port, players, capacity);
         parse(&name, protocol).ok_or_else(denied)?;
-        radio
-            .p2p()
-            .await
-            .map_err(failed)?
-            .set_property(
-                "P2PDeviceConfig",
-                BTreeMap::from([("DeviceName", Variant::from(name.as_str()))]),
-            )
+        let group = radio
+            .form(None, ConnectMode::Negotiate, Some(name))
             .await
             .map_err(failed)?;
-        let group = radio.host().await.map_err(failed)?;
         let local = group.endpoint(0).await.map_err(failed)?;
         *slot = Some(Lease {
             owner,
@@ -311,7 +306,7 @@ impl Broker {
             ()=disconnected(bus,owner).fuse()=>Err(denied()),
         };
         if result.is_err() {
-            let adapter = group.radio.owner().map_err(failed)?;
+            let adapter = &group.radio.control;
             let wps = proxy(
                 bus,
                 &adapter.supplicant,

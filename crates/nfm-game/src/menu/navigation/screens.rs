@@ -753,7 +753,7 @@ fn nearby_specs(page: Page, nearby: &crate::menu::nearby::Nearby, back: Spec) ->
             if nearby.direct.searching() {
                 "Stop Wi-Fi Direct search"
             } else {
-                "Search Wi-Fi Direct (interrupts Wi-Fi)"
+                "Search Wi-Fi Direct"
             },
             Intent::Menu(Action::SearchDirect),
         ));

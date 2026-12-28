@@ -1,8 +1,8 @@
 # Windows–Linux nearby Wi-Fi investigation
 
-Decision updated 2026-11-13: Bluetooth now uses a common BLE GATT bearer across
-Windows, Linux and macOS. Linux Wi-Fi Direct uses a directly owned wpa_supplicant
-backend, with NetworkManager handing off only the selected radio. NetworkManager
+Bluetooth uses a common BLE GATT bearer across
+Windows, Linux and macOS. The Linux game borrows the existing wpa_supplicant
+interface and creates a separate Wi-Fi Direct group. NetworkManager
 remains the normal Wi-Fi/hotspot backend. The Linux menu now uses an optional
 [polkit helper](../packaging/fedora/README.md). Windows basic-P2P alignment remains pending. The experiments
 below explain that decision.
@@ -200,10 +200,9 @@ Linux virtual radios can exercise the Linux stack; cross-OS and driver behavior
 still require physical qualification later. Mocks can test our sequencing and
 cleanup, but cannot prove absent OS features or radio forwarding capabilities.
 
-The new Linux implementation uses a separate owned wpa_supplicant interface:
-NetworkManager releases only the selected radio, and regains it after native
-teardown. It does not inject an unsupported NM profile setting or intercept NM's
-native calls. See the current [backend description](local-casual-networking.md#linux-wi-fi-direct-backend)
+The lab uses an exclusive supplicant handoff. The desktop helper now
+leaves the station managed and requires a separate game interface.
+The lab's results do not establish simultaneous internet access on physical radios. See the current [backend description](local-casual-networking.md#linux-wi-fi-direct-backend)
 for ownership, permission and remaining integration limits.
 
 ## Sources

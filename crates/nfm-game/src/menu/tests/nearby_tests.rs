@@ -165,6 +165,7 @@ fn nearby_host_choices_explain_connections_and_back_restores_initial_focus() {
         focus(&mut app, Intent::Menu(Action::HostDirect));
         app.update();
         assert!(tip(&mut app).contains("nfm-wifi-direct"));
+        assert!(tip(&mut app).contains("Wi-Fi and Wi-Fi Direct together"));
         assert!(!app.world().resource::<nearby::Nearby>().direct.searching());
     }
     focus(&mut app, Intent::Menu(Action::HostBluetooth));
