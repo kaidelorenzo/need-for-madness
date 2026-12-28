@@ -2,6 +2,12 @@
 //! responses, avoiding a second notification/retransmission protocol. Each node
 //! provides a server and opens a client to its peer; the game sees one duplex stream.
 mod discovery;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux::Writer;
+#[cfg(not(target_os = "linux"))]
+type Writer = Characteristic;
 pub(super) mod pairing;
 mod server;
 mod session;
@@ -51,16 +57,20 @@ struct Connected {
     peer: u64,
     own: u32,
     remote: u32,
-    data: Characteristic,
+    data: Writer,
     limit: usize,
 }
-async fn game_service(adapter: &Adapter, device: &Device) -> io::Result<Service> {
+async fn ensure_connected(adapter: &Adapter, device: &Device) -> io::Result<()> {
     if !device.is_connected().await {
         adapter
             .connect_device(device)
             .await
             .map_err(io::Error::other)?;
     }
+    Ok(())
+}
+async fn game_service(adapter: &Adapter, device: &Device) -> io::Result<Service> {
+    ensure_connected(adapter, device).await?;
     device
         .discover_services_with_uuid(GAME)
         .await
@@ -79,20 +89,29 @@ async fn connect(
     stage: &std::cell::Cell<&'static str>,
 ) -> io::Result<Connected> {
     stage.set("connecting to the game service");
-    let service = game_service(&adapter, &device).await?;
-    stage.set("discovering game characteristics");
-    let attributes = service
-        .discover_characteristics()
-        .await
-        .map_err(io::Error::other)?;
-    let find = |uuid| {
-        attributes
-            .iter()
-            .find(|c| c.uuid() == uuid)
-            .cloned()
-            .ok_or(io::ErrorKind::NotFound)
+    #[cfg(target_os = "linux")]
+    let (open, data) = {
+        ensure_connected(&adapter, &device).await?;
+        stage.set("discovering game characteristics");
+        linux::writers(&device).await?
     };
-    let open = find(OPEN)?;
+    #[cfg(not(target_os = "linux"))]
+    let (open, data) = {
+        let service = game_service(&adapter, &device).await?;
+        stage.set("discovering game characteristics");
+        let attributes = service
+            .discover_characteristics()
+            .await
+            .map_err(io::Error::other)?;
+        let find = |uuid| {
+            attributes
+                .iter()
+                .find(|c| c.uuid() == uuid)
+                .cloned()
+                .ok_or(io::ErrorKind::NotFound)
+        };
+        (find(OPEN)?, find(DATA)?)
+    };
     let bond = pairing::open(
         if cfg!(any(target_os = "linux", target_os = "windows")) {
             pairing::Timing::BeforeWrite
@@ -117,7 +136,6 @@ async fn connect(
     let remote = remote_epoch
         .await
         .map_err(|_| io::ErrorKind::ConnectionAborted)?;
-    let data = find(DATA)?;
     stage.set("reading the maximum write length");
     let limit = data
         .max_write_len_async()

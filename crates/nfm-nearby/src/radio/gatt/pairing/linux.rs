@@ -5,15 +5,12 @@ use bluer::{
     Adapter, Address, ErrorKind,
     agent::{Agent, ReqError},
 };
-use std::{error::Error as _, io};
+use std::io;
 
-pub(super) fn security_rejection(error: &bluest::Error) -> bool {
-    // bluest folds both NotPermitted and NotAuthorized into NotAuthorized.
-    // Only the latter or an explicit ATT security error warrants pairing.
-    error
-        .source()
-        .and_then(|cause| cause.downcast_ref::<bluer::Error>())
-        .is_some_and(|cause| rejected(&cause.kind, &cause.message))
+impl super::WriteFailure for bluer::Error {
+    fn needs_pairing(&self) -> bool {
+        rejected(&self.kind, &self.message)
+    }
 }
 
 fn rejected(kind: &ErrorKind, message: &str) -> bool {

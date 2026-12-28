@@ -175,7 +175,11 @@ pub(super) async fn resolve(
         let _ = adapter;
         Ok(Device(client.to_owned()))
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "linux")]
+    {
+        bluez_writer(adapter, client).await
+    }
+    #[cfg(not(any(target_os = "android", target_os = "linux")))]
     adapter
         .connected_devices()
         .await
@@ -183,4 +187,46 @@ pub(super) async fn resolve(
         .into_iter()
         .find(|device| device.id().to_string().eq_ignore_ascii_case(client))
         .ok_or_else(|| io::Error::other("Bluetooth return connection unavailable"))
+}
+
+// BlueZ can keep a private address in a device's D-Bus path while its
+// Address property changes to the identity address during pairing. bluest
+// uses the path for device IDs. Keep that handle for subsequent GATT I/O.
+#[cfg(target_os = "linux")]
+async fn bluez_writer(adapter: &Adapter, client: &str) -> io::Result<Device> {
+    let writer = client.parse::<bluer::Address>().map_err(io::Error::other)?;
+    let session = bluer::Session::new().await.map_err(io::Error::other)?;
+    let bluez = session.default_adapter().await.map_err(io::Error::other)?;
+    for delay in [0, 100, 300, 600] {
+        if delay != 0 {
+            nfm_runtime::sleep(Duration::from_millis(delay)).await;
+        }
+        let devices = adapter
+            .connected_devices()
+            .await
+            .map_err(io::Error::other)?;
+        if let Some(device) = devices
+            .iter()
+            .find(|d| d.id().to_string().eq_ignore_ascii_case(client))
+        {
+            return Ok(device.clone());
+        }
+        for device in devices {
+            let path = device
+                .id()
+                .to_string()
+                .parse::<bluer::Address>()
+                .map_err(io::Error::other)?;
+            let peer = bluez.device(path).map_err(io::Error::other)?;
+            if peer
+                .remote_address()
+                .await
+                .is_ok_and(|address| address == writer)
+            {
+                tracing::info!("Resolved Bluetooth writer by BlueZ identity address");
+                return Ok(device);
+            }
+        }
+    }
+    Err(io::Error::other("Bluetooth return connection unavailable"))
 }

@@ -48,20 +48,22 @@ impl PairingRequest {
     }
 }
 
-fn needs_pairing(error: &bluest::Error) -> bool {
-    #[cfg(target_os = "linux")]
-    if linux::security_rejection(error) {
-        return true;
-    }
-    matches!(
-        error.kind(),
-        ErrorKind::Protocol(
-            AttError::INSUFFICIENT_ENCRYPTION | AttError::INSUFFICIENT_AUTHENTICATION
-        )
-    )
+pub(super) trait WriteFailure: std::fmt::Display {
+    fn needs_pairing(&self) -> bool;
 }
 
-fn pairing_error(error: &bluest::Error) -> io::Error {
+impl WriteFailure for bluest::Error {
+    fn needs_pairing(&self) -> bool {
+        matches!(
+            self.kind(),
+            ErrorKind::Protocol(
+                AttError::INSUFFICIENT_ENCRYPTION | AttError::INSUFFICIENT_AUTHENTICATION
+            )
+        )
+    }
+}
+
+fn pairing_error(error: &impl WriteFailure) -> io::Error {
     tracing::warn!(%error, "Bluetooth encryption unavailable");
     io::Error::new(
         io::ErrorKind::PermissionDenied,
@@ -75,14 +77,14 @@ pub(super) enum Timing {
     OnRejection,
 }
 
-pub(super) async fn open<W, P, T, A>(
+pub(super) async fn open<W, P, T, A, E: WriteFailure>(
     timing: Timing,
     options: Option<A>,
     mut write: impl FnMut() -> W,
     pair: impl FnOnce(A) -> P,
 ) -> io::Result<Option<T>>
 where
-    W: Future<Output = bluest::Result<()>>,
+    W: Future<Output = Result<(), E>>,
     P: Future<Output = io::Result<Option<T>>>,
 {
     let (result, bond) = match (timing, options) {
@@ -94,7 +96,7 @@ where
         }
         (Timing::OnRejection, Some(options)) => {
             let first = write().await;
-            if first.as_ref().is_err_and(needs_pairing) {
+            if first.as_ref().is_err_and(WriteFailure::needs_pairing) {
                 let bond = pair(options).await?;
                 (write().await, bond)
             } else {
@@ -104,7 +106,7 @@ where
         (_, None) => (write().await, None),
     };
     result.map(|()| bond).map_err(|error| {
-        if needs_pairing(&error) {
+        if error.needs_pairing() {
             pairing_error(&error)
         } else {
             io::Error::other(format!("opening encrypted link: {error}"))
@@ -165,7 +167,7 @@ mod tests {
             outgoing.then_some(()),
             || {
                 calls.borrow_mut().push("open");
-                ready(writes.next().unwrap().map_err(Into::into))
+                ready(writes.next().unwrap().map_err(bluest::Error::from))
             },
             |()| {
                 calls.borrow_mut().push("pair");
@@ -195,7 +197,7 @@ mod tests {
                 outgoing.then_some(()),
                 || {
                     calls.borrow_mut().push("open");
-                    ready(REJECTED.map_err(Into::into))
+                    ready(REJECTED.map_err(bluest::Error::from))
                 },
                 |()| {
                     calls.borrow_mut().push("pair");
@@ -219,7 +221,7 @@ mod tests {
             let result = futures::executor::block_on(open(
                 Timing::OnRejection,
                 Some(()),
-                || ready(writes.next().unwrap().map_err(Into::into)),
+                || ready(writes.next().unwrap().map_err(bluest::Error::from)),
                 |()| ready(Ok(Some(bond))),
             ));
             assert_eq!(result.is_ok(), retry.is_ok());

@@ -93,7 +93,9 @@ not yet enable Linux Direct in the menu or replace Windows ASP with basic P2P.
 ## Shared Bluetooth bearer
 
 All three desktops publish the same BLE GATT service and use `bluest` 0.7.0 for
-connecting and acknowledged writes. Windows filters advertisements in a native
+connections. On Linux, the game uses BlueR directly for OPEN and DATA
+and selects `WriteOp::Request` because the default Linux write through
+`bluest` 0.7.0 sends an unacknowledged command. Windows filters advertisements in a native
 watcher before opening devices so unrelated BLE traffic cannot fill the scan
 queue. Linux and macOS use `bluest` for scanning. Small server adapters use
 BlueR/BlueZ on Linux, `corebluetooth-rs` on macOS and generated Windows SDK
@@ -136,6 +138,9 @@ four seconds. BlueZ links can outlive the browser that first read them, and
 the scan stream skips connected devices. If a host
 missed the advertisement before the link opened, it can identify the incoming
 OPEN writer by BlueZ address on Linux or by Bluetooth device ID on Windows.
+On Linux, a connected device can retain its private address in the BlueZ
+object path after pairing reveals its identity address. The host checks
+both before choosing the handle for the return connection.
 Beacons contain no SSID, Wi-Fi password or private room key. Hidden presence keeps
 peer addressing available without listing a public room.
 
