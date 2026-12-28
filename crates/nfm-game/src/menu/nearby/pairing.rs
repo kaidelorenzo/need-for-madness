@@ -1,4 +1,4 @@
-//! Verification stays on the connecting screen and belongs to one join attempt.
+//! Each confirmation belongs to one join or a temporary host invitation.
 use super::{Nearby, Page};
 use bevy::prelude::*;
 use nfm_nearby::radio::{Command, PairingPrompt, PairingRequest};
@@ -11,19 +11,35 @@ pub(in crate::menu) struct Pairing {
 }
 
 impl Pairing {
+    fn listen(&mut self) -> async_channel::Sender<PairingRequest> {
+        self.cancel();
+        let (prompts, requests) = async_channel::bounded(1);
+        self.requests = Some(requests);
+        prompts
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn host(&mut self, hub: &nfm_net::nearby::Hub, allow: bool) -> std::io::Result<()> {
+        let prompts = if allow {
+            Some(self.listen())
+        } else {
+            self.cancel();
+            None
+        };
+        hub.command(Command::AllowPairing(prompts))
+    }
+
     pub fn begin(
         &mut self,
         hub: &nfm_net::nearby::Hub,
         peer: u64,
         keep: bool,
     ) -> std::io::Result<()> {
-        self.cancel();
-        let (prompts, requests) = async_channel::bounded(1);
+        let prompts = self.listen();
         hub.command(Command::PairOnJoin {
             peer,
             options: nfm_nearby::radio::PairingOptions { prompts, keep },
         })?;
-        self.requests = Some(requests);
         Ok(())
     }
 
@@ -44,6 +60,8 @@ impl Pairing {
             PairingPrompt::Compare(code) => format!(
                 "Compare {code} with the code on the other device. Choose Back if they differ."
             ),
+            #[cfg(target_os = "linux")]
+            PairingPrompt::Incoming(address) => format!("Pair only if {address} is your guest's device."),
             PairingPrompt::RetryEncryptedWrite => "Check the system pairing dialog on both devices. Retry only if you recognize the other device.".into(),
             PairingPrompt::Confirm => {
                 "Confirm only if the other device is expecting this connection.".into()
@@ -54,6 +72,8 @@ impl Pairing {
     pub fn action(&self) -> Option<(u64, &'static str)> {
         let label = match self.prompt()? {
             PairingPrompt::Compare(_) => "Codes match",
+            #[cfg(target_os = "linux")]
+            PairingPrompt::Incoming(_) => "Pair guest device",
             PairingPrompt::Confirm => "Pair devices",
             PairingPrompt::RetryEncryptedWrite => "Retry encrypted connection",
         };
@@ -67,29 +87,42 @@ impl Pairing {
             request.approve();
         }
     }
+
+    #[cfg(target_os = "linux")]
+    pub fn decline(&mut self, generation: u64) {
+        if self.generation == generation {
+            self.current = None;
+        }
+    }
+
+    fn poll(&mut self, active: bool) {
+        if !active {
+            self.cancel();
+            return;
+        }
+        if self.current.as_ref().is_some_and(PairingRequest::expired) {
+            self.current = None;
+        }
+        if self.current.is_none()
+            && let Some(request) = self.requests.as_ref().and_then(|rx| rx.try_recv().ok())
+        {
+            self.generation = self.generation.wrapping_add(1);
+            self.current = Some(request);
+        }
+    }
 }
 
 pub(super) fn update(page: Option<Res<Page>>, mut nearby: ResMut<Nearby>) {
-    if nearby.pairing.requests.is_none() {
-        return;
+    if nearby.pairing.requests.is_some() {
+        nearby
+            .pairing
+            .poll(page.as_deref() == Some(&Page::NearbyConnecting));
     }
-    let pairing = &mut nearby.pairing;
-    if page.as_deref() != Some(&Page::NearbyConnecting) {
-        pairing.cancel();
-        return;
-    }
-    if pairing
-        .current
-        .as_ref()
-        .is_some_and(PairingRequest::expired)
-    {
-        pairing.current = None;
-    }
-    if pairing.current.is_none()
-        && let Some(request) = pairing.requests.as_ref().and_then(|rx| rx.try_recv().ok())
-    {
-        pairing.generation = pairing.generation.wrapping_add(1);
-        pairing.current = Some(request);
+    #[cfg(target_os = "linux")]
+    if nearby.host_pairing.requests.is_some() {
+        nearby
+            .host_pairing
+            .poll(page.as_deref() == Some(&Page::Lobby));
     }
 }
 

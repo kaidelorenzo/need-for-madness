@@ -142,8 +142,11 @@ peer addressing available without listing a public room.
 Linux requests LE discoverability on the listed game's advertisement only.
 When BlueZ blocks new pairings, the Linux host can choose **Allow pairing for
 2 minutes** in a Bluetooth or hotspot lobby. This allows incoming requests
-across the whole adapter. Confirm only matching guest codes in the desktop
-prompt. **Stop allowing new pairings** closes the window early. Leaving the
+across the whole adapter. The game temporarily registers as the default
+BlueZ pairing agent so the host can approve or decline requests in the lobby
+even when the desktop has no agent. This may affect other Bluetooth prompts
+during that window. Confirm only matching guest codes or a guest device you
+can identify. **Stop allowing new pairings** closes the window early. Leaving the
 listed game also closes it. The game leaves previously enabled pairing alone.
 BlueZ enforces the timeout even if the game exits unexpectedly. A crash can
 leave the timeout setting at 120 seconds instead of its previous value.
@@ -164,18 +167,22 @@ I/O stays off the render and simulation loops.
 Reliable BLE writes can introduce head-of-line latency. Airtime, peripheral-role
 support and simultaneous connection limits are hardware constraints: API checks
 and minimum-MTU framing tests do not qualify eight-device racing or custom music
-throughput. Only an explicit Join or Spectate arms a pairing request for the
-selected peer. An authentication or encryption rejection of the opening write
-allows one retry. Timeouts, unrelated errors and incoming requests cannot start
-the game's pairing flow. Browsing only reads public presence. A pending join
+throughput. Browsing reads public presence without pairing. On Windows and
+Linux, Join and Spectate check the selected peer's pairing before sending
+the encrypted opening write. Existing bonds are reused. Declining stops
+setup before the write. On Apple and Android, only a security rejection can
+trigger a retry of that write. A pending join
 allows 25 seconds for consent. Use Back to decline.
 
 Windows and Linux ask for consent or numeric comparison in the game.
 If Windows reports a generic failure before asking for consent, the game
 retries pairing once with confirmation alone, still requiring encryption.
 It never retries pairing after a prompt or an explicit rejection. Linux
-registers a BlueZ agent for the selected device without replacing the desktop
-agent. The host may also see an operating system dialog. Pair devices that
+uses a private BlueZ agent for the selected device on outgoing joins.
+The host may also see an operating system dialog. Windows switches fullscreen
+to borderless during Bluetooth and hotspot connections and in those lobbies
+so you can switch to the prompt. Racing restores the usual display mode.
+Pair devices that
 require typed entry separately. Apple Multipeer bypasses Bluetooth pairing.
 
 On Windows and Linux, **Settings → Keep Bluetooth pairings** defaults to Off. The choice
@@ -200,12 +207,14 @@ The [mobile adapter notes](../packaging/mobile-bluetooth.md) describe how to
 embed the Bluetooth library. The game currently ships desktop targets only.
 
 To check local BlueZ registration with a powered adapter, run
-`cargo test -p nfm-nearby --lib -- bluez_ --ignored --skip bluez_finds_live_game --skip bluez_pairing_window --test-threads=1`.
+`cargo test -p nfm-nearby --lib -- bluez_ --ignored --skip live --skip bluez_pairing_window --test-threads=1`.
 These checks scan and register unlisted test beacons in all three formats. Confirm actual discovery
 with two machines by hosting a listed Bluetooth game on each in turn and
 checking that the other sees it appear and disappear.
 For live Linux discovery, set `NFM_TEST_PROTOCOL` to the current game protocol
 and run `cargo test -p nfm-nearby --lib -- bluez_finds_live_game --ignored`.
+With an unpaired host advertising the game UUID, the
+`bluez_live_join_reaches_consent` test declines at the first prompt.
 The separate `bluez_pairing_window_restores_policy_on_lobby_exit` test requires
 `NFM_TEST_ALLOW_PAIRING=1`. It briefly enables incoming pairing on a
 non-pairable adapter and verifies that the original settings return.

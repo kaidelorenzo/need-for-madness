@@ -63,7 +63,7 @@ impl Server {
     pub fn host_pairing(
         &self,
         events: async_channel::Sender<Event>,
-    ) -> io::Result<async_channel::Sender<bool>> {
+    ) -> io::Result<async_channel::Sender<pairing::HostCommand>> {
         pairing::start(self.adapter.clone(), events)
     }
 

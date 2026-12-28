@@ -342,7 +342,7 @@ impl Context<'_> {
         {
             #[cfg(target_os = "linux")]
             if let Some(allow) = lobby.and_then(|l| self.nearby.pairing_action(l)) {
-                specs.push(pairing_spec(allow));
+                specs.extend(pairing_specs(allow, self.nearby.host_pairing.action()));
             }
             if view.kind == nfm_net::lobby::Kind::Authoritative && view.room_key.is_some() {
                 specs.push(visibility_spec(view.listed));
@@ -575,13 +575,25 @@ fn player_specs(lobby: Option<&nfm_net::lobby::Lobby>) -> Vec<Spec> {
 }
 
 #[cfg(target_os = "linux")]
-fn pairing_spec(allow: bool) -> Spec {
+fn pairing_specs(allow: bool, prompt: Option<(u64, &'static str)>) -> Vec<Spec> {
+    let mut specs = Vec::new();
+    if !allow && let Some((id, label)) = prompt {
+        specs.push(Spec::new(
+            "Decline pairing",
+            Intent::Menu(Action::GuestPairing(id, false)),
+        ));
+        specs.push(Spec::new(
+            label,
+            Intent::Menu(Action::GuestPairing(id, true)),
+        ));
+    }
     let label = if allow {
         "Allow pairing for 2 minutes"
     } else {
         "Stop allowing new pairings"
     };
-    Spec::new(label, Intent::Menu(Action::AllowPairing(allow)))
+    specs.push(Spec::new(label, Intent::Menu(Action::AllowPairing(allow))));
+    specs
 }
 
 fn room_utilities(lobby: Option<&nfm_net::lobby::Lobby>) -> Vec<Spec> {

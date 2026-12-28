@@ -94,6 +94,8 @@ fn bluetooth_help() -> &'static str {
 #[derive(Resource, Default)]
 pub(super) struct Nearby {
     pub pairing: pairing::Pairing,
+    #[cfg(target_os = "linux")]
+    pub host_pairing: pairing::Pairing,
     discovery: Option<Discovery>,
     radios: std::collections::BTreeMap<NativeKind, Radio>,
     active_radio: Option<NativeKind>,
@@ -141,11 +143,15 @@ impl Nearby {
     }
 
     #[cfg(target_os = "linux")]
-    pub fn allow_pairing(&self, lobby: &nfm_net::lobby::Lobby, allow: bool) -> std::io::Result<()> {
+    pub fn allow_pairing(
+        &mut self,
+        lobby: &nfm_net::lobby::Lobby,
+        allow: bool,
+    ) -> std::io::Result<()> {
         if self.pairing_action(lobby) == Some(allow)
             && let Some(hub) = self.lobby_radio(lobby)
         {
-            hub.command(nfm_nearby::radio::Command::AllowPairing(allow))?;
+            self.host_pairing.host(&hub, allow)?;
         }
         Ok(())
     }
@@ -158,10 +164,18 @@ impl Nearby {
         #[cfg(target_os = "linux")]
         if lobby.is_host() {
             use nfm_nearby::radio::HostPairing;
+            if let Some(prompt) = self.host_pairing.prompt() {
+                return match prompt {
+                    nfm_nearby::radio::PairingPrompt::Compare(code) => Some(format!(
+                        "Bluetooth code {code}. Accept only if your guest sees the same code."
+                    )),
+                    _ => self.host_pairing.text(),
+                };
+            }
             return Some(
                 match hub.host_pairing()? {
                     HostPairing::Blocked => {
-                        "New guests need pairing. Allowing it affects the whole Bluetooth adapter."
+                        "Allow pairing to handle system Bluetooth requests in this lobby for 2 minutes."
                     }
                     HostPairing::Temporary => {
                         "Pairing open for this adapter. Confirm only matching guest codes."
@@ -375,6 +389,7 @@ pub(super) fn host_help(action: super::Action) -> Option<&'static str> {
 pub(super) fn install(app: &mut App) {
     app.add_systems(Update, pairing::update.after(super::actions::apply));
     app.add_systems(Update, poll_ip.before(super::network::poll));
+    app.init_resource::<crate::display::SystemPairing>();
     app.init_resource::<Nearby>().add_systems(
         Update,
         update
@@ -457,6 +472,7 @@ pub(super) fn announcement(lobby: &nfm_net::lobby::Lobby, racing: bool) -> Optio
     })
 }
 fn update(
+    mut pairing: ResMut<crate::display::SystemPairing>,
     mut nearby: ResMut<Nearby>,
     page: Option<Res<Page>>,
     network: Option<Res<NetworkMenu>>,
@@ -477,6 +493,23 @@ fn update(
                 .rejoin_context()
                 .map(|(l, _, _)| (l, true))
         });
+    let system_prompt = match page.as_deref() {
+        Some(Page::NearbyConnecting) => matches!(
+            nearby.selected.as_ref().map(|game| &game.target),
+            Some(
+                Target::Native {
+                    radio: NativeKind::Bluetooth,
+                    ..
+                } | Target::Hotspot(_)
+            )
+        ),
+        Some(Page::Lobby) => active.is_some_and(|(lobby, _)| {
+            nearby.active_radio == Some(NativeKind::Bluetooth)
+                && nearby.lobby_radio(lobby).is_some()
+        }),
+        _ => false,
+    };
+    pairing.set_if_neq(crate::display::SystemPairing(system_prompt));
     let hosted = active.and_then(|(l, racing)| announcement(l, racing));
     let native = active.and_then(|(l, racing)| metadata(l, racing));
     let native_room = active.is_some_and(|(l, _)| l.host_addr().native());

@@ -151,7 +151,16 @@ pub(super) async fn resolve(
     client: Option<&str>,
 ) -> io::Result<Device> {
     if let Some(device) = device {
-        return Ok(device);
+        // Pairing can replace a private advertiser address with a different
+        // device identity. Reply to the encrypted writer on desktop hosts.
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        let matches = client.is_none_or(|id| device.id().to_string().eq_ignore_ascii_case(id));
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        let matches = true;
+        if matches {
+            return Ok(device);
+        }
+        tracing::info!("Bluetooth writer differs from scan result, resolving the connected writer");
     }
     let client = client.ok_or(io::ErrorKind::NotConnected)?;
     // Windows can deliver the write before its connected-device list updates.

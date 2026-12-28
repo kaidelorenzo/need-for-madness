@@ -1,5 +1,6 @@
-//! A private `BlueZ` agent for one outgoing Pair call. Never replace the desktop agent.
-use super::{PairingOptions, PairingPrompt};
+//! A private agent for outbound joins and a temporary default agent for host consent.
+use super::{PairingOptions, PairingPrompt, PairingRequest};
+use async_channel::Sender;
 use bluer::{
     Adapter, Address, ErrorKind,
     agent::{Agent, ReqError},
@@ -45,6 +46,104 @@ fn comparison(passkey: u32) -> Result<PairingPrompt, ReqError> {
         return Err(ReqError::Rejected);
     }
     Ok(PairingPrompt::Compare(format!("{passkey:06}")))
+}
+
+pub(in crate::radio::gatt) struct HostAgent {
+    _registration: bluer::agent::AgentHandle,
+    prompts: Sender<PairingRequest>,
+}
+
+impl HostAgent {
+    pub(in crate::radio::gatt) fn closed(&self) -> bool {
+        self.prompts.is_closed()
+    }
+}
+
+impl Drop for HostAgent {
+    fn drop(&mut self) {
+        self.prompts.close();
+    }
+}
+
+async fn ask_host(
+    selected: bool,
+    prompts: Sender<PairingRequest>,
+    prompt: PairingPrompt,
+) -> Result<(), ReqError> {
+    if !selected {
+        return Err(ReqError::Rejected);
+    }
+    tracing::info!("Requesting Bluetooth pairing confirmation in the host lobby");
+    let (request, approval) = PairingRequest::channel(prompt);
+    prompts.try_send(request).map_err(|_| ReqError::Rejected)?;
+    let result = futures::future::select(approval, Box::pin(prompts.closed())).await;
+    match result {
+        futures::future::Either::Left((Ok(()), _)) if !prompts.is_closed() => Ok(()),
+        _ => Err(ReqError::Rejected),
+    }
+}
+
+#[test]
+fn host_confirmation_is_explicit_and_scoped_to_the_active_window() {
+    use futures::FutureExt;
+    futures::executor::block_on(async {
+        let (tx, rx) = async_channel::bounded(1);
+        let prompt = comparison(42).unwrap();
+        assert!(ask_host(false, tx.clone(), prompt.clone()).await.is_err());
+        assert!(rx.is_empty());
+        for approve in [true, false] {
+            let mut request = Box::pin(ask_host(true, tx.clone(), prompt.clone()));
+            assert!(request.as_mut().now_or_never().is_none());
+            let ui = rx.try_recv().unwrap();
+            assert!(ui.prompt == prompt);
+            if approve {
+                ui.approve();
+            } else {
+                drop(ui);
+            }
+            assert_eq!(request.await.is_ok(), approve);
+        }
+        let mut pending = Box::pin(ask_host(true, tx.clone(), prompt));
+        assert!(pending.as_mut().now_or_never().is_none());
+        let ui = rx.try_recv().unwrap();
+        tx.close();
+        ui.approve();
+        assert!(pending.await.is_err());
+    });
+}
+
+pub(in crate::radio::gatt) async fn host_agent(
+    adapter: &Adapter,
+    prompts: Sender<PairingRequest>,
+) -> bluer::Result<HostAgent> {
+    // Incoming pairing precedes encrypted OPEN, so there is no game peer ID
+    // yet. Require explicit approval for each request on this adapter.
+    let name = adapter.name().to_owned();
+    let authorized = name.clone();
+    let codes = prompts.clone();
+    let requests = prompts.clone();
+    let agent = Agent {
+        request_default: true,
+        request_confirmation: Some(Box::new(move |request| {
+            let selected = request.adapter == name;
+            let codes = codes.clone();
+            Box::pin(async move { ask_host(selected, codes, comparison(request.passkey)?).await })
+        })),
+        request_authorization: Some(Box::new(move |request| {
+            Box::pin(ask_host(
+                request.adapter == authorized,
+                requests.clone(),
+                PairingPrompt::Incoming(request.device.to_string()),
+            ))
+        })),
+        ..Default::default()
+    };
+    let session = bluer::Session::new().await?;
+    let registration = session.register_agent(agent).await?;
+    Ok(HostAgent {
+        _registration: registration,
+        prompts,
+    })
 }
 
 pub(in crate::radio::gatt) async fn pair(

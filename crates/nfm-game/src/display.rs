@@ -298,7 +298,12 @@ pub(crate) fn install_fullscreen(app: &mut App) {
     );
 }
 
+/// Windows can put incoming system pairing prompts behind exclusive fullscreen.
+#[derive(Resource, Default, PartialEq)]
+pub(crate) struct SystemPairing(pub bool);
+
 fn apply_fullscreen(
+    pairing: Option<Res<SystemPairing>>,
     mut commands: Commands,
     preferences: Res<crate::menu::settings::Values>,
     first: Option<Res<FirstWindowPresent>>,
@@ -316,7 +321,14 @@ fn apply_fullscreen(
         if first_present && !window.visible {
             window.visible = true;
         }
-        let desired = window_mode(preferences.display.fullscreen, MonitorSelection::Current);
+        let desired = if cfg!(target_os = "windows")
+            && preferences.display.fullscreen
+            && pairing.as_ref().is_some_and(|active| active.0)
+        {
+            WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+        } else {
+            window_mode(preferences.display.fullscreen, MonitorSelection::Current)
+        };
         if std::mem::discriminant(&window.mode) == std::mem::discriminant(&desired) {
             continue;
         }
@@ -473,6 +485,17 @@ mod tests {
         };
         assert_eq!(app.world().get::<Window>(window).unwrap().mode, expected);
         assert!(app.world().get::<Window>(window).unwrap().visible);
+        app.insert_resource(SystemPairing(true));
+        app.update();
+        let during = if cfg!(target_os = "windows") {
+            WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+        } else {
+            expected
+        };
+        assert_eq!(app.world().get::<Window>(window).unwrap().mode, during);
+        app.insert_resource(SystemPairing(false));
+        app.update();
+        assert_eq!(app.world().get::<Window>(window).unwrap().mode, expected);
         app.world_mut()
             .resource_mut::<crate::menu::settings::Values>()
             .display

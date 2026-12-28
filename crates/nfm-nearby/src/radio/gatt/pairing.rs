@@ -1,6 +1,6 @@
 //! Only a selected outgoing join can request pairing and retry a rejected OPEN.
 #[cfg(target_os = "linux")]
-mod linux;
+pub(super) mod linux;
 #[cfg(target_os = "windows")]
 mod windows;
 use bluest::error::{AttError, ErrorKind};
@@ -20,6 +20,8 @@ pub struct PairingOptions {
 #[derive(Clone, PartialEq, Eq)]
 pub enum PairingPrompt {
     Compare(String),
+    #[cfg(target_os = "linux")]
+    Incoming(String),
     Confirm,
     RetryEncryptedWrite,
 }
@@ -67,7 +69,14 @@ fn pairing_error(error: &bluest::Error) -> io::Error {
     )
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Timing {
+    BeforeWrite,
+    OnRejection,
+}
+
 pub(super) async fn open<W, P, T, A>(
+    timing: Timing,
     options: Option<A>,
     mut write: impl FnMut() -> W,
     pair: impl FnOnce(A) -> P,
@@ -76,16 +85,24 @@ where
     W: Future<Output = bluest::Result<()>>,
     P: Future<Output = io::Result<Option<T>>>,
 {
-    let mut result = write().await;
-    // An ATT security rejection means the peer did not process OPEN.
-    // Never replay an ambiguous failure or pair on an incoming request.
-    let mut bond = None;
-    if let Some(options) = options
-        && result.as_ref().is_err_and(needs_pairing)
-    {
-        bond = pair(options).await?;
-        result = write().await;
-    }
+    let (result, bond) = match (timing, options) {
+        // BlueZ can stall the write while looking for a desktop agent. Pair
+        // the selected peer through our private agent before sending OPEN.
+        (Timing::BeforeWrite, Some(options)) => {
+            let bond = pair(options).await?;
+            (write().await, bond)
+        }
+        (Timing::OnRejection, Some(options)) => {
+            let first = write().await;
+            if first.as_ref().is_err_and(needs_pairing) {
+                let bond = pair(options).await?;
+                (write().await, bond)
+            } else {
+                (first, None)
+            }
+        }
+        (_, None) => (write().await, None),
+    };
     result.map(|()| bond).map_err(|error| {
         if needs_pairing(&error) {
             pairing_error(&error)
@@ -144,6 +161,7 @@ mod tests {
         let calls = RefCell::new(Vec::new());
         let mut writes = writes.into_iter();
         let result = futures::executor::block_on(open(
+            Timing::OnRejection,
             outgoing.then_some(()),
             || {
                 calls.borrow_mut().push("open");
@@ -165,11 +183,41 @@ mod tests {
         Err(ErrorKind::Protocol(AttError::INSUFFICIENT_ENCRYPTION));
 
     #[test]
+    fn desktop_joins_pair_before_open_and_never_replay_a_write() {
+        for (outgoing, accepted, expected) in [
+            (true, true, vec!["pair", "open"]),
+            (true, false, vec!["pair"]),
+            (false, true, vec!["open"]),
+        ] {
+            let calls = RefCell::new(Vec::new());
+            let result = futures::executor::block_on(open(
+                Timing::BeforeWrite,
+                outgoing.then_some(()),
+                || {
+                    calls.borrow_mut().push("open");
+                    ready(REJECTED.map_err(Into::into))
+                },
+                |()| {
+                    calls.borrow_mut().push("pair");
+                    ready(
+                        accepted
+                            .then_some(None::<()>)
+                            .ok_or_else(|| io::ErrorKind::PermissionDenied.into()),
+                    )
+                },
+            ));
+            assert!(result.is_err());
+            assert_eq!(calls.into_inner(), expected);
+        }
+    }
+
+    #[test]
     fn temporary_pairing_lasts_through_success_and_is_released_on_failed_retry() {
         for retry in [Ok(()), REJECTED] {
             let (bond, mut released) = oneshot::channel::<()>();
             let mut writes = [REJECTED, retry].into_iter();
             let result = futures::executor::block_on(open(
+                Timing::OnRejection,
                 Some(()),
                 || ready(writes.next().unwrap().map_err(Into::into)),
                 |()| ready(Ok(Some(bond))),

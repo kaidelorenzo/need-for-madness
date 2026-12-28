@@ -612,6 +612,21 @@ impl Control<'_> {
     fn room(&mut self, action: Action, page: &mut Page, selection: Selection) -> Result<()> {
         match action {
             #[cfg(target_os = "linux")]
+            Action::GuestPairing(id, approve) => {
+                if approve
+                    && self
+                        .network
+                        .lobby
+                        .as_ref()
+                        .and_then(|l| self.nearby.pairing_action(l))
+                        == Some(false)
+                {
+                    self.nearby.host_pairing.approve(id);
+                } else {
+                    self.nearby.host_pairing.decline(id);
+                }
+            }
+            #[cfg(target_os = "linux")]
             Action::AllowPairing(allow) => {
                 if let Some(lobby) = self.network.lobby.as_ref() {
                     self.nearby.allow_pairing(lobby, allow)?;

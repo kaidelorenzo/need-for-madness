@@ -72,13 +72,15 @@ async fn game_service(adapter: &Adapter, device: &Device) -> io::Result<Service>
 async fn connect(
     adapter: Adapter,
     device: Device,
-    peer: u64,
-    own: u32,
+    (peer, own): (u64, u32),
     hello: Vec<u8>,
     remote_epoch: futures::channel::oneshot::Receiver<u32>,
     prompts: Option<pairing::PairingOptions>,
+    stage: &std::cell::Cell<&'static str>,
 ) -> io::Result<Connected> {
+    stage.set("connecting to the game service");
     let service = game_service(&adapter, &device).await?;
+    stage.set("discovering game characteristics");
     let attributes = service
         .discover_characteristics()
         .await
@@ -92,17 +94,31 @@ async fn connect(
     };
     let open = find(OPEN)?;
     let bond = pairing::open(
+        if cfg!(any(target_os = "linux", target_os = "windows")) {
+            pairing::Timing::BeforeWrite
+        } else {
+            pairing::Timing::OnRejection
+        },
         prompts,
-        || open.write(&hello),
-        |options| pairing::pair(&device, options),
+        || {
+            stage.set("sending encrypted OPEN");
+            open.write(&hello)
+        },
+        |options| {
+            stage.set("pairing with the selected host");
+            pairing::pair(&device, options)
+        },
     )
     .await?;
     // Both directions already send OPEN. A separate STATUS read can fail on
     // Windows even after the encrypted write was acknowledged.
+    tracing::info!("Peer acknowledged encrypted Bluetooth OPEN");
+    stage.set("waiting for the peer's encrypted OPEN");
     let remote = remote_epoch
         .await
         .map_err(|_| io::ErrorKind::ConnectionAborted)?;
     let data = find(DATA)?;
+    stage.set("reading the maximum write length");
     let limit = data
         .max_write_len_async()
         .await
@@ -403,6 +419,7 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
             }
             Next::Request(request) => {
                 if let Some((id, reset)) = request.handle(&mut sessions) {
+                    tracing::info!(reset, "Received encrypted Bluetooth OPEN");
                     if reset {
                         links.remove(driver, id);
                     }
@@ -433,11 +450,14 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                     {
                         continue;
                     }
-                    if remotes.len() < MAX_DISCOVERED {
-                        remotes.entry(peer).or_insert_with(|| Remote {
-                            device,
-                            seen: Instant::now(),
-                        });
+                    if remotes.contains_key(&peer) || remotes.len() < MAX_DISCOVERED {
+                        remotes.insert(
+                            peer,
+                            Remote {
+                                device,
+                                seen: Instant::now(),
+                            },
+                        );
                     }
                     let io = sessions.pipe(
                         peer,
@@ -558,7 +578,7 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 timer = Box::pin(nfm_runtime::sleep(Duration::from_secs(1)));
                 let expired: Vec<_> = deadlines
                     .iter()
-                    .filter(|(_, t)| **t <= Instant::now())
+                    .filter(|(id, t)| **t <= Instant::now() && !pending.contains(*id))
                     .map(|(id, _)| *id)
                     .collect();
                 for id in expired {
@@ -611,6 +631,7 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                 pending.insert(id);
                 connecting.push(
                     async move {
+                        let stage = std::cell::Cell::new("resolving the Bluetooth peer");
                         (
                             id,
                             own,
@@ -620,11 +641,22 @@ pub(super) async fn run(driver: &Driver, protocol: u8) -> io::Result<()> {
                                     let device =
                                         discovery::resolve(&adapter, device, client.as_deref())
                                             .await?;
-                                    connect(adapter, device, id, own, hello, remote_epoch, prompts)
-                                        .await
+                                    connect(
+                                        adapter,
+                                        device,
+                                        (id, own),
+                                        hello,
+                                        remote_epoch,
+                                        prompts,
+                                        &stage,
+                                    )
+                                    .await
                                 },
                             )
-                            .await,
+                            .await
+                            .map_err(|error| {
+                                io::Error::new(error.kind(), format!("{}: {error}", stage.get()))
+                            }),
                         )
                     }
                     .boxed_local(),
@@ -723,6 +755,62 @@ fn bluez_finds_live_game() {
                 _ => {}
             }
         }
+    }))
+    .unwrap()
+    .unwrap();
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+#[ignore = "requires a nearby unpaired Bluetooth game. Declines before pairing"]
+fn bluez_live_join_reaches_consent() {
+    let protocol = std::env::var("NFM_TEST_PROTOCOL").unwrap().parse().unwrap();
+    nfm_runtime::block_on(wire::bounded_for(Duration::from_secs(20), async {
+        let adapter = Adapter::default().await.map_err(io::Error::other)?;
+        let mut scan = start_scan(&adapter).await?;
+        while let Some(seen) = scan.next().await {
+            if !seen.adv_data.services.contains(&GAME) {
+                continue;
+            }
+            let device = seen.device;
+            let service = game_service(&adapter, &device).await?;
+            let attrs = service
+                .discover_characteristics()
+                .await
+                .map_err(io::Error::other)?;
+            let presence = attrs
+                .iter()
+                .find(|c| c.uuid() == PRESENCE)
+                .ok_or(io::ErrorKind::NotFound)?;
+            let value = presence.read().await.map_err(io::Error::other)?;
+            let beacon = Beacon::decode(&value, GAME, protocol)?;
+            if !beacon.listed || device.is_paired().await.map_err(io::Error::other)? {
+                continue;
+            }
+            let (prompts, requests) = async_channel::bounded(1);
+            let stage = std::cell::Cell::new("test");
+            let setup = connect(
+                adapter.clone(),
+                device,
+                (beacon.id, 1),
+                vec![],
+                futures::channel::oneshot::channel().1,
+                Some(pairing::PairingOptions {
+                    prompts,
+                    keep: true,
+                }),
+                &stage,
+            );
+            let decline = async {
+                let request = requests.recv().await.unwrap();
+                assert!(matches!(request.prompt, pairing::PairingPrompt::Confirm));
+                drop(request);
+            };
+            let (result, ()) = futures::join!(setup, decline);
+            assert!(result.err().unwrap().to_string().contains("canceled"));
+            return Ok(());
+        }
+        Err(io::ErrorKind::NotFound.into())
     }))
     .unwrap()
     .unwrap();

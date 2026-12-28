@@ -258,6 +258,8 @@ enum Action {
     HostBluetooth,
     #[cfg(target_os = "linux")]
     AllowPairing(bool),
+    #[cfg(target_os = "linux")]
+    GuestPairing(u64, bool),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     HostHotspot,
     #[cfg(target_os = "macos")]
@@ -349,7 +351,7 @@ impl Action {
     fn is_room_action(self, page: Page) -> bool {
         match self {
             #[cfg(target_os = "linux")]
-            Self::AllowPairing(_) => page == Page::Lobby,
+            Self::AllowPairing(_) | Self::GuestPairing(..) => page == Page::Lobby,
             Self::HostRoom | Self::EnterRoomKey | Self::SelectRoom(_) => page == Page::Rooms,
             Self::JoinRoom(_) | Self::SpectateRoom(_) => page == Page::RoomDetails,
             Self::CreateRoom => page == Page::HostRoom,

@@ -379,6 +379,7 @@ fn bluetooth_host_notice_clears_when_bluez_allows_pairing() {
     *app.world_mut().resource_mut::<Page>() = Page::NearbyHost;
     app.update();
     activate(&mut app, navigation::Intent::Menu(Action::HostBluetooth));
+    let prompt_sender = std::cell::RefCell::new(None);
     for (policy, action) in [
         (HostPairing::Blocked, Some(true)),
         (HostPairing::Temporary, Some(false)),
@@ -396,17 +397,62 @@ fn bluetooth_host_notice_clears_when_bluez_allows_pairing() {
         let nearby = app.world().resource::<nearby::Nearby>();
         assert_eq!(nearby.lobby_radio_notice(lobby).is_some(), action.is_some());
         assert_eq!(nearby.pairing_action(lobby), action);
+        if policy == HostPairing::Temporary {
+            let sender = prompt_sender.borrow_mut().take().unwrap();
+            verify_guest_prompt(&mut app, &sender);
+        }
         if let Some(allow) = action {
             activate(
                 &mut app,
                 navigation::Intent::Menu(Action::AllowPairing(allow)),
             );
             pump_apps(&mut [&mut app], |_| {
-                std::iter::from_fn(|| input.try_recv().ok())
-                    .any(|cmd| matches!(cmd, Command::AllowPairing(val) if val == allow))
+                std::iter::from_fn(|| input.try_recv().ok()).any(|cmd| {
+                    if let Command::AllowPairing(sender) = cmd {
+                        assert_eq!(sender.is_some(), allow);
+                        prompt_sender.replace(sender);
+                        true
+                    } else {
+                        false
+                    }
+                })
             });
         }
         assert!(hub.error().is_none());
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn verify_guest_prompt(
+    app: &mut App,
+    sender: &async_channel::Sender<nfm_nearby::radio::PairingRequest>,
+) {
+    use nfm_nearby::radio::{PairingPrompt, PairingRequest};
+    for approve in [false, true] {
+        let (request, mut result) =
+            PairingRequest::channel(PairingPrompt::Compare("012345".into()));
+        assert!(sender.try_send(request).is_ok());
+        pump_apps(&mut [app], |apps| {
+            apps[0]
+                .world()
+                .resource::<nearby::Nearby>()
+                .host_pairing
+                .action()
+                .is_some()
+        });
+        app.update();
+        assert!(lobby_hint(app).contains("012345"));
+        let (id, _) = app
+            .world()
+            .resource::<nearby::Nearby>()
+            .host_pairing
+            .action()
+            .unwrap();
+        activate(
+            app,
+            navigation::Intent::Menu(Action::GuestPairing(id, approve)),
+        );
+        assert_eq!(result.try_recv().ok(), approve.then_some(Some(())));
     }
 }
 

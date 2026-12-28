@@ -42,7 +42,7 @@ pub enum Event {
 #[derive(Debug)]
 pub enum Command {
     #[cfg(target_os = "linux")]
-    AllowPairing(bool),
+    AllowPairing(Option<Sender<PairingRequest>>),
     PairOnJoin {
         peer: u64,
         options: PairingOptions,

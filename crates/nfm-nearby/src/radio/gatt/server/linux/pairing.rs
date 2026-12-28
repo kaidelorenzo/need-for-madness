@@ -1,5 +1,6 @@
-//! An explicit, bounded invitation to pair. The desktop still owns consent.
-use crate::radio::{Event, HostPairing};
+//! An explicit, bounded invitation to pair. Guest confirmation is scoped to the invitation.
+use crate::radio::{Event, HostPairing, PairingRequest, gatt::pairing::linux::host_agent};
+pub(in crate::radio::gatt) type HostCommand = Option<Sender<PairingRequest>>;
 use async_channel::{Receiver, Sender};
 use futures::FutureExt;
 use std::{
@@ -78,7 +79,10 @@ async fn close(adapter: &impl Policy, window: &mut Option<Window>) -> bluer::Res
     Ok(())
 }
 
-pub(super) fn start(adapter: bluer::Adapter, events: Sender<Event>) -> io::Result<Sender<bool>> {
+pub(super) fn start(
+    adapter: bluer::Adapter,
+    events: Sender<Event>,
+) -> io::Result<Sender<HostCommand>> {
     let (tx, rx) = async_channel::bounded(1);
     // Dropping the last sender requests cleanup. Do not cancel an in-flight
     // D-Bus write when leaving the lobby.
@@ -86,7 +90,8 @@ pub(super) fn start(adapter: bluer::Adapter, events: Sender<Event>) -> io::Resul
     Ok(tx)
 }
 
-async fn monitor(adapter: impl Policy, events: Sender<Event>, commands: Receiver<bool>) {
+async fn monitor(adapter: bluer::Adapter, events: Sender<Event>, commands: Receiver<HostCommand>) {
+    let mut agent = None;
     let mut window = None;
     let mut last = None;
     let mut failed = false;
@@ -116,24 +121,46 @@ async fn monitor(adapter: impl Policy, events: Sender<Event>, commands: Receiver
                 _ => break,
             },
             () = nfm_runtime::sleep(Duration::from_secs(1)).fuse() => {
-                if !window.as_ref().is_some_and(|w: &Window| status != HostPairing::Temporary || Instant::now() >= w.deadline) {
+                if !window.as_ref().is_some_and(|w: &Window| status != HostPairing::Temporary || Instant::now() >= w.deadline)
+                    && !agent.as_ref().is_some_and(crate::radio::gatt::pairing::linux::HostAgent::closed) {
                     continue;
                 }
-                false
+                None
             }
         };
-        let result = if command && window.is_none() {
-            open(&adapter).await.map(|new| window = new)
-        } else if !command {
-            close(&adapter, &mut window).await
+        let result = if let Some(prompts) = command {
+            if window.is_some() || prompts.is_closed() {
+                continue;
+            }
+            match open(&adapter).await {
+                Ok(Some(new)) => {
+                    window = Some(new);
+                    match host_agent(&adapter, prompts).await {
+                        Ok(handler) => {
+                            agent = Some(handler);
+                            Ok(())
+                        }
+                        Err(error) => {
+                            if let Err(restore) = close(&adapter, &mut window).await {
+                                tracing::warn!(%restore, "Could not restore pairing policy after agent failure");
+                            }
+                            Err(error)
+                        }
+                    }
+                }
+                Ok(None) => Ok(()),
+                Err(error) => Err(error),
+            }
         } else {
-            continue;
+            drop(agent.take());
+            close(&adapter, &mut window).await
         };
         failed = result.is_err();
         if let Err(error) = result {
             tracing::warn!(%error, "Cannot change Bluetooth pairing availability");
         }
     }
+    drop(agent);
     if window.is_some() {
         match close(&adapter, &mut window).await {
             Ok(()) => tracing::info!("Released temporary Bluetooth pairing window"),
@@ -219,12 +246,13 @@ mod tests {
             let previous = adapter.timeout().await.unwrap();
             let (tx, rx) = async_channel::bounded(4);
             let (commands, input) = async_channel::bounded(1);
+            let (prompts, _requests) = async_channel::bounded(1);
             let observer = async {
                 assert!(matches!(
                     rx.recv().await,
                     Ok(Event::HostPairing(HostPairing::Blocked))
                 ));
-                commands.send(true).await.unwrap();
+                commands.send(Some(prompts)).await.unwrap();
                 let reply = rx.recv().await;
                 drop(commands);
                 reply
