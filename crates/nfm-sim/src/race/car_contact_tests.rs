@@ -201,9 +201,8 @@ fn report_moving_car_contact_phases() {
 #[test]
 fn scaled_impacts_discount_only_repeated_damage() {
     let mut sim = fixture(13, Step::SOURCE, true);
-    let mut timing = sim.motion_timing();
+    let timing = sim.motion_timing();
     assert!(timing.experimental_scaling);
-    timing.car_impact = CarImpact::ImpactWear;
     sim.world.resource_mut::<FixedStep>().0 = timing;
     let mut fresh = sim.snapshot();
     sim.world.run_system_once(collide).unwrap();
@@ -238,7 +237,7 @@ fn scaled_impacts_discount_only_repeated_damage() {
 fn impact_load_replays_and_clears_on_leaving_proximity() {
     let mut sim = fixture(
         13,
-        impact_analysis::impact_step(120, CarImpact::ImpactWear),
+        impact_analysis::impact_step(120, CarImpact::Playable),
         true,
     );
     sim.world.run_system_once(collide).unwrap();

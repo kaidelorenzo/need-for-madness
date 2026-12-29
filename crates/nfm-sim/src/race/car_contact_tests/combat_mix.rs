@@ -5,7 +5,7 @@ fn settings() -> impl Iterator<Item = (&'static str, CarImpact)> {
     [("stock", CarImpact::Original)]
         .into_iter()
         .chain(super::super::sustained::WEAR)
-        .chain([("playable", CarImpact::ImpactWear)])
+        .chain([("playable", CarImpact::Playable)])
 }
 
 #[derive(Default)]
@@ -208,7 +208,7 @@ fn report_playtest_angles() {
 }
 
 #[test]
-fn playable_pushes_match_pair_wear() {
+fn original_pushes_with_impact_wear_match_pair_wear() {
     use crate::legacy_physics::decay::{Curve, Scope};
     let def = push_definition();
     let pushes = |hz, mode| {

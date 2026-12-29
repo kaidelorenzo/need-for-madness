@@ -333,3 +333,63 @@ fn report_approach_guard() {
         }
     }
 }
+
+#[test]
+fn head_on_ties_and_power_mismatches_keep_a_chassis_width_of_clearance() {
+    for hz in [21, 60, 120, 240] {
+        for (speed, power) in [(120., 98.), (130., 85.)] {
+            for fixes in [false, true] {
+                let definition = RaceDefinition::new(
+                    Track {
+                        trackers: vec![],
+                        ..Track::default()
+                    },
+                    vec![CarDefinition::tornado(); 2],
+                    0,
+                )
+                .unwrap()
+                .with_tick_hz(hz)
+                .unwrap()
+                .with_java_bug_fixes(fixes);
+                let mut sim = Simulation::from_definition(&definition);
+                let mut state = sim.snapshot();
+                for (i, c) in state.cars.iter_mut().enumerate() {
+                    c.body.x = 0.;
+                    c.body.z = [-500., 500.][i];
+                    c.body.y = 250. - c.body.geometry.grat as f32;
+                    c.body.xz = [0., 180.][i];
+                    c.physics.mxz = c.body.xz;
+                    c.physics.txz = c.body.xz;
+                    c.physics.speed = [120., speed][i];
+                    c.physics.scz = [[120.; 4], [-speed; 4]][i];
+                    c.physics.power = [98., power][i];
+                }
+                sim.restore(&state);
+                let mut distance = f32::MAX;
+                let mut first_gap = f32::MAX;
+                for _ in 0..hz {
+                    sim.step([Input::NEUTRAL; 2]);
+                    let s = sim.snapshot();
+                    let a = &s.cars[0].body;
+                    let b = &s.cars[1].body;
+                    distance = distance.min((b.z - a.z).hypot(b.x - a.x).hypot(b.y - a.y));
+                    if sim.frame() <= hz / 3 {
+                        first_gap = first_gap.min(b.z - a.z);
+                    }
+                }
+                // After the initial impact they can turn and pass alongside
+                // each other. Check 3D clearance throughout the full second.
+                assert_eq!(
+                    first_gap > 0.,
+                    fixes,
+                    "{hz} Hz, speed {speed}, fixes {fixes}, early gap {first_gap}"
+                );
+                assert_eq!(
+                    distance >= 129.,
+                    fixes,
+                    "{hz} Hz, speed {speed}, fixes {fixes}, closest {distance}"
+                );
+            }
+        }
+    }
+}

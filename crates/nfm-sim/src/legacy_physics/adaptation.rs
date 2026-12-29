@@ -13,7 +13,10 @@
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum CarImpact {
+    /// Use the synchronized gameplay options. Other modes isolate historical
+    /// Java transfers and test-only alternatives from the response repair.
     #[default]
+    Playable,
     Original,
     ApproachGuard,
     ImpactWear,
@@ -114,7 +117,7 @@ impl Step {
     pub const SOURCE: Self = Self {
         authored_dt: 1.0,
         #[cfg(test)]
-        car_impact: CarImpact::Original,
+        car_impact: CarImpact::Playable,
         experimental_scaling: false,
         contact_history: false,
         scheduled_roughness: false,
@@ -130,8 +133,6 @@ impl Step {
     pub fn at(hz: u32) -> Self {
         Self {
             authored_dt: crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32,
-            #[cfg(test)]
-            car_impact: CarImpact::ImpactWear,
             ..Self::SOURCE
         }
     }

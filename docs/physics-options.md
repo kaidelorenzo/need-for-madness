@@ -1,7 +1,7 @@
 # Physics option ownership
 
 `experimental_scaling`, `java_bug_fixes`, `scheduled_roughness`, and
-`contact_history` default to true. Race agreement is v115 and wire protocol 148.
+`contact_history` default to true. Race agreement is v116 and wire protocol 150.
 The server or P2P room host owns these settings; clients receive them with race
 content. No compatibility is retained for the retired `wheel_rotation` option.
 
@@ -12,6 +12,16 @@ it does not add negative-compression rotation or change restitution.
 Set `contact_history = false` for fresh probes. The source oracle always uses
 fresh probes. See [contact history](contact-history.md) for constants, state,
 lifecycle, qualification and limitations.
+
+## Car separation
+
+With `[race] java_bug_fixes = true`, the simulation checks the net horizontal
+response after the original wheel transfers. It limits inward acceleration
+and protects a small region around each car when those transfers fail to
+separate them. This includes equal wheel momentum and cases where power
+gives the slower car dominance. The correction changes wheel velocities
+without moving the cars directly, adding damage or spending impact load.
+See [car separation](separating-car-contact.md) for the rule and its limits.
 
 ## Repeated car impacts
 
@@ -34,7 +44,8 @@ also disables the other timestep adaptations controlled by that option.
   adaptation or an intentional gameplay change is explicitly requested. Physical
   plausibility and closer endpoint metrics alone do not authorize replacements.
 - Reproducing behavior in Java establishes its origin, not that it is a defect.
-  The game preserves separating contacts. The [approach guard](separating-car-contact.md),
+  The game keeps the original wheel exchanges on separating contacts.
+  The [approach guard](separating-car-contact.md),
   [single-impact](single-impact.md) and [repeated-impact](repeated-impacts.md)
   prototypes are confined to simulation unit tests.
 
@@ -77,6 +88,7 @@ decision rule.
 | Per-wheel traction support, contact-turn direction, exact origin inverse, rebuilt-floor clearance | Java bug fixes | Independently reproduced source defects; see the [evidence table](physics-test-contracts.md#independent-evidence-for-the-java-bug-fix-branches) |
 | Wall geometry, whole-patch projection, pressure/impact separation and mean rebound | Java bug fixes | `WallMotionRunner` reproduces Java's separating-velocity, radius exception and inward-mean defects. The replacement policy still needs gameplay qualification; source failure evidence does not prove every detail of the replacement |
 | Down-release guard and integrated air-control bounds | Java bug fixes | `BehaviorPolicyRunner` reproduces the wrong-component guard, release overshoot and growth overshoot in original Java. Bounds use existing source limits |
+| Car separation | Java bug fixes | Apply the [net response correction](separating-car-contact.md) after a directed pass with wheel contact |
 | Equal-mass/equal-momentum collision tie-break | Java bug fixes | `BehaviorPolicyRunner` reproduces neither car acquiring dominance. Stable player ID is our explicit repair policy; determinism alone did not require changing Java's already deterministic no-response result |
 | Separating car-contact transfers | Source behavior preserved | The native fixture establishes the exchange; the withdrawn approach guard is not part of `java_bug_fixes` |
 | Reverse-travel angle roundoff | Java bug fixes | `CarContactEpisodeRunner` reproduces an out-of-range cosine narrowing to a forward heading. Clamp only under this flag; unmodified source comparisons preserve Java’s finite zero result |

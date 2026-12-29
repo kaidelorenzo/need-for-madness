@@ -1,5 +1,76 @@
 # Separating car-contact transfers
 
+## Current response (race agreement v116)
+
+Java chooses a dominant car using power, speed and mass. Its per-axis
+wheel checks then compare absolute momentum without power. Two Tornado
+Sharks approaching head-on at equal speed can receive no shove. In the
+original Java collision and drive methods with the first car at speed 120
+and power 98, a second car at speed 130 passed through at power 90 and
+rebounded at power 91. The Java example below also shows a shove reversing
+an already separating pair.
+
+With `java_bug_fixes` enabled, the port keeps the stable player ID tie-break
+and runs the original wheel exchanges in order. After each directed pass
+with contact, it compares mean wheel velocity along the horizontal line
+between car origins before and after the exchange. Positive closing speed
+means the cars are approaching. The correction limits the final closing
+speed to the smaller of the incoming speed and the available gap divided
+by the step duration. This lets cars continue toward each other within
+the speed-dependent probe radius. Stopping them immediately at that outer
+radius reduced median sustained push distance from 5.59 m to 0.73 m.
+
+Each car contributes half its front wheel track to the minimum center
+distance. Vertical separation reduces the required horizontal clearance.
+Existing overlap recovers over at least one authored update. The correction
+uses inverse mass and the original 300-unit per-axis caps. It adds the same
+velocity change to each wheel of a car, preserving wheel differences, lift,
+damage, impact load and random draws from the exchange. Following drive
+and later contacts can still change those outcomes.
+
+This is a velocity constraint on detected contacts. Coincident horizontal
+centers have no preferred direction, so the correction skips those pairs.
+It also skips pairs already separated vertically by the combined radii.
+The impulse caps, later collisions and subsequent drive step can still
+allow overlap. The rule does not enforce separation of the rendered meshes.
+
+### Measurements
+
+A temporary simulation trace used the first minute of seven-car races
+with six bots and one held throttle. Stages 1, 3, 6, 10, 15, 21, 22 and
+26 each ran four rosters at 60, 120 and 240 Hz. For zero-based stage index
+`i`, roster `r` and grid slot `j`, the model index was
+`(2*i + r + 5*j) % 16` and the seed was `10*stage + r`.
+
+Within each continuous encounter under 6 m, the trace flagged upright
+cars whose origins came within 1 m and whose relative horizontal position
+changed direction by at least 120 degrees between the 3 m approach and
+exit samples within one second. This measures likely crossings. A visual
+mesh overlap can occur without meeting these criteria.
+
+| Rate | v115 flags | v116 flags |
+| --- | ---: | ---: |
+| 60 Hz | 15 | 0 |
+| 120 Hz | 7 | 0 |
+| 240 Hz | 12 | 0 |
+
+At 120 Hz, 1,913 of the 1,920 controlled starts in `impact_analysis::encounters`
+made contact in each build. The push comparison uses the 36 held-throttle
+cases in `visit_pushes`. The median gap speed measures longitudinal
+separation from 150 to 200 ms after first contact.
+
+| Measurement | v115 | v116 |
+| --- | ---: | ---: |
+| Median combined collision damage | 2,417 | 2,401 |
+| Median gap speed (m/s) | 1.00 | 0.68 |
+| Median peak rise (cm) | 44.50 | 45.28 |
+| P99 peak rise (cm) | 372.51 | 488.68 |
+| Median pushed distance (m) | 5.59 | 5.61 |
+| Median combined damage during pushes | 1,038.5 | 826.5 |
+
+The upper tail of launch height increased. These results cover scripted
+simulation runs and leave the feel of extreme launches for playtesting.
+
 ## Retired playtest
 
 The per-wheel approach check is now confined to simulation unit tests.

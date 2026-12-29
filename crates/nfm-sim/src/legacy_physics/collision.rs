@@ -3,7 +3,8 @@
 //! The Java source leaves equal-momentum, equal-mass cars with neither side in
 //! charge. Under `java_bug_fixes`, break that exact tie by stable player ID so
 //! identical cars still resolve contact. Without fixes, retain Java's no-response
-//! result; it was already deterministic.
+//! result. With fixes enabled, check the resulting horizontal shove against
+//! the line of centers and limit deep overlap after all wheel pairs.
 //!
 //! Pinned Java reference:
 //! - [Mad.colide](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L2217).
@@ -193,7 +194,6 @@ pub(crate) fn collide_with_history(
     #[cfg(test)]
     let mut anchors = if let CarImpact::Progress(rule) = timing.car_impact {
         assert!(ids == [0, 1] || ids == [1, 0]);
-        let half_track = |b: &Body| (b.geometry.keyx[1] - b.geometry.keyx[0]).abs() as f32 * 0.5;
         Some((
             rule,
             history.anchors.take().unwrap_or_default(),
@@ -235,7 +235,11 @@ pub(crate) fn collide_with_history(
     // wheels on the first shove. Only actual velocity changes spend load.
     let wear = timing.experimental_scaling && a.caught[other_id];
     #[cfg(test)]
-    let wear = wear && timing.car_impact == CarImpact::ImpactWear;
+    let wear = wear
+        && matches!(
+            timing.car_impact,
+            CarImpact::Playable | CarImpact::ImpactWear
+        );
     let mut exchanged = 0.;
     let weight = if wear {
         history
@@ -292,8 +296,6 @@ pub(crate) fn collide_with_history(
     };
     #[cfg(test)]
     let shared = if let CarImpact::Share(reach) = timing.car_impact {
-        let half_track =
-            |body: &Body| (body.geometry.keyx[1] as f32 - body.geometry.keyx[0] as f32).abs() * 0.5;
         reach.neighbors(
             [[ax, ay, az], [bx, by, bz]],
             [dx, dz],
@@ -307,13 +309,6 @@ pub(crate) fn collide_with_history(
     };
     #[cfg(test)]
     let mut raw_overlap = false;
-    // Original absolute-momentum eligibility can pull already-separating cars
-    // back together and repeatedly damage them. CarContactEpisodeRunner's
-    // separating mode independently reproduces this in unmodified Java.
-    // Freeze incoming wheel channels for this directed call, preserving the
-    // source iteration within each closing impact. A rotating corner can still
-    // approach even when the centers separate; do not classify it by the mean.
-    // Physical contact attribution and sustained lift remain independent.
     #[cfg(test)]
     let incoming = [a.scx, a.scz, b.scx, b.scz];
     #[cfg(test)]
@@ -615,6 +610,20 @@ pub(crate) fn collide_with_history(
             }
         }
     }
+    let repair = timing.java_bug_fixes;
+    #[cfg(test)]
+    let repair = repair && timing.car_impact == CarImpact::Playable;
+    if contact && repair {
+        resolve_contact(
+            a,
+            b,
+            body,
+            other,
+            [cd.moment, target_spec.moment],
+            timing.authored_dt,
+            [dx, dz],
+        );
+    }
     if exchanged > 0. {
         // One unit is the sum of the two horizontal impulse caps.
         *history.impact_load.entry(other_id).or_default() += exchanged / 600.;
@@ -683,6 +692,67 @@ pub(crate) fn collide_with_history(
         }
     }
     contact
+}
+
+fn half_track(car: &Body) -> f32 {
+    (car.geometry.keyx[1] as f32 - car.geometry.keyx[0] as f32).abs() * 0.5
+}
+
+// The source uses moment as mass. Share relative velocity changes by
+// inverse mass and respect the same per-axis limits as the authored shoves.
+fn split_change(change: f32, [ours, theirs]: [f32; 2]) -> (f32, f32) {
+    let scale = change / (ours + theirs);
+    (
+        (scale * theirs).clamp(-300., 300.),
+        (scale * ours).clamp(-300., 300.),
+    )
+}
+
+// A subset of wheels can exchange momentum while the two chassis still
+// converge. Protect a small core inside each car, based on its axle width.
+// Use velocity only so drive still owns wall, ground and chassis movement.
+fn resolve_contact(
+    a: &mut Mad,
+    b: &mut Mad,
+    body: &Body,
+    other: &Body,
+    masses: [f32; 2],
+    dt: f32,
+    [dx, dz]: [f32; 2],
+) {
+    let width = half_track(body) + half_track(other);
+    let height = other.y - body.y;
+    let x = other.x - body.x;
+    let z = other.z - body.z;
+    let squared = x * x + z * z;
+    if squared == 0. || height.abs() >= width {
+        return;
+    }
+    let distance = squared.sqrt();
+    let gap = distance - (width * width - height * height).sqrt();
+    // Allow travel up to the boundary this tick. Recover existing overlap
+    // over a source update instead of demanding a one-tick correction.
+    let horizon = if gap < 0. { dt.max(1.) } else { dt };
+    let limit = gap / horizon;
+    let closing = (x * relative(a.scx, b.scx) + z * relative(a.scz, b.scz)) * 0.25;
+    // relative() sums four wheel channels. Compare the mean before and
+    // after the entire directed exchange along the unnormalized center line.
+    // Keep outward shoves. A hit must not increase closing speed, but
+    // stopping at the outer probe radius would prevent sustained ramming.
+    // Limit even unopposed motion once it would enter the chassis core.
+    let entry = (x * dx + z * dz) * 0.25;
+    let excess = closing - entry.min(limit * distance);
+    if excess <= 0. {
+        return;
+    }
+    let scale = excess / squared;
+    for (axis, ours, theirs) in [(x, &mut a.scx, &mut b.scx), (z, &mut a.scz, &mut b.scz)] {
+        let (reverse, push) = split_change(axis * scale, masses);
+        for (u, v) in ours.iter_mut().zip(theirs) {
+            *u -= reverse;
+            *v += push;
+        }
+    }
 }
 
 fn points(body: &Body, mad: &Mad, cd: CarSpec, capsized: bool) -> ([f32; 4], [f32; 4], [f32; 4]) {
@@ -967,6 +1037,51 @@ mod tests {
         first.scz = [120.0; 4];
         second.scz = [-30.0; 4];
         (first, first_body, second, second_body)
+    }
+
+    #[test]
+    fn angled_contact_preserves_tangential_motion_and_outward_shoves() {
+        let (mut a, body, mut b, mut other) = identical_pair();
+        other.x = 192.;
+        other.z = 256.;
+        a.scx = [20.; 4];
+        a.scz = [10.; 4];
+        b.scz = [0.; 4];
+        // The initial mean velocity difference was (0, 0). The combined
+        // shove increased closing speed. Remove just its normal component.
+        resolve_contact(&mut a, &mut b, &body, &other, [3., 1.], 0.25, [0., 0.]);
+        assert_eq!(
+            [a.scx, a.scz, b.scx, b.scz],
+            [[17.; 4], [6.; 4], [9.; 4], [12.; 4]]
+        );
+        // Preserve separation that existed before a pull back together.
+        resolve_contact(&mut a, &mut b, &body, &other, [3., 1.], 0.25, [-48., -64.]);
+        assert_eq!(
+            [a.scx, a.scz, b.scx, b.scz],
+            [[14.; 4], [2.; 4], [18.; 4], [24.; 4]]
+        );
+        // A shove that already separates the pair needs no correction.
+        resolve_contact(&mut a, &mut b, &body, &other, [3., 1.], 0.25, [0., 0.]);
+        assert_eq!(
+            [a.scx, a.scz, b.scx, b.scz],
+            [[14.; 4], [2.; 4], [18.; 4], [24.; 4]]
+        );
+    }
+
+    #[test]
+    fn chassis_recovery_leaves_lift_spin_and_clear_passes_alone() {
+        let (mut a, body, mut b, mut other) = identical_pair();
+        a.scx = [-3., -1., 1., 3.];
+        let before = [a.scx, b.scx, a.scz, b.scz, a.scy, b.scy];
+        other.y += 200.;
+        resolve_contact(&mut a, &mut b, &body, &other, [1., 1.], 0.25, [0., 600.]);
+        assert_eq!(before, [a.scx, b.scx, a.scz, b.scz, a.scy, b.scy]);
+        other.y = body.y;
+        resolve_contact(&mut a, &mut b, &body, &other, [1., 1.], 0.25, [0., 600.]);
+        // The 130 cm track at 20 cm separation needs 110 cm of recovery.
+        assert_eq!(a.scx, before[0].map(|v| v - 55.));
+        assert_eq!(b.scx, [55.; 4]);
+        assert_eq!(before[2..], [a.scz, b.scz, a.scy, b.scy]);
     }
 
     #[test]
