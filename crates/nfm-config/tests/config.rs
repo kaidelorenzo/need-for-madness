@@ -432,6 +432,18 @@ fn dedicated_rooms_fill_by_default_and_keep_explicit_bot_limits() {
 }
 
 #[test]
+fn track_lighting_preserves_legacy_display_defaults() {
+    use nfm_config::TrackLighting::{Flat, Full, Simplified};
+    let old = Settings::parse("[display]\nhdr = false").unwrap().display;
+    assert_eq!(old.track_lighting, Full);
+    assert!(old.car_shadows && old.backdrop);
+    for (name, expected) in [("full", Full), ("simplified", Simplified), ("flat", Flat)] {
+        let settings = Settings::parse(&format!("[display]\ntrack_lighting = '{name}'")).unwrap();
+        assert_eq!(settings.display.track_lighting, expected);
+    }
+}
+
+#[test]
 fn display_theme_defaults_to_system_and_round_trips_explicit_choices() {
     use nfm_config::ThemePreference;
     assert_eq!(

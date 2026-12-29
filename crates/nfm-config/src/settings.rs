@@ -108,6 +108,16 @@ pub enum MsaaSamples {
     Four,
 }
 
+/// Local track shading. Cars keep their own materials in every mode.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackLighting {
+    Flat,
+    Simplified,
+    #[default]
+    Full,
+}
+
 /// Local menu color preference.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -121,6 +131,10 @@ pub enum ThemePreference {
 /// Initial window size in logical pixels; scaling follows the operating system.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Independent on/off preferences map directly to display controls and TOML keys"
+)]
 pub struct Display {
     pub width: u32,
     pub height: u32,
@@ -130,6 +144,9 @@ pub struct Display {
     /// Use a floating-point scene target with a display tonemapping pass.
     pub hdr: bool,
     pub msaa: MsaaSamples,
+    pub track_lighting: TrackLighting,
+    pub car_shadows: bool,
+    pub backdrop: bool,
     pub theme: ThemePreference,
     pub show_fps: bool,
     pub camera_view: CameraView,
@@ -143,6 +160,9 @@ impl Default for Display {
             render_divisor: 1,
             hdr: true,
             msaa: MsaaSamples::default(),
+            track_lighting: TrackLighting::default(),
+            car_shadows: true,
+            backdrop: true,
             theme: ThemePreference::default(),
             show_fps: true,
             camera_view: CameraView::default(),

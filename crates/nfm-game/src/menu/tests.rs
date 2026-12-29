@@ -46,6 +46,9 @@ fn app_with_preferences(
     let preferences = settings::Values::new(preferences);
     let sources = ContentSourcesPlugin::for_launch(&launch, assets.clone()).unwrap();
     let mut app = App::new();
+    // Mirror VisibilityPlugin's mesh default in the headless menu.
+    app.world_mut()
+        .register_required_components::<Mesh3d, Visibility>();
     app.insert_resource(browser)
         .insert_resource(preferences)
         .insert_resource(configured_race);
@@ -2970,6 +2973,99 @@ fn theme_changes_restyle_existing_menu_controls_and_settings_text() {
             .iter(app.world())
             .any(|text| { text.0 == "Modified · Default value\nFPS counter: On" })
     );
+}
+
+#[test]
+fn track_lighting_restores_ground_pixels_and_shadow_maps() {
+    use crate::presentation::StageMaterial;
+    use nfm_config::TrackLighting::{Flat, Full, Simplified};
+    fn pixels(app: &mut App) -> Vec<u8> {
+        let world = app.world_mut();
+        let (_, handle) = world
+            .query::<(&Name, &MeshMaterial3d<StageMaterial>)>()
+            .iter(world)
+            .find(|(name, _)| name.as_str() == "Ground field")
+            .unwrap();
+        let field = world
+            .resource::<Assets<StageMaterial>>()
+            .get(handle)
+            .unwrap();
+        let image = field.base.base_color_texture.as_ref().unwrap();
+        world
+            .resource::<Assets<Image>>()
+            .get(image)
+            .unwrap()
+            .data
+            .clone()
+            .unwrap()
+    }
+    let mut app = home_app();
+    wait(&mut app, ready);
+    activate(&mut app, navigation::Intent::Settings);
+    let original = pixels(&mut app);
+    for mode in [Simplified, Flat, Full] {
+        activate(
+            &mut app,
+            navigation::Intent::Setting(settings::Row::TrackLighting, true),
+        );
+        let world = app.world_mut();
+        assert_eq!(
+            world.resource::<settings::Values>().display.track_lighting,
+            mode
+        );
+        let sun = world.query::<&DirectionalLight>().single(world).unwrap();
+        assert_eq!(sun.shadow_maps_enabled, mode == Full);
+        let current = pixels(&mut app);
+        assert_eq!(current == original, mode != Simplified);
+        assert!(
+            current
+                .iter()
+                .skip(3)
+                .step_by(4)
+                .eq(original.iter().skip(3).step_by(4))
+        );
+    }
+}
+
+#[test]
+fn stage_detail_controls_preserve_the_ground_and_sunlight() {
+    fn check(app: &mut App, shadows: bool, sky: Visibility) {
+        let world = app.world_mut();
+        let sun = world.query::<&DirectionalLight>().single(world).unwrap();
+        assert_eq!(sun.shadow_maps_enabled, shadows);
+        assert!(sun.illuminance > 0.0);
+        let mut surfaces = world.query::<(&Name, &Visibility)>();
+        let mut backdrop = 0;
+        let mut ground = 0;
+        for (name, visibility) in surfaces.iter(world) {
+            match name.as_str() {
+                "Mountain backdrop" | "Cloud backdrop" => {
+                    assert_eq!(*visibility, sky);
+                    backdrop += 1;
+                }
+                "Ground field" => {
+                    assert_ne!(*visibility, Visibility::Hidden);
+                    ground += 1;
+                }
+                _ => {}
+            }
+        }
+        assert!(backdrop > 0 && ground > 0);
+    }
+    let mut app = home_app();
+    wait(&mut app, ready);
+    activate(&mut app, navigation::Intent::Settings);
+    let shadows = navigation::Intent::Setting(settings::Row::CarShadows, true);
+    let sky = navigation::Intent::Setting(settings::Row::Backdrop, true);
+    check(&mut app, true, Visibility::Inherited);
+    activate(&mut app, shadows);
+    check(&mut app, false, Visibility::Inherited);
+    activate(&mut app, sky);
+    check(&mut app, false, Visibility::Hidden);
+    activate(&mut app, shadows);
+    check(&mut app, true, Visibility::Hidden);
+    activate(&mut app, sky);
+    check(&mut app, true, Visibility::Inherited);
 }
 
 #[test]

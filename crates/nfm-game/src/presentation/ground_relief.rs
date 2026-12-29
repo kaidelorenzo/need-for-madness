@@ -16,7 +16,15 @@ pub(super) use order::{Builder, Prepared};
 
 pub(crate) type ReliefMaterial = ExtendedMaterial<StandardMaterial, Relief>;
 #[derive(Asset, AsBindGroup, TypePath, Clone, Default, Debug)]
-pub(crate) struct Relief {}
+#[bind_group_data(bool)]
+pub(crate) struct Relief {
+    pub(super) prelit: bool,
+}
+impl From<&Relief> for bool {
+    fn from(value: &Relief) -> Self {
+        value.prelit
+    }
+}
 impl MaterialExtension for Relief {
     fn enable_prepass() -> bool {
         false
@@ -31,7 +39,7 @@ impl MaterialExtension for Relief {
         _pipeline: &MaterialExtensionPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         _layout: &bevy::mesh::MeshVertexBufferLayoutRef,
-        _key: MaterialExtensionKey<Self>,
+        key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         let depth = descriptor
             .depth_stencil
@@ -39,14 +47,12 @@ impl MaterialExtension for Relief {
             .expect("3D relief has depth testing");
         depth.depth_write_enabled = Some(false);
         depth.bias = DepthBiasState::default();
-        for target in descriptor
-            .fragment
-            .as_mut()
-            .expect("relief has color")
-            .targets
-            .iter_mut()
-            .flatten()
-        {
+        let fragment = descriptor.fragment.as_mut().expect("relief has color");
+        fragment.shader = super::road_material::GROUND_SHADER;
+        if key.bind_group_data {
+            fragment.shader_defs.push("NFM_PRELIT".into());
+        }
+        for target in fragment.targets.iter_mut().flatten() {
             target.blend = None;
         }
         Ok(())
@@ -78,7 +84,11 @@ pub(super) fn install(app: &mut App) {
     upload::install(app);
     app.add_systems(
         PostUpdate,
-        (materialize, sort)
+        (
+            materialize,
+            super::lighting::apply.run_if(resource_exists::<crate::menu::settings::Values>),
+            sort,
+        )
             .chain()
             .after(bevy::transform::TransformSystems::Propagate)
             .before(AssetEventSystems)
@@ -154,6 +164,7 @@ fn materialize(
         };
         let mesh = meshes.add(prepared.mesh);
         commands.entity(entity).remove::<Pending>().insert((
+            super::lighting::Surface::default(),
             Mesh3d(mesh.clone()),
             MeshMaterial3d(materials.add(material())),
             StageOrder::Relief,

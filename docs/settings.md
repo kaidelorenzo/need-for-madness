@@ -33,6 +33,9 @@ fullscreen = true
 render_divisor = 1 # 1 (native), 2, 3, or 4
 hdr = true
 msaa = "2x" # "off", "2x" (default), or "4x".
+track_lighting = "full" # "full", "simplified", or "flat".
+car_shadows = true # Dynamic shadows in Full, projected shadows in Simplified and Flat.
+backdrop = true # Sky scenery. Show clouds, mountains and stars.
 theme = "system" # "system", "light", or "dark".
 camera_view = "chase" # "chase", "orbit", or "trackside".
 
@@ -79,7 +82,14 @@ use the reduced dimensions. At 1/2 they process a quarter of the pixels.
 The final upscale, UI and presentation still use the full output resolution.
 Simulation work is unchanged.
 
-With HDR and MSAA both off, the game uses hardware 2×2 shadow filtering
+Track lighting applies immediately. Full shades the track per pixel.
+Simplified bakes sunlight and sky fill into the stage colors and ground
+texture. Flat uses the original colors without shading. All three keep fog,
+road markings and car materials. In Simplified and Flat, car shadows use
+soft patches that follow the ground and ramps and shrink during jumps.
+Turn off Car shadows to remove them in any mode.
+
+In Full with HDR and MSAA both off, the game uses hardware 2×2 shadow filtering
 to reduce the cost of drawing roads and terrain. Car shadows remain visible
 with sharper edges. Enabling either HDR or MSAA restores the Gaussian filter.
 

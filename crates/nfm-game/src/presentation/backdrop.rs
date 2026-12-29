@@ -123,6 +123,7 @@ impl Prepared {
             if let Some(mesh) = mesh {
                 commands.spawn((
                     Name::new(name),
+                    super::SkyScenery,
                     OverviewScenery,
                     super::ground_relief::StageOrder::Ground(0),
                     Mesh3d(meshes.add(mesh)),

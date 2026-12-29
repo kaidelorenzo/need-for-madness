@@ -16,8 +16,8 @@ The existing 3D opaque pass draws these groups in order:
 
 1. Sky, background scenery, patterned ground and genuine flat road surfaces.
    These retain normal depth testing and depth writes.
-2. Non-solid raised road artwork. It uses normal Bevy PBR shading and depth
-   testing against the first group, but does not write depth.
+2. Raised road artwork uses the flat road's lighting. It tests depth against
+   the first group and leaves the depth buffer unchanged.
 3. Ordinary solid geometry, including cars, walls and ramps. These retain
    normal depth testing and depth writes. Glass and particles follow in the
    usual transparent pass.
@@ -52,19 +52,32 @@ filter the relevant artwork through the same traversal.
 ## Bevy integration and cost
 
 A small material extension selects opaque color output without relief depth
-writes. Raised relief uses Bevy's standard shaders. The flat road and textured
-field use a specialized fragment shader (`ground.wesl`) with the same material
-bindings. It calls Bevy's directional and ambient lighting functions directly,
+writes. Raised relief, flat roads, the textured field and opaque track geometry
+share a specialized fragment shader (`ground.wesl`) with standard material
+bindings. In Full it calls Bevy's directional and ambient lighting functions directly,
 including specular response, shadow filtering, fog and the display transform.
-This avoids reading clustered light lists on each ground pixel. Authored
-unlit artwork still bypasses lighting. The blended preview fade keeps the
-standard shader.
+This avoids reading clustered light lists on each track pixel. Authored
+unlit artwork still bypasses lighting. Solid track meshes retain the ordinary
+opaque queue and depth writes. Glass, lamp materials on solids, and the
+blended preview fade keep the standard shader.
 
-This specialization assumes nonmetallic ground, one sun and sky fill. Car
+Simplified and Flat use the same depth and ordering rules. The `NFM_PRELIT`
+variant skips the lighting calculation and retains fog and display processing.
+Simplified applies a fixed diffuse sun and sky fill to world-space mesh colors
+and the shared sRGB field texture when a stage loads or the mode changes.
+It omits view-dependent highlights. Switching away restores the original colors
+without repeated quantization. Flat uses those colors directly.
+`prelit_ground_matches_unlit_color_with_fog` checks both pipelines against
+Bevy's unlit material. With car shadows enabled, both modes project a shared
+feathered mesh onto a single collision plane per car. The footprint can
+extend past the edge of a ramp and does not reproduce the car silhouette.
+
+This specialization assumes nonmetallic surfaces, one sun and sky fill. Car
 lamps are emissive surfaces. Revisit the shader if adding local lights,
-additional suns or reflective metal to the ground. The offscreen test
+additional suns or reflective metal to the track. The offscreen test
 `ground_lighting_matches_standard_material` compares RGB readbacks against
-the standard material for SDR without MSAA and HDR with 4× MSAA.
+the standard material in both ground and solid pipelines for SDR without
+MSAA and HDR with 4× MSAA.
 
 Private markers route prepared draws by main-world entity.
 The queues are temporarily partitioned after batching and restored after the

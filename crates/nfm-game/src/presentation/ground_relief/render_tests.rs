@@ -127,7 +127,7 @@ fn fixture(view: View, reference: bool, actors: bool) -> Image {
                 alpha_mode: AlphaMode::Blend,
                 ..default()
             },
-            extension: super::super::road_material::RoadDepth { early: true },
+            extension: super::super::road_material::RoadDepth::GROUND,
         });
     app.world_mut().spawn((
         Mesh3d(ground),
@@ -151,7 +151,7 @@ fn fixture(view: View, reference: bool, actors: bool) -> Image {
                 alpha_mode: AlphaMode::Blend,
                 ..default()
             },
-            extension: super::super::road_material::RoadDepth { early: true },
+            extension: super::super::road_material::RoadDepth::GROUND,
         });
     app.world_mut().spawn((
         Mesh3d(backdrop),

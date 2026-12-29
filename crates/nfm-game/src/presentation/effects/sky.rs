@@ -65,7 +65,7 @@ pub(crate) fn spawn(
             .expect("one subdivision is valid"),
     );
     let material = materials.add(crate::presentation::StageMaterial {
-        extension: super::super::road_material::RoadDepth { early: true },
+        extension: super::super::road_material::RoadDepth::GROUND,
         base: StandardMaterial {
             alpha_mode: AlphaMode::Blend,
             base_color: Color::srgb(0.85, 0.9, 1.0),
@@ -78,6 +78,7 @@ pub(crate) fn spawn(
     commands
         .spawn((
             super::super::AtmosphereAnchor,
+            super::super::SkyScenery,
             Transform::default(),
             Visibility::default(),
         ))

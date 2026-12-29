@@ -191,6 +191,337 @@ of two byte values per RGB channel against the standard shader. See
 [rough-road presentation](../rough-road-presentation.md) for the shader
 assumptions and test coverage.
 
+## Seven-car frame pacing, 2026-12-28
+
+The follow-up compared revision `50d395e` with the same shader extended to
+raised road artwork and solid opaque track surfaces. Both used native
+1920×1080 exclusive fullscreen at 60 Hz with FIFO, HDR off, MSAA off and the
+default frame latency. Each build ran four 60-second offline races per backend.
+The temporary release probe held accelerate on the human car and followed a
+bot with the chase camera. It recorded elapsed time between consecutive
+Bevy Last schedules in memory from GO, then wrote samples after the race
+window. These are app intervals. They include scheduling jitter and do not
+measure scanout or input-to-display latency.
+
+The races used seed 42, 120 Hz physics, six racer bots and the car order in
+`examples/races/casual-seven.toml` with no network section. Camera slots were
+4, 2, 2 and 6 (zero-based) for stages 1, 19, 20 and 26. Each backend pooled
+all four runs. Average FPS divides frame count by elapsed time. Lows are the
+reciprocal mean intervals of the slowest 1% and 0.1% of frames, rounded up
+to whole samples.
+
+| Backend and shader | Average FPS | 1% low | 0.1% low | Frames over 25 ms |
+| --- | ---: | ---: | ---: | ---: |
+| DX12 flat ground | 59.06 | 25.26 | 22.76 | 1.91% |
+| DX12 extended | 59.02 | 26.22 | 23.59 | 1.93% |
+| Vulkan flat ground | 58.78 | 38.28 | 31.14 | 0.57% |
+| Vulkan extended | 59.06 | 39.42 | 33.88 | 0.40% |
+
+With at least two opponents projected into the camera view within 40 m of
+the subject, the extended shader measured 57.92 FPS with a 25.12 FPS 1% low
+on DX12 and 58.52 FPS with a 38.01 FPS 1% low on Vulkan. Each sample covers
+about 38 seconds. This count does not test occlusion.
+
+DX12 on Stage 20 varied considerably. Its first extended run averaged 57.06
+FPS with 5.32% of frames over 25 ms. A separate back-to-back comparison
+measured 58.52 FPS and 2.93% with the original shader, then 59.47 FPS and
+1.20% with the extended shader. The table keeps the initial runs. These
+results do not establish a consistent DX12 improvement or a 60 FPS lock.
+
+In a separate instrumented DX12 Stage 19 run, 125 of 132 app intervals over
+33 ms followed a render sample with more than 16.67 ms in surface preparation.
+On Vulkan, GPU work and CPU render preparation were more prominent. Tracing
+changes the workload. Borderless fullscreen, a three-frame queue, skipping
+the DX12 wait and a CPU sleep limiter showed no consistent benefit, so the
+game retains its existing presentation settings.
+
+Windows recorded no Modern Standby transitions during the pooled runs.
+Separate Stage 19 checks overlapped Modern Standby and are excluded. After
+wake, a fresh minute on DX12 averaged 59.15 FPS with 26.92 and 23.59 FPS
+lows. Vulkan averaged 58.96 FPS with 40.28 and 34.79 FPS lows. Both checks
+kept focus throughout and are separate from the table.
+
+## Seven-car CPU and GPU profile, 2026-12-28
+
+The same extended-shader release probe ran one minute per row with
+`RUST_LOG=error,nfm_perf=trace,nfm_game::display::performance::cpu=debug,nfm_game::display::performance::gpu=debug`.
+All three races retained focus. Align the final app samples to the race
+frame count and trim four samples at each edge to exclude shutdown.
+Times are milliseconds. CPU and GPU work overlap. Surface preparation
+includes waiting for the next image. CPU render readiness excludes that
+interval and includes graph submission.
+
+| Backend and stage | GPU median / p95 | GPU over 16.67 ms | Main p95 | Render readiness p95 | Surface p99 | App interval p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vulkan 1 | 13.91 / 15.78 | 2.5% | 15.62 | 11.24 | 11.30 | 20.80 |
+| Vulkan 19 | 14.06 / 17.41 | 7.2% | 15.59 | 12.57 | 11.89 | 22.29 |
+| DX12 19 | 13.02 / 15.66 | 1.4% | 9.79 | 15.69 | 20.62 | 37.01 |
+
+The fixed loop averaged 0.43, 0.52 and 0.39 ms respectively across
+29 two-second report means per run. GPU diagnostics returned 3,562,
+3,525 and 3,260 timings. App intervals here use the start of the main
+schedule. The earlier FPS benchmark samples Last. Tracing changes the
+workload and the spacing between these two points can vary considerably.
+
+Each two-second GPU report lists only the four largest passes on its
+slowest GPU frame. After skipping the first 125 app samples to avoid
+startup overlap, the field or layer zero led 21/29 Vulkan peaks on Stage 1,
+23/29 on Stage 19 and 22/29 on DX12 Stage 19. Where both appeared, their
+combined median was 7.99, 7.96 and 6.56 ms respectively (29, 28 and 23
+pairs). These are peak samples only. Layer zero includes backdrop scenery
+and early track batches. Opaque solids led another 11/58 Vulkan peaks.
+
+First separate backdrop and early track timings, then compare field
+lighting and shadow sampling independently at native resolution. Measure
+opaque scenery separately from cars before changing visibility rules.
+Track DX12 surface waits separately from GPU shading costs.
+
+## Track lighting and the 60 Hz deadline, 2026-12-28
+
+Three disposable copies of the seven-car Vulkan probe used the same Stage 19
+camera, seed, settings and full minute from GO. Only the embedded track
+shader differed. The field already bakes decorative patches into its texture.
+The diffuse trial used 0.45 times sky fill plus Lambertian sunlight and kept
+car shadows. The flat trial used the authored base color directly, dropping
+light and shadow response on the affected surfaces. Both kept fog, texture
+sampling and the display transform. The shader also covers raised artwork
+and opaque track solids. This comparison does not isolate the field.
+
+| Track lighting | Average FPS | p99 interval | 1% low FPS | 0.1% low FPS | Within 1/60 s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Current | 57.29 | 23.16 ms | 40.22 | 35.69 | 32.37% |
+| Diffuse | 59.40 | 22.39 ms | 42.56 | 37.96 | 47.98% |
+| Flat | 60.05 | 19.43 ms | 45.57 | 29.42 | 51.90% |
+
+The target is a nearest-rank p99 app interval at or below 16.67 ms.
+The 1% low averages the slowest intervals before taking the reciprocal.
+One 64.95 ms interval hurt the flat trial's 0.1% low. These are single
+runs. Two Stage 1 comparisons lost focus and were excluded.
+
+In a separate instrumented flat run, GPU p99 was 15.95 ms across 3,591
+samples, with 0.4% above budget. The main schedule's start-to-start p99
+was still 20.51 ms. In a diffuse trace, one 266.95 ms interval overlapped
+159.83 ms of surface preparation and the next 100.87 ms of render
+readiness. The main schedule took 4.50 ms. GPU timings alone cannot
+account for app pacing. Actual display cadence needs presentation timestamps.
+
+## Fog and track draw distance, 2026-12-29
+
+Three consecutive one-minute Stage 19 runs used the same seven-car Vulkan
+setup and the current lighting shader. All retained focus and avoided
+Modern Standby. The camera initially uses a default track. Race setup
+replaces that fog with Stage 19's 51.2–320 m range and 235/255 opacity.
+Both short-range trials used 48–160 m and full opacity at the endpoint.
+
+| Trial | Average FPS | p99 interval | 1% low FPS | Within 1/60 s | Pack 1% low FPS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stage fog | 56.92 | 23.05 ms | 41.21 | 29.39% | 40.86 |
+| Closer fog | 56.64 | 23.00 ms | 41.37 | 28.63% | 41.41 |
+| Closer fog and culling | 58.03 | 23.07 ms | 39.87 | 39.09% | 39.16 |
+
+The trial hid static track batches whose nearest world-space bounding-box
+point exceeded 160 m from the camera. It left the field, raised relief,
+sky, separate checkpoint artwork and cars alone. At the 3,000th update,
+361,329 of 560,439 batch checks (64.5%) exceeded the cutoff. Some were
+already outside the camera frustum, so this fraction does not measure
+draw calls saved. With one run per configuration the small average gain
+is uncertain. Neither change improved p99 enough to justify reducing
+visibility. The game keeps its authored fog and existing draw distances.
+
+## Which frames were slow on Vulkan, 2026-12-29
+
+Per-frame trace output distorted the seven-car Stage 19 result. Even with
+GPU queries disabled, 31 of the 33 worst Last intervals were followed by
+an interval under 14 ms. The temporary release probe therefore buffered
+timestamps on one monotonic clock until the end of each 60-second race.
+It sampled main schedule boundaries, render preparation, graph submission
+and the end of Bevy's Render set after the present call. No GPU queries or
+per-frame logs ran. Both trials retained focus and avoided standby.
+
+| Track shader | App FPS | App 1% low | App p99 | Render interval p99 | Render 1% low |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Current | 58.34 | 40.64 | 23.22 ms | 22.53 ms | 42.29 |
+| Flat trial | 60.05 | 46.03 | 19.79 ms | 18.18 ms | 52.58 |
+
+App intervals use Last as above. Render intervals measure consecutive
+returns from the Render set on the CPU. Neither measures display scanout.
+The last three app intervals lacked a complete following render sequence,
+leaving 3,498 and 3,601 paired intervals. Each render interval was split
+into consecutive regions. For each of the slowest 1%, identify the region
+with the largest increase over its own median for that run.
+
+* Current lighting: 33/35 led by the region bracketing prepare_windows.
+  That region averaged 14.52 ms in the slowest intervals versus 9.13 ms
+  overall, accounting for 5.39 ms of the 6.50 ms mean increase. The
+  fixed simulation loop averaged 0.45 ms in those intervals.
+* Flat lighting: 6/37 led by window preparation, 28/37 by the region
+  between window preparation and rendering, and 3/37 by graph submission.
+  The middle region averaged 4.94 ms in the slowest intervals versus
+  3.43 ms overall. It includes queuing, sorting and preparing resources.
+
+The renderer overlaps game updates. Matching each app start with the
+preceding Render return on the same clock showed that 30/35 of the
+slowest paired app intervals with current lighting followed render
+intervals over 20 ms. Only 4/37 did in the flat trial. This also explains
+why app and render lows differ.
+
+Window preparation includes acquiring the swapchain image and can overlap
+other work. The comparison implicates GPU load and image availability,
+but cannot separate GPU execution, driver scheduling and refresh waits.
+Measure GPU completion and actual display times alongside these intervals
+before changing presentation policy. The flat shader also loses track
+shadow response and remains an experiment.
+
+## Displayed frames and CPU preparation, 2026-12-29
+
+Three one-minute Stage 19 Vulkan races used the same seed, camera, seven
+cars and native 1920×1080 exclusive fullscreen at 60 Hz with FIFO, HDR off
+and MSAA off. Each remained focused and outside Modern Standby. The release
+probe buffered CPU markers in memory and wrote them after the race. It
+loaded one track shader per process. No per-frame logging or Bevy GPU
+diagnostics ran. The regular game retained its shader.
+
+[PresentMon 2.6.1](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.1)
+captured each probe PID with `--v1_metrics --qpc_time --no_track_input`.
+The analysis matched QPC to the probe's monotonic clock using precise
+Windows file time, checked the offset at both ends and selected presents
+from GO through the end of the sample. The two clock offsets differed by
+at most 0.001 ms. All three runs reported hardware legacy flip, sync
+interval one and zero dropped presents. The table uses Windows-reported
+[display change intervals](https://github.com/GameTechDev/PresentMon/blob/v1.9.2/README.md#csv-columns).
+These differ from app intervals and do not measure physical panel latency.
+
+| Lighting | Displayed FPS | Display p99 | Display 1% low | Over 25 ms | Mean GPU active |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Current | 56.65 | 33.51 ms | 29.78 FPS | 204/3399 (6.00%) | 15.91 ms |
+| Matte with shadows | 59.33 | 33.27 ms | 29.94 FPS | 43/3561 (1.21%) | 14.24 ms |
+| Flat | 60.02 | 16.93 ms | 55.89 FPS | 2/3602 (0.06%) | 12.19 ms |
+
+At 60 Hz, 25 ms distinguishes a single refresh from a frame held for two.
+It is a separate measure from the 16.67 ms p99 target. Display 1% low uses
+the reciprocal mean duration of the slowest 1% rounded up. The matte run
+still had more than 1% double-refresh frames, so its 1% low changed little
+despite 79% fewer long intervals. In the flat run the two long intervals
+were near 21.32 and 48.99 seconds. Both had five opponents projected into
+view. That alone does not establish a cause.
+
+The matte shader used sky fill scaled by 0.4524 plus Lambert diffuse
+sunlight and sampled the game's single car-shadow cascade inside its far
+bound. It omitted the view-dependent specular response and retained the
+texture, fog and display transform. Flat used authored colors with no
+track lighting or shadow response. The changes covered the field, road,
+relief and solid track geometry together. No visual parity claim follows
+from the timings.
+
+With at least two nearby opponents projected into view, the long-interval
+counts were 100/1130, 30/1198 and 1/1230 respectively. The count uses the
+latest camera sample at each kernel present, so frames near a pack boundary
+can change group. The matte shader still missed 2.50% in traffic versus
+0.55% elsewhere.
+
+### GPU completion and image acquisition
+
+In the current run, the six-frame rolling mean of GPU active time was
+above 16.67 ms for 145 of 203 long intervals with enough history, versus
+688 of 3191 ordinary intervals. Averaging reduces sensitivity to work
+being attributed unevenly to consecutive Vulkan presents. Of the 204
+long intervals, 166 frames had reported GPU completion more than 0.5 ms
+before the prior display time plus one nominal refresh, 28 completed
+more than 0.5 ms after it and 10 were within that margin. This estimate
+cannot identify a driver's actual latch deadline. Queuing and refresh
+timing matter even when a frame is ready early.
+
+Window preparation accounted for the largest increase above its median
+in 33/34, 34/36 and 18/37 of the slowest CPU render intervals respectively.
+It includes waiting for the next swapchain image. The final region around
+presentation averaged only 0.20 ms with current lighting. A long wait
+for an image can be a consequence of prior work elsewhere in the pipeline.
+
+### CPU preparation detail
+
+The probe inserted markers between Bevy's ordered render sets. These
+wall-clock intervals include scheduling overhead. Work can overlap on
+other threads. The last column counts which region increased most over
+its own median in the 34 slowest preparation intervals with current lighting.
+
+| Region | Mean ms | p99 ms | Largest increase |
+| --- | ---: | ---: | ---: |
+| Remaining view preparation | 0.108 | 0.256 | 1 |
+| Queue | 0.140 | 0.305 | 1 |
+| Sort | 0.066 | 0.156 | 0 |
+| Prepare resources | 0.738 | 1.993 | 12 |
+| Batch phases | 0.126 | 0.377 | 0 |
+| Write phase buffers | 0.638 | 1.579 | 1 |
+| Collect buffers | 0.150 | 0.410 | 0 |
+| Flush resources | 0.488 | 1.264 | 11 |
+| Prepare bind groups | 0.678 | 1.959 | 8 |
+| Whole preparation interval | 3.131 | 4.967 | 34 |
+
+Resource preparation, flushing and bind groups led 31/34 slow preparation
+intervals. Optimizing sorting is unlikely to recover meaningful time here.
+Each shader had one run on one stage. A follow-up should isolate shadow
+sampling from material lighting and repeat the pack sections before
+changing defaults.
+
+## Track lighting in four seven-car races, 2026-12-29
+
+The release probe selected the game's actual Full, Simplified and Flat
+settings. Car shadows and sky scenery stayed on. Full used the sun's
+shadow map. The two cheaper modes used projected shadows on all seven cars.
+Simplified baked the diffuse light at load time. Flat used the authored
+colors. The probe logged the rendering settings and shadow state in memory
+and saved them on exit. An extra copy of the original mesh colors during
+baking was subsequently removed. This happens before the timed window.
+
+Each mode ran once per stage for 60 seconds from GO, with the same
+PresentMon measurement as above. All 12 Vulkan runs stayed focused in
+native 1920×1080 exclusive fullscreen with HDR and MSAA off. All reported
+hardware legacy flip and zero dropped presents. The clock offsets agreed
+within 0.0001 ms. Each offline race used seed 42, 120 Hz physics, six
+racer bots and a local driver holding accelerate. The chase camera followed
+AI slots 4, 2, 2 and 6 on stages 1, 19, 20 and 26 respectively. Stage order
+was 19, 1, 20, 26 and the first mode varied across stages.
+
+| Stage | Lighting | Display FPS | 1% low FPS | p99 ms | Over 25 ms | Mean GPU active ms |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Full | 59.25 | 29.94 | 33.287 | 48/3554 | 14.67 |
+| 1 | Simplified | 60.05 | 58.36 | 17.011 | 0/3604 | 10.41 |
+| 1 | Flat | 60.05 | 58.63 | 16.986 | 0/3604 | 10.45 |
+| 19 | Full | 58.68 | 29.92 | 33.340 | 82/3522 | 14.94 |
+| 19 | Simplified | 60.05 | 58.54 | 16.957 | 0/3604 | 10.42 |
+| 19 | Flat | 60.05 | 58.24 | 17.047 | 0/3604 | 10.37 |
+| 20 | Full | 58.87 | 29.91 | 33.327 | 71/3531 | 14.77 |
+| 20 | Simplified | 60.05 | 58.29 | 17.012 | 0/3604 | 10.46 |
+| 20 | Flat | 60.05 | 58.75 | 16.920 | 0/3604 | 10.49 |
+| 26 | Full | 58.87 | 29.96 | 33.310 | 71/3533 | 15.63 |
+| 26 | Simplified | 60.05 | 58.32 | 17.079 | 0/3603 | 12.58 |
+| 26 | Flat | 60.05 | 58.11 | 17.133 | 0/3603 | 12.53 |
+
+Pooling intervals before computing the percentiles gives the following
+results. Each low is the reciprocal of the mean of the slowest fraction,
+rounded up to a whole number of intervals.
+
+| Lighting | Display FPS | 1% low | 0.1% low | p99 ms | Within 1/60 s | Over 25 ms | Mean GPU active ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full | 58.92 | 29.93 | 29.74 | 33.321 | 65.22% | 272/14140 (1.92%) | 15.00 |
+| Simplified | 60.05 | 58.34 | 57.49 | 17.034 | 67.35% | 0/14415 | 10.97 |
+| Flat | 60.05 | 58.31 | 57.80 | 17.057 | 65.04% | 0/14415 | 10.96 |
+
+The strict 16.67 ms threshold splits small variations around a single
+refresh. The longest Simplified interval was 18.10 ms. Neither cheaper
+mode met a literal 60 FPS 1% low, though both eliminated double refreshes
+in these samples. Simplified reduced mean GPU active time by 26.9% from
+Full. There is no clear performance advantage to dropping baked shading.
+The comparison combines lighting and shadow changes, so it cannot assign
+the saving to either alone.
+
+With at least two other car centers projected into view within 40 m, Full
+had 96/2171 long intervals (4.42%) and a 29.81 FPS 1% low. Simplified had
+0/2267 and 58.67 FPS. Flat had 0/2271 and 58.12 FPS. Stage 19 supplied
+1230 Simplified traffic samples and stage 26 only 30. Projection does not
+test occlusion. Repeat across seeds and longer sessions before inferring
+a guaranteed minimum.
+
 ## Windows crash evidence
 
 The two older 0xc0000005 faults were in igvk64.dll. The Intel adapter

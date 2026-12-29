@@ -10,7 +10,9 @@ pub(crate) use car_outline::CarMaterial;
 mod backdrop;
 pub(crate) use backdrop::BackdropMaterial;
 mod ground;
+mod lighting;
 mod lights;
+mod projected_shadow;
 pub(super) use car_assets::CarRenderAssets;
 pub(crate) use ground::PreviewGround;
 use ground::scenery_ground;
@@ -138,6 +140,12 @@ impl Plugin for PresentationPlugin {
         car_outline::install(app);
         navigation::install(app);
         ground_relief::install(app);
+        app.add_systems(
+            PostUpdate,
+            projected_shadow::update
+                .before(TransformSystems::Propagate)
+                .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
+        );
         backdrop::install(app);
         app.init_resource::<Assets<Image>>();
         app.init_resource::<Assets<StageMaterial>>();
@@ -146,6 +154,11 @@ impl Plugin for PresentationPlugin {
         app.init_resource::<network::DisplayOptions>();
         app.init_resource::<NavigationSettings>();
         app.init_resource::<RenderingSettings>();
+        app.add_systems(
+            PostUpdate,
+            apply_stage_detail
+                .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
+        );
         app.init_resource::<crate::race::RaceUi>();
         announcements::install(app);
         startup::install(app);
@@ -386,6 +399,35 @@ struct StageVisual;
 #[derive(Component)]
 pub(super) struct OverviewScenery;
 
+#[derive(Component)]
+struct SkyScenery;
+
+#[derive(Component)]
+struct StageSun;
+
+fn apply_stage_detail(
+    settings: Option<Res<crate::menu::settings::Values>>,
+    mut suns: Query<&mut DirectionalLight, With<StageSun>>,
+    mut scenery: Query<&mut Visibility, With<SkyScenery>>,
+) {
+    let Some(settings) = settings else { return };
+    let maps = settings.display.car_shadows
+        && settings.display.track_lighting == nfm_config::TrackLighting::Full;
+    for mut sun in &mut suns {
+        if sun.shadow_maps_enabled != maps {
+            sun.shadow_maps_enabled = maps;
+        }
+    }
+    let visibility = if settings.display.backdrop {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    for mut item in &mut scenery {
+        item.set_if_neq(visibility);
+    }
+}
+
 #[expect(clippy::too_many_arguments, reason = "shared render asset collections")]
 pub(super) fn spawn_world_with_geometry(
     commands: &mut Commands,
@@ -403,6 +445,7 @@ pub(super) fn spawn_world_with_geometry(
     commands
         .spawn((
             StageVisual,
+            projected_shadow::Receivers::new(track),
             RacePresentation,
             Name::new("Stage"),
             Transform::default(),
@@ -423,8 +466,9 @@ pub(super) fn spawn_world_with_geometry(
 
             repair::spawn(children, meshes, materials, track);
             children.spawn((
+                StageSun,
                 DirectionalLight {
-                    illuminance: 10000.0,
+                    illuminance: lighting::SUN_LUX,
                     shadow_maps_enabled: true,
                     ..default()
                 },
@@ -437,7 +481,7 @@ pub(super) fn spawn_world_with_geometry(
                     ..default()
                 }
                 .build(),
-                Transform::from_xyz(-40.0, 80.0, 30.0).looking_at(Vec3::ZERO, Vec3::Y),
+                Transform::from_translation(lighting::SUN).looking_at(Vec3::ZERO, Vec3::Y),
             ));
         })
         .id()
@@ -805,7 +849,13 @@ pub(super) fn spawn_prepared_car(
         surfaces: surface_materials,
         tire,
         rim,
-    } = assets.materials(materials, rims);
+    } = assets.materials((materials.0, materials.1), rims);
+    let shadow = semantics.casts_shadow.then(|| {
+        assets
+            .shadow
+            .get_or_insert_with(|| projected_shadow::AssetsCache::new(meshes, materials.0))
+            .clone()
+    });
     let polygons = snapshot.body.polygons.clone();
     let surfaces = prepared
         .filter(|prepared| {
@@ -832,6 +882,9 @@ pub(super) fn spawn_prepared_car(
             Visibility::default(),
         ))
         .with_children(|car| {
+            if let Some(shadow) = shadow {
+                shadow.spawn(car, &snapshot.wheels);
+            }
             spawn_car_surfaces(
                 car,
                 surface_meshes,

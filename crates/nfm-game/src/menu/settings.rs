@@ -43,6 +43,16 @@ impl Values {
                     crate::display::resolution::cycle(size, self.display.render_divisor, next);
             }
             Row::Hdr => self.display.hdr = !self.display.hdr,
+            Row::TrackLighting => {
+                use nfm_config::TrackLighting::{Flat, Full, Simplified};
+                self.display.track_lighting = match (self.display.track_lighting, next) {
+                    (Full, true) | (Flat, false) => Simplified,
+                    (Simplified, true) | (Full, false) => Flat,
+                    (Flat, true) | (Simplified, false) => Full,
+                };
+            }
+            Row::CarShadows => self.display.car_shadows = !self.display.car_shadows,
+            Row::Backdrop => self.display.backdrop = !self.display.backdrop,
             Row::Fps => self.display.show_fps = !self.display.show_fps,
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             Row::KeepPairings => self.keep_bluetooth_pairings = !self.keep_bluetooth_pairings,
@@ -82,6 +92,9 @@ pub(super) enum Row {
     Resolution,
     Hdr,
     Msaa,
+    TrackLighting,
+    CarShadows,
+    Backdrop,
     Fps,
     Theme,
     #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -95,6 +108,9 @@ impl Row {
         Self::Resolution,
         Self::Hdr,
         Self::Msaa,
+        Self::TrackLighting,
+        Self::CarShadows,
+        Self::Backdrop,
         Self::Fps,
         Self::Theme,
         #[cfg(any(target_os = "windows", target_os = "linux"))]

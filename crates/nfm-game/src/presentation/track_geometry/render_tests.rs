@@ -81,6 +81,49 @@ fn ground_scene() -> (App, Handle<Image>, Entity, Entity) {
 
 #[test]
 #[ignore = "requires a graphics adapter; software Vulkan is supported"]
+fn prelit_ground_matches_unlit_color_with_fog() {
+    let (mut app, target, _, _) = ground_scene();
+    let mut render = |extension: RoadDepth, unlit: bool, mode: AlphaMode| {
+        for (_, material) in app
+            .world_mut()
+            .resource_mut::<Assets<StageMaterial>>()
+            .iter_mut()
+        {
+            material.extension = extension;
+            material.base.unlit = unlit;
+            material.base.alpha_mode = mode;
+        }
+        crate::presentation::render_test_support::capture(&mut app, target.clone())
+            .try_into_dynamic()
+            .unwrap()
+            .to_rgb8()
+    };
+    let reference = render(RoadDepth::default(), true, AlphaMode::Opaque);
+    let lit = render(RoadDepth::GROUND, false, AlphaMode::Blend);
+    assert!(
+        lit.iter()
+            .zip(reference.iter())
+            .filter(|(a, b)| a.abs_diff(**b) > 10)
+            .count()
+            > 100
+    );
+    for (mut extension, mode) in [
+        (RoadDepth::SOLID, AlphaMode::Opaque),
+        (RoadDepth::GROUND, AlphaMode::Blend),
+    ] {
+        extension.prelit = true;
+        let actual = render(extension, false, mode);
+        assert!(
+            actual
+                .iter()
+                .zip(reference.iter())
+                .all(|(a, b)| a.abs_diff(*b) <= 2)
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter; software Vulkan is supported"]
 fn ground_lighting_matches_standard_material() {
     use crate::presentation::render_test_support;
     let (mut app, target, camera, sun) = ground_scene();
@@ -98,30 +141,34 @@ fn ground_lighting_matches_standard_material() {
                 bevy::light::ShadowFilteringMethod::Gaussian,
             ));
         }
-        let render = |app: &mut App, early| {
+        let render = |app: &mut App, extension: RoadDepth, mode: AlphaMode| {
             for (_, material) in app
                 .world_mut()
                 .resource_mut::<Assets<StageMaterial>>()
                 .iter_mut()
             {
-                material.extension.early = early;
-                material.base.alpha_mode = if early {
-                    AlphaMode::Blend
-                } else {
-                    AlphaMode::Opaque
-                };
+                material.extension = extension;
+                material.base.alpha_mode = mode;
             }
             capture(app)
         };
-        let reference = render(&mut app, false);
-        let actual = render(&mut app, true);
-        let worst = actual
-            .iter()
-            .zip(reference.iter())
-            .map(|(a, b)| a.abs_diff(*b))
-            .max()
-            .unwrap();
-        assert!(worst <= 2, "hdr={hdr}, largest channel difference {worst}");
+        let reference = render(&mut app, RoadDepth::default(), AlphaMode::Opaque);
+        for (extension, mode) in [
+            (RoadDepth::SOLID, AlphaMode::Opaque),
+            (RoadDepth::GROUND, AlphaMode::Blend),
+        ] {
+            let actual = render(&mut app, extension, mode);
+            let worst = actual
+                .iter()
+                .zip(reference.iter())
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            assert!(
+                worst <= 2,
+                "hdr={hdr}, {mode:?}, largest channel difference {worst}"
+            );
+        }
     }
     app.world_mut()
         .get_mut::<DirectionalLight>(sun)
@@ -262,6 +309,7 @@ fn majestic_rough_road_overlap_keeps_its_flat_triangles_above_asphalt() {
 #[ignore = "requires Vulkan or software Vulkan"]
 fn tall_ramp_paint_renders_above_but_not_below_the_surface() {
     let mut app = crate::presentation::render_test_support::app(|app| {
+        crate::presentation::road_material::install(app);
         app.add_plugins(bevy::pbr::MaterialPlugin::<StageMaterial>::default());
     });
     app.insert_resource(ClearColor(Color::BLACK));

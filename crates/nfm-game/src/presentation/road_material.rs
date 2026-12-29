@@ -10,7 +10,7 @@ use bevy::{
 
 pub(crate) type StageMaterial = ExtendedMaterial<StandardMaterial, RoadDepth>;
 
-const GROUND_SHADER: Handle<Shader> =
+pub(super) const GROUND_SHADER: Handle<Shader> =
     bevy::asset::uuid_handle!("1558dfec-4581-44c1-a505-c794553c4df3");
 
 pub(super) fn install(app: &mut App) {
@@ -25,18 +25,35 @@ pub(super) fn install(app: &mut App) {
 }
 
 // The base material's depth-bias key already distinguishes the authored layers.
-#[derive(Asset, AsBindGroup, TypePath, Clone, Default, Debug)]
-#[bind_group_data(RoadKey)]
+#[derive(Asset, AsBindGroup, TypePath, Clone, Copy, Default, Debug, PartialEq, Eq, Hash)]
+#[bind_group_data(RoadDepth)]
 pub(crate) struct RoadDepth {
-    pub early: bool,
+    pass: RoadKey,
+    pub(super) prelit: bool,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct RoadKey {
-    early: bool,
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum RoadKey {
+    #[default]
+    Standard,
+    Ground,
+    Solid,
 }
-impl From<&RoadDepth> for RoadKey {
+impl RoadDepth {
+    pub(super) fn uses_ground_shader(self) -> bool {
+        self.pass != RoadKey::Standard
+    }
+    pub(super) const GROUND: Self = Self {
+        pass: RoadKey::Ground,
+        prelit: false,
+    };
+    pub(super) const SOLID: Self = Self {
+        pass: RoadKey::Solid,
+        prelit: false,
+    };
+}
+impl From<&RoadDepth> for RoadDepth {
     fn from(depth: &RoadDepth) -> Self {
-        Self { early: depth.early }
+        *depth
     }
 }
 
@@ -47,13 +64,15 @@ impl MaterialExtension for RoadDepth {
         _layout: &MeshVertexBufferLayoutRef,
         key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        if key.bind_group_data.early {
+        if key.bind_group_data.pass == RoadKey::Ground {
             super::ground_relief::opaque_pipeline(descriptor);
-            descriptor
-                .fragment
-                .as_mut()
-                .expect("ground color pass")
-                .shader = GROUND_SHADER;
+        }
+        if key.bind_group_data.pass != RoadKey::Standard {
+            let fragment = descriptor.fragment.as_mut().expect("track color pass");
+            fragment.shader = GROUND_SHADER;
+            if key.bind_group_data.prelit {
+                fragment.shader_defs.push("NFM_PRELIT".into());
+            }
         }
         if let Some(depth) = descriptor.depth_stencil.as_mut() {
             polygon_offset(&mut depth.bias);

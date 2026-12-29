@@ -5,7 +5,7 @@ use super::model_mesh::{
     placed_checkpoint_index, stage_ground_art_layers, stage_polygon_mesh_selected,
     track_surface_mesh,
 };
-use super::road_material::{StageMaterial, layer_depth_bias};
+use super::road_material::{RoadDepth, StageMaterial, layer_depth_bias};
 use super::{
     FinishOverlay, OverviewScenery, PreviewGround, checkpoint_art_material, glass_material,
     ground_material, scenery_ground, stage_ground_shadow_color, track_material, world_position,
@@ -63,7 +63,7 @@ impl TrackMaterials {
             values: vec![
                 StageMaterial {
                     base: track_material(),
-                    ..default()
+                    extension: RoadDepth::SOLID,
                 },
                 StageMaterial {
                     base: glass_material(),
@@ -93,7 +93,7 @@ impl TrackMaterials {
                 material.base.depth_bias = layer_depth_bias(layer);
                 if early {
                     material.base.alpha_mode = AlphaMode::Blend;
-                    material.extension.early = true;
+                    material.extension = RoadDepth::GROUND;
                 }
                 if top_art {
                     material.base.cull_mode = Some(bevy::render::render_resource::Face::Back);
@@ -314,6 +314,7 @@ fn spawn_batches(
 ) {
     for (key, mesh) in batches {
         let mut entity = commands.spawn((
+            super::lighting::Surface::default(),
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(materials[key.material].clone()),
             bevy::light::NotShadowCaster,
@@ -345,10 +346,11 @@ fn spawn_ground(
         let fade = commands
             .spawn((
                 Name::new("Preview ground fade"),
+                super::lighting::Fade,
                 Mesh3d(meshes.add(preview.fade)),
                 MeshMaterial3d(materials.add(StageMaterial {
                     base: base.clone(),
-                    extension: super::road_material::RoadDepth { early: false },
+                    extension: RoadDepth::default(),
                 })),
                 Visibility::Inherited,
                 bevy::light::NotShadowCaster,
@@ -360,10 +362,11 @@ fn spawn_ground(
     let field = commands
         .spawn((
             Name::new("Ground field"),
+            super::lighting::Surface::default(),
             Mesh3d(field_mesh.clone()),
             MeshMaterial3d(materials.add(StageMaterial {
                 base,
-                extension: super::road_material::RoadDepth { early: true },
+                extension: RoadDepth::GROUND,
             })),
             super::ground_relief::StageOrder::Ground(12),
             bevy::light::NotShadowCaster,

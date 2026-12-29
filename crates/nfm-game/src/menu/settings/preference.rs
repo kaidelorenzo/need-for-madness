@@ -30,6 +30,16 @@ impl Preference {
                     crate::display::resolution::label(size, values.display.render_divisor)
                 }
                 Row::Hdr => format!("HDR: {}", on_off(values.display.hdr)),
+                Row::TrackLighting => format!(
+                    "Track lighting: {}",
+                    match values.display.track_lighting {
+                        nfm_config::TrackLighting::Flat => "Flat",
+                        nfm_config::TrackLighting::Simplified => "Simplified",
+                        nfm_config::TrackLighting::Full => "Full",
+                    }
+                ),
+                Row::CarShadows => format!("Car shadows: {}", on_off(values.display.car_shadows)),
+                Row::Backdrop => format!("Sky scenery: {}", on_off(values.display.backdrop)),
                 Row::Msaa => format!(
                     "MSAA: {}",
                     match values.display.msaa {
@@ -69,6 +79,11 @@ impl Preference {
                 Row::Fullscreen => values.display.fullscreen != defaults.display.fullscreen,
                 Row::Resolution => values.display.render_divisor != defaults.display.render_divisor,
                 Row::Hdr => values.display.hdr != defaults.display.hdr,
+                Row::TrackLighting => {
+                    values.display.track_lighting != defaults.display.track_lighting
+                }
+                Row::CarShadows => values.display.car_shadows != defaults.display.car_shadows,
+                Row::Backdrop => values.display.backdrop != defaults.display.backdrop,
                 Row::Msaa => values.display.msaa != defaults.display.msaa,
                 Row::Fps => values.display.show_fps != defaults.display.show_fps,
                 #[cfg(any(target_os = "windows", target_os = "linux"))]

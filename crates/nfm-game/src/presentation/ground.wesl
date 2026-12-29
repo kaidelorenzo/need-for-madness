@@ -11,8 +11,8 @@ import bevy_pbr::render::{
     shadows::fetch_directional_shadow,
 };
 
-// Early road and field surfaces are nonmetallic, with one sun and sky fill.
-// Keep Bevy's BRDF but avoid loading cluster lists for every ground pixel.
+// Opaque track, relief and field surfaces are nonmetallic, with one sun and sky fill.
+// Keep Bevy's BRDF but avoid loading cluster lists for every track pixel.
 fn ground_light(surface: PbrInput) -> vec3<f32> {
     let albedo = surface.material.base_color.rgb;
     let roughness = surface.material.perceptual_roughness;
@@ -48,6 +48,7 @@ fn ground_light(surface: PbrInput) -> vec3<f32> {
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     let surface = pbr_input_from_standard_material(in, is_front);
     var color = surface.material.base_color;
+    @if(!NFM_PRELIT)
     if (surface.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
         color = vec4(ground_light(surface) * view.exposure, color.a);
     }

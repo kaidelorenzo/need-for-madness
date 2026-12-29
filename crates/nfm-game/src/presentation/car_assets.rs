@@ -11,6 +11,7 @@ use std::collections::HashMap;
 
 #[derive(Resource, Default)]
 pub(crate) struct CarRenderAssets {
+    pub(super) shadow: Option<super::projected_shadow::AssetsCache>,
     surfaces: Option<[Handle<CarMaterial>; ModelSurface::COUNT]>,
     wreck_surfaces: Option<[Handle<CarMaterial>; ModelSurface::COUNT]>,
     tire: Option<Handle<StandardMaterial>>,
@@ -389,6 +390,7 @@ mod tests {
 
     #[test]
     fn seven_cars_share_static_parts_but_keep_independent_damage_meshes() {
+        use super::super::{CarSurface, projected_shadow::Footprint};
         let definition = RaceDefinition::practice(PlayerCount::new(7).unwrap());
         let snapshot = Simulation::from_definition(&definition).snapshot();
         let mut world = World::new();
@@ -424,7 +426,18 @@ mod tests {
                 .count(),
             28
         );
-        let mut wheels = world.query_filtered::<&Mesh3d, Without<super::super::CarSurface>>();
+        let mut shadows = world.query_filtered::<&Mesh3d, With<Footprint>>();
+        assert_eq!(shadows.iter(&world).count(), 7);
+        assert_eq!(
+            shadows
+                .iter(&world)
+                .map(|mesh| mesh.0.id())
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            1
+        );
+        let mut wheels =
+            world.query_filtered::<&Mesh3d, (Without<CarSurface>, Without<Footprint>)>();
         assert_eq!(wheels.iter(&world).count(), 56);
         let mut bodies = world.query::<&super::super::VisualModel>();
         let body_meshes: Vec<_> = bodies
@@ -437,7 +450,7 @@ mod tests {
             body_meshes.len(),
             "damage must never mutate another car's body"
         );
-        assert_eq!(world.resource::<Assets<StandardMaterial>>().len(), 2);
+        assert_eq!(world.resource::<Assets<StandardMaterial>>().len(), 3);
         assert_eq!(
             world.resource::<Assets<CarMaterial>>().len(),
             ModelSurface::COUNT
